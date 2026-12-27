@@ -1,8 +1,8 @@
 //! The parts that touch the desktop: notifications with buttons, and the tray menu. Both use what the system already has.
 use crate::ui::{wire, Tab, Which};
 use serde_json::Value;
-#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, Quit }
-#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool }
+#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, /** Keep what was changed from outside, or put it back. */ Outside(bool), Quit }
+#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool, pub outside: bool }
 impl Menu {
     pub fn from(s: &Value, privacy: Vec<String>, agents: Vec<&'static str>) -> Menu {
         let t = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -11,7 +11,8 @@ impl Menu {
             apps: pick(s).into_iter().map(|a| {
                 let dot = match (a["paused"] == true, a["rag"].as_str()) { (true, _) => "\u{23f8}", (_, Some("red")) => "\u{1f6d1}", (_, Some("amber")) => "\u{1f536}", _ => "\u{1f7e2}" };      // a shape each, not only a colour
                 let busy = a["cpu_percent"].as_u64().unwrap_or(0); let fig = if busy >= 50 { format!("{busy}% CPU") } else { size(a["memory_mb"].as_u64().unwrap_or(0)) };
-                (t(&a["name"]), format!("{dot} {}   {fig}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true }
+                let who = a["paused_by"].as_str().map(|w| format!(", paused by {w}")).unwrap_or_default();
+                (t(&a["name"]), format!("{dot} {}   {fig}{who}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true, outside: false }
     }
 }
 /// Apps you can act on come first. System services only earn a place when they're heavy, plus the top two so nothing big is hidden.
@@ -57,6 +58,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             for (n, l, on, can) in &self.m.apps { v.push(if *on || *can { SubMenu { label: l.replace('_', "__"), submenu: vec![act(if *on { "Resume".into() } else { "Pause".into() }, Act::Toggle(n.clone()))], ..Default::default() }.into() } else { say(l) }) }
             v.push(MenuItem::Separator);
             if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent (sends app names and readings)".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
+            if self.m.outside { v.push(say("TheGuard's rules were changed from outside")); v.push(act("Put Them Back".into(), Act::Outside(false))); v.push(act("Keep the Change".into(), Act::Outside(true))) }
             if let Some(n) = &self.m.version { v.push(act(format!("Version {n} is available"), Act::Update)) }
             v.push(act(format!("{}Look for New Versions", if self.m.updates { "\u{2713} " } else { "" }), Act::Updates));
             v.push(act("Open System Monitor".into(), Act::Monitor)); v.push(act("Quit TheGuard".into(), Act::Quit)); v
@@ -111,6 +113,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             for (n, l, on, can) in &m.apps { if *on || *can { let s = Submenu::new(esc(l), true); s.append(&act(if *on { "Resume" } else { "Pause" }, Act::Toggle(n.clone()))).ok(); menu.append(&s).ok(); } else { menu.append(&say(l)).ok(); } }
             menu.append(&Sep::separator()).ok();
             if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent (sends app names and readings)", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
+            if m.outside { menu.append(&say("TheGuard's rules were changed from outside")).ok(); menu.append(&act("Put Them Back", Act::Outside(false))).ok(); menu.append(&act("Keep the Change", Act::Outside(true))).ok(); }
             if let Some(n) = &m.version { menu.append(&act(&format!("Version {n} is available"), Act::Update)).ok(); }
             menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok();
             menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
@@ -135,11 +138,50 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 #[cfg(not(any(windows, target_os = "linux")))] mod imp { // macOS has its own app; this keeps the engine testable there
     use super::*; use std::{sync::mpsc::Sender, time::Duration};
     pub fn choose(_: &str, _: &str, _: &[(&str, &str)], _: u64) -> Option<String> { None } pub fn tell(t: &str, b: &str) { eprintln!("{t}. {b}") }
-    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Quit); Ok(Tray) }
-    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
+    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Outside(true), Act::Quit); Ok(Tray) }
+    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates, m.outside); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() {} pub fn terminal(_: &[String]) -> bool { false }
 }
-pub use imp::*;
+pub use imp::{monitor, terminal, tray};
+/// A drill makes no noise: nobody is there to answer, and nothing it does concerns the person.
+fn quiet() -> bool { std::env::var_os("THEGUARD_QUIET").is_some() }
+pub fn tell(title: &str, body: &str) { if !quiet() { imp::tell(title, body) } }
+pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { if quiet() { None } else { imp::choose(title, body, b, secs) } }
+
+/// Is the person using one of these right now? None if this desktop won't say.
+pub fn in_front(pids: &[u32]) -> Option<bool> { if quiet() { Some(false) } else { front(pids) } }
+#[cfg(windows)] fn front(pids: &[u32]) -> Option<bool> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut p = 0; unsafe { let w = GetForegroundWindow(); if w.is_null() { return None } GetWindowThreadProcessId(w, &mut p); }
+    if pids.contains(&p) { return Some(true) } let (e, _) = crate::family::about(p)?; if crate::family::stem(&e).eq_ignore_ascii_case("applicationframehost") { None } else { Some(false) }      // a Store app's window belongs to another program
+}
+#[cfg(target_os = "linux")] fn front(pids: &[u32]) -> Option<bool> {
+    let run = |c: &str, a: &[&str]| std::process::Command::new(c).args(a).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()); let has = |v: &str| std::env::var_os(v).is_some();
+    let first = if has("HYPRLAND_INSTANCE_SIGNATURE") { run("hyprctl", &["activewindow", "-j"]).and_then(|t| serde_json::from_str::<Value>(&t).ok()?["pid"].as_u64()) }
+        else if has("SWAYSOCK") { run("swaymsg", &["-t", "get_tree"]).and_then(|t| focused(&serde_json::from_str(&t).ok()?)) }
+        else if has("DISPLAY") && !has("WAYLAND_DISPLAY") { run("xprop", &["-root", "_NET_ACTIVE_WINDOW"]).and_then(|t| run("xprop", &["-id", t.split_whitespace().last()?, "_NET_WM_PID"])).and_then(|t| t.split_whitespace().last()?.parse().ok()) } else { None };
+    if let Some(p) = first { return Some(pids.contains(&(p as u32))) }
+    // GNOME and KDE keep it to themselves. Something that never loaded what windows are drawn with can't be in front.
+    let window = pids.iter().any(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).map_or(true, |m| ["libwayland-client", "libxcb", "libX11"].iter().any(|l| m.contains(l)))); if window { None } else { Some(false) }
+}
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn focused(v: &Value) -> Option<u64> { if v["focused"] == true { return v["pid"].as_u64() } ["nodes", "floating_nodes"].iter().filter_map(|k| v[*k].as_array()).flatten().find_map(focused) }
+#[cfg(not(any(windows, target_os = "linux")))] fn front(_: &[u32]) -> Option<bool> { if cfg!(feature = "unattended") { Some(false) } else { None } }
+
+/// Opens with the desktop, or stops doing so. False if it couldn't be arranged.
+#[cfg(windows)] pub fn at_login(on: bool) -> bool {
+    let Ok((k, _)) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run") else { return false };
+    if on { std::env::current_exe().is_ok_and(|e| k.set_value("TheGuard", &format!("\"{}\" --guard", e.display())).is_ok()) } else { k.delete_value("TheGuard").is_ok() || k.get_value::<String, _>("TheGuard").is_err() }
+}
+#[cfg(target_os = "linux")] pub fn at_login(on: bool) -> bool {
+    let Some(d) = std::env::var_os("XDG_CONFIG_HOME").map(std::path::PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config"))) else { return false }; let f = d.join("autostart/theguard.desktop");
+    if !on { return !f.exists() || std::fs::remove_file(f).is_ok() } let Ok(e) = std::env::current_exe() else { return false }; let e = e.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"").replace('$', "\\$").replace('`', "\\`").replace('%', "%%");
+    std::fs::create_dir_all(f.parent().unwrap()).and_then(|_| std::fs::write(&f, format!("[Desktop Entry]\nType=Application\nName=TheGuard\nComment=What is using this computer\nExec=\"{e}\" --guard\nTerminal=false\n"))).is_ok()
+}
+#[cfg(not(any(windows, target_os = "linux")))] pub fn at_login(_: bool) -> bool { false }
+/// Asks a program to close, the way closing its window does. It can still say no.
+#[cfg(unix)] pub fn close(pid: u32) -> bool { unsafe { libc::kill(pid as i32, libc::SIGTERM) == 0 } }
+#[cfg(windows)] pub fn close(pid: u32) -> bool { use std::os::windows::process::CommandExt; std::process::Command::new("taskkill").args(["/PID", &pid.to_string()]).creation_flags(0x0800_0000 /* no window */).output().is_ok_and(|o| o.status.success()) }
 
 #[cfg(test)] mod tests {
     use super::*;
@@ -149,6 +191,8 @@ pub use imp::*;
         let m = Menu::from(&s, vec![], vec![]); assert_eq!(m.figures, "Memory 88%   CPU 5%");
         assert!(m.apps[0].1.ends_with("Big   9.6 GB") && m.apps[0].3); assert!(m.apps[1].1.starts_with('\u{23f8}') && m.apps[1].2);
     }
+    #[test] fn the_menu_says_who_paused_it() { let m = Menu::from(&serde_json::json!({"apps": [{"name": "Music", "memory_mb": 300, "paused": true, "paused_by": "Codex"}]}), vec![], vec![]); assert!(m.apps[0].1.ends_with("Music   300 MB, paused by Codex")); }
+    #[test] fn finds_what_is_in_front() { let t = serde_json::json!({"nodes": [{"focused": false, "nodes": [{"focused": false, "pid": 4}], "floating_nodes": [{"focused": true, "pid": 7}]}]}); assert_eq!(focused(&t), Some(7)); }
     #[test] fn services_dont_crowd_out_apps() {
         let mut v: Vec<Value> = (0..20).map(|i| serde_json::json!({"name": format!("service{i}"), "rag": if i == 9 { "amber" } else { "green" }, "paused": false, "can_pause": false})).collect();
         v.push(serde_json::json!({"name": "Mine", "rag": "green", "paused": false, "can_pause": true}));

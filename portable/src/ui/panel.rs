@@ -48,7 +48,9 @@ impl Ui {
             let w = (W - 40.0) / 2.0; let stay = self.button(ui, Rect::from_min_size(at(16.0, y), vec2(w, 32.0)), "Stay", Look::Full); if ctx.memory(|m| m.focused()).is_none() { stay.request_focus() } if stay.clicked() { self.run(&ctx, Do::Stay) } if self.button(ui, Rect::from_min_size(at(24.0 + w, y), vec2(w, 32.0)), "Quit", Look::Edge).clicked() { self.run(&ctx, Do::ReallyQuit) }
             self.height = y + 50.0; return
         }
-        if let Some(n) = note { hy = y + 4.0; hy += para(&p, at(16.0, hy), &n, regular(13.0), c.quiet, W - 32.0) + 6.0; } y = hy.max(54.0);
+        if let Some(n) = note { hy = y + 4.0; hy += para(&p, at(16.0, hy), &n, regular(13.0), c.quiet, W - 32.0) + 6.0; }
+        if self.v.notice.is_some() { let w = (W - 40.0) / 2.0; hy += 4.0; for (i, (n, look)) in [("Put it back", Look::Full), ("Keep the change", Look::Edge)].into_iter().enumerate() { if self.button(ui, Rect::from_min_size(at(16.0 + i as f32 * (w + 8.0), hy), vec2(w, 32.0)), n, look).clicked() { self.run(&ctx, Do::Outside(i == 1)) } } hy += 42.0 }
+        y = hy.max(54.0);
 
         // memory, processor, graphics, heat
         let n = self.v.now; let heat = match n.heat { "normal" => "Cool", "warm" => "Warm", "hot" => "Hot", "critical" => "Very hot", _ => "\u{2013}" };

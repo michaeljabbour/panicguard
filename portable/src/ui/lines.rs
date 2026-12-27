@@ -59,7 +59,7 @@ impl Lines {
 
     /// How far each point of line `i` sits from rest at time `t`. Three cosines a line, however many points it has.
     #[inline]
-    pub fn offsets(&self, i: usize, t: f32, swing: f32, out: &mut [f32; POINTS]) { self.offsets_as(i, self.seed[i], 0.0, t, swing, out) }
+    #[cfg(test)] pub fn offsets(&self, i: usize, t: f32, swing: f32, out: &mut [f32; POINTS]) { self.offsets_as(i, self.seed[i], 0.0, t, swing, out) }
     /// The same with a seed and a lag of its own, so the lines of one app sway together.
     #[inline]
     pub fn offsets_as(&self, i: usize, z: f32, lag: f32, t: f32, swing: f32, out: &mut [f32; POINTS]) {

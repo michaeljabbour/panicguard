@@ -26,6 +26,23 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-dbus python3-gi dbus-x11 >/dev/null
           cargo build --release --locked
           dbus-run-session -- /usr/bin/python3 tests/desktop.py target/release/theguard
+      - name: Open the real windows (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 fontconfig fonts-dejavu-core >/dev/null
+          cargo build --release --locked --features pictures --target-dir target/pictures
+          for w in welcome panel console; do THEGUARD_STAY=1 xvfb-run -a target/pictures/release/theguard --demo-guard 6 --kind $w; done
+          target/pictures/release/theguard --snapshot pictures >/dev/null
+          cargo build --release --locked
+      - name: Draw every window in Segoe UI, and see whether one opens without a graphics card (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release --locked --features pictures --target-dir target/pictures
+          target/pictures/release/theguard --snapshot pictures >/dev/null
+          THEGUARD_STAY=1 target/pictures/release/theguard --demo-guard 8 || echo "No window here, so the menu does everything. That is allowed."
+      - uses: actions/upload-artifact@v4
+        with: { name: "pictures-${{ matrix.os }}", path: portable/pictures }
       - name: Notice a camera in use (Windows)
         if: runner.os == 'Windows'
         shell: pwsh

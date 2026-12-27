@@ -1,7 +1,7 @@
 //! The action table, walked row by row by pointer, right-click and keyboard, and the promises around it.
 use super::{demo::{Demo, Scene}, *};
 use eframe::egui::{Event, PointerButton};
-use egui_kittest::{kittest::{NodeT, Queryable}, Harness};
+use egui_kittest::{kittest::NodeT, Harness};
 
 struct W { h: Harness<'static, (Ui, bool)>, d: Arc<Demo> }
 impl W {
@@ -111,6 +111,7 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut a = W::new(Which::Panel, Scene::Paused, |u, _| u.still = true); let mut b = W::new(Which::Panel, Scene::Paused, N); assert_eq!(a.names(), b.names()); a.go(40); b.go(40); assert!(a.u().field.ease.values().all(|e| e.swing == 0.0)); assert!(b.u().field.ease.values().any(|e| e.swing > 0.0)); let ask = a.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "still asks for frames: {ask:?}");
 }
 #[test] fn the_key_shows_every_sign() { let mut w = W::new(Which::Panel, Scene::Calm, N); let (a, h) = (w.rect("Music").top(), w.u().height); w.click("Key"); w.go(12); assert!(w.rect("Music").top() > a + 150.0 && w.u().height > h); w.click("Hide key"); w.go(12); assert_eq!(w.rect("Music").top(), a); }
+#[test] fn an_alarm_turns_the_panel_rust_and_says_what_to_do() { let w = W::new(Which::Panel, Scene::Alarm, N); assert_eq!(w.u().finish, Finish::Ember); assert!(w.names().iter().any(|n| n.contains("very heavy"))); }
 #[test] fn every_word_is_at_home() { for (os, pc, files) in [(Os::Windows, "Your PC is fine", "Show in Explorer"), (Os::Linux, "Your computer is fine", "Show in Files")] { let mut w = W::on(Which::Panel, Scene::Calm, os, N); assert_eq!(w.u().v.headline, pc); assert!(names(&w.right("Music")).contains(&files)); } }
 /// The windows come in all sizes, and the names all lengths.
 #[test] fn nothing_breaks_when_small_or_crowded() {
@@ -124,3 +125,4 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
         let mut w = W::new(which, Scene::Calm, |_, d| { d.set.lock().unwrap().movement = false }); w.go(120); let ask = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "{name} still asks for frames: {ask:?} {:?}", w.h.ctx.repaint_causes());
     }
 }
+#[test] fn a_change_from_outside_is_said_and_answered() { for which in [Which::Panel, Which::Console(Tab::Agents)] { for (n, d) in [("Put it back", "outside false"), ("Keep the change", "outside true")] { let mut w = W::new(which, Scene::Calm, |_, d| d.edit(|v| v.notice = Some("Changed from outside.".into()))); w.click(n); assert_eq!(w.did(), [d]); assert!(w.find(n).is_none()); } } }

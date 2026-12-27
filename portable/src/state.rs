@@ -1,4 +1,5 @@
 //! What a window shows and what a person can do there. The guard fills it in; windows only read it and call `Act`.
+#![allow(dead_code)]      // the windows use what the tray doesn't
 use crate::rubric::{Rubric, Step, Trial};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -68,7 +69,7 @@ pub struct SignalNote {
 #[derive(Clone, Debug, Default)]
 pub struct AgentsState {
     pub sharing: bool, pub room_mb: u64, pub kept_free_mb: u64,
-    pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
+    /* decisions: newest first */ pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
     pub more: usize, pub settled: usize,                 // `more`: signals not shown. `settled`: small ones today
     pub rubric: Option<Rubric>, pub week: Trial,
 }
@@ -92,8 +93,9 @@ pub struct Settings {
     pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen: asks before the first-run page has been seen, tells after
     pub keep_free: u64,                                  // percent: 10, 15 or 20; 0 is automatic
     pub turn_order: String,                              // bid or asked
+    pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, agents_pause: None, keep_free: 0, turn_order: "bid".into() } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
 impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
@@ -110,6 +112,7 @@ pub trait Act: Send + Sync {
     fn protect(&self, app: &str, on: bool) -> Done;
     /// No warnings for this many minutes. Emergencies still act. 0 ends it.
     fn snooze(&self, minutes: u64);
+    /// `Hold` on work that is already on hold lets it carry on. `First` and `NeverBid` turn off again the same way.
     fn agent(&self, claim: u32, act: AgentAct) -> Done;
     /// "Worth telling me" or "Not worth it", by `SignalNote::id`.
     fn judged(&self, signal: &str, worth: bool);
@@ -129,6 +132,8 @@ pub trait Act: Send + Sync {
     fn helpers(&self) -> Vec<&'static str>;
     fn ask_helper(&self, name: &str);
     fn open_new_version(&self);
+    /// After `View::notice` said the rules were changed from outside: keep that change, or put things back.
+    fn outside(&self, _keep: bool) -> Done { Done { ok: true, message: String::new() } }
     /// What will start again if TheGuard quits. Empty means it can just go.
     fn held(&self) -> Vec<String>;
     /// Lets go of everything and ends. The window has already asked, if `held` wasn't empty.

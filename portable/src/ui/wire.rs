@@ -28,6 +28,7 @@ static ACT: OnceLock<Arc<dyn Act>> = OnceLock::new();
 static OPEN: Mutex<Option<HashMap<&'static str, Window>>> = Mutex::new(None);
 /// False once a window couldn't open here: no display, a remote session, no graphics. The plain menu does everything instead.
 static ABLE: AtomicBool = AtomicBool::new(true);
+#[cfg(feature = "pictures")] pub static SHOWN: AtomicBool = AtomicBool::new(false);
 static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Clicking the icon takes the focus from the panel, which closes it. Without this the same click would open it again.
 static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
@@ -37,7 +38,7 @@ pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(
 
 /// The guard calls this once, when it can answer. On the very first run it opens the welcome.
 pub fn serve(act: Arc<dyn Act>) { let first = !act.settings().welcomed; if ACT.set(act).is_ok() && first { open(Which::Welcome, None); } }
-pub fn able() -> bool { ABLE.load(SeqCst) && ACT.get().is_some() }
+pub fn able() -> bool { ABLE.load(SeqCst) && ACT.get().is_some() && (!cfg!(target_os = "linux") || ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))) }
 /// Opens a window, or closes the panel if it is already open, as clicking the icon twice should. `at` is where the icon is, in the screen's own pixels: left, top, width, height.
 pub fn open(w: Which, at: Option<[i32; 4]>) -> bool {
     let Some(act) = ACT.get().cloned() else { return false }; if !able() { return false } if w == Which::Panel && CLOSED.lock().unwrap().is_some_and(|t| t.elapsed() < Duration::from_millis(350)) { return true } let mut all = OPEN.lock().unwrap(); let all = all.get_or_insert_with(HashMap::new); all.retain(|_, w| w.child.try_wait().is_ok_and(|s| s.is_none()));
@@ -45,7 +46,7 @@ pub fn open(w: Which, at: Option<[i32; 4]>) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false }; let mut c = Command::new(exe); c.args(["--window", kind(w), "--page", page(w)]).stdin(Stdio::piped()).stdout(Stdio::piped()); if let Some(a) = at { c.args(["--at", &a.map(|x| x.to_string()).join(",")]); }
     #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000 /* no console window */); }
     let Ok(mut child) = c.spawn() else { return false }; let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else { return false }; let (to, pid) = (Arc::new(Mutex::new(to)), child.id());
-    { let (to, act) = (to.clone(), act.clone()); thread::spawn(move || tell(&to, &*act)); } { let to = to.clone(); thread::spawn(move || { let mut shown = false; for l in BufReader::new(from).lines().map_while(Result::ok) { if let Ok(m) = serde_json::from_str::<Value>(&l) { if m["shown"] == true { shown = true } answer(&m, &to, &*act, at) } } if w == Which::Panel { *CLOSED.lock().unwrap() = Some(Instant::now()) }
+    { let (to, act) = (to.clone(), act.clone()); thread::spawn(move || tell(&to, &*act)); } { let to = to.clone(); thread::spawn(move || { let mut shown = false; for l in BufReader::new(from).lines().map_while(Result::ok) { if let Ok(m) = serde_json::from_str::<Value>(&l) { if m["shown"] == true { shown = true; #[cfg(feature = "pictures")] SHOWN.store(true, SeqCst); } answer(&m, &to, &*act, at) } } if w == Which::Panel { *CLOSED.lock().unwrap() = Some(Instant::now()) }
         let gone = OPEN.lock().unwrap().as_mut().and_then(|a| if a.get(kind(w)).is_some_and(|x| x.child.id() == pid) { a.remove(kind(w)) } else { None }); let well = gone.is_none_or(|mut x| x.child.wait().is_ok_and(|s| s.success())); if !shown && !well && !LEAVING.load(SeqCst) { ABLE.store(false, SeqCst) } }); }
     all.insert(kind(w), Window { child, to }); true
 }
@@ -70,7 +71,7 @@ fn answer(m: &Value, to: &Mutex<ChildStdin>, act: &dyn Act, at: Option<[i32; 4]>
     let (Some(id), Some(call)) = (m["id"].as_u64(), m["call"].as_str()) else { return }; let a = &m["a"]; let s = || a[0].as_str().unwrap_or(""); let n = |i: usize| a[i].as_u64().unwrap_or(0); let on = a[1] == true; let no = || Done { ok: false, message: "That couldn\u{2019}t be read.".into() };
     let r = match call { "pause" => act.pause(s()).out(), "resume" => act.resume(s()).out(), "quit_app" => act.quit_app(s()).out(), "protect" => act.protect(s(), on).out(), "snooze" => { act.snooze(n(0)); Value::Null } "agent" => AgentAct::back(&a[1]).map_or_else(no, |x| act.agent(n(0) as u32, x)).out(),
         "judged" => { act.judged(s(), on); Value::Null } "trial" => match Rubric::back(&a[0]).map(|r| act.trial(&r)) { Some(Ok((x, y))) => json!([x.out(), y.out()]), Some(Err(e)) => json!({"no": e}), None => json!({"no": []}) }, "propose" => match Rubric::back(&a[0]).map(|r| act.propose(r)) { Some(Ok(t)) => t.out(), Some(Err(e)) => json!({"no": e}), None => json!({"no": []}) },
-        "set" => Settings::back(&a[0]).map_or_else(no, |x| act.set(x)).out(), "history" => act.history(n(0), n(1)).out(), "report_text" => act.report_text(s()).out(), "ask" => { if let Some(h) = act.helpers().into_iter().find(|h| *h == s()) { act.ask_helper(h) } Value::Null } "version" => { act.open_new_version(); Value::Null } "quit" => { act.quit(); Value::Null } _ => return };
+        "set" => Settings::back(&a[0]).map_or_else(no, |x| act.set(x)).out(), "history" => act.history(n(0), n(1)).out(), "report_text" => act.report_text(s()).out(), "ask" => { if let Some(h) = act.helpers().into_iter().find(|h| *h == s()) { act.ask_helper(h) } Value::Null } "version" => { act.open_new_version(); Value::Null } "outside" => act.outside(a[0] == true).out(), "quit" => { act.quit(); Value::Null } _ => return };
     let v = act.view(); let slim = View { history: Default::default(), reports: Default::default(), ..(*v).clone() }; send(to, &json!({"id": id, "is": r, "view": slim.out(), "set": act.settings().out(), "held": act.held()}));      // so the window shows it straight away
 }
 
@@ -104,7 +105,7 @@ impl Act for Far {
     fn trial(&self, r: &Rubric) -> Result<(Trial, Trial), Vec<String>> { let v = self.call("trial", json!([r])); match verdict(&v) { Some(e) => Err(e), None => Trial::back(&v[0]).zip(Trial::back(&v[1])).ok_or(vec!["It couldn\u{2019}t be tried just now.".into()]) } }
     fn propose(&self, r: Rubric) -> Result<Trial, Vec<String>> { let v = self.call("propose", json!([r])); match verdict(&v) { Some(e) => Err(e), None => Trial::back(&v).ok_or(vec!["It couldn\u{2019}t be tried just now.".into()]) } }
     fn set(&self, s: Settings) -> Done { let d = self.done("set", json!([s])); if d.ok { *self.set.lock().unwrap() = s } d } fn history(&self, a: u64, b: u64) -> Vec<Sample> { Vec::back(&self.call("history", json!([a, b]))).unwrap_or_default() } fn report_text(&self, f: &str) -> Option<String> { self.call("report_text", json!([f])).as_str().map(String::from) }
-    fn ask_helper(&self, n: &str) { self.call("ask", json!([n])); } fn open_new_version(&self) { self.call("version", json!([])); } fn quit(&self) { self.call("quit", json!([])); }
+    fn ask_helper(&self, n: &str) { self.call("ask", json!([n])); } fn open_new_version(&self) { self.call("version", json!([])); } fn outside(&self, keep: bool) -> Done { self.done("outside", json!([keep])) } fn quit(&self) { self.call("quit", json!([])); }
 }
 
 #[cfg(test)] mod tests {

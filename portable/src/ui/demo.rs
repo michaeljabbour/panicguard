@@ -74,5 +74,6 @@ impl Act for Demo {
     fn ask_helper(&self, n: &str) { self.note(format!("ask {n}")); }
     fn open_new_version(&self) { self.note("version".into()); }
     fn held(&self) -> Vec<String> { self.view().apps.iter().filter(|a| a.paused).map(|a| a.name.clone()).collect() }
+    fn outside(&self, keep: bool) -> Done { self.edit(|v| v.notice = None); self.note(format!("outside {keep}")) }
     fn quit(&self) { self.note("quit TheGuard".into()); }
 }

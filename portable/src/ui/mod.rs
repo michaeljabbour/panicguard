@@ -2,7 +2,7 @@
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
 mod agents; mod console; pub mod finish; mod icons; pub mod lines; mod panel; mod settings; mod welcome; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
-#[cfg(any(test, feature = "pictures"))] pub mod shot;
+#[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
 use crate::state::*;
 use eframe::egui::{self, accesskit::Role, pos2, vec2, Align2, Color32, FontId, Id, Key, Modifiers, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui as Egui, WidgetInfo};
@@ -26,7 +26,7 @@ pub enum Do {
     Pause(String), Resume(String), Hour(String), Ask, AskOne(&'static str), Files(Option<String>), Protect(String, bool), QuitApp(String), ReallyQuitApp(String),
     Kind(Kind), Kinds(bool), OneList(bool), Rank(By), History, Monitor, Uses(Sense4), Access(Sense4), TellAlways,
     Agent(u32, AgentAct), WhyAgent(u32), At(u64), Replay(u64), CopyMoment(u64), OpenReport(usize), CopyReport(String), ShowFile(String), Follow(String),
-    Open(Which), Snooze, Quit, ReallyQuit, Stay, Version,
+    Open(Which), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version,
 }
 pub struct Item { pub name: String, pub key: &'static str, pub off: bool, pub gap: bool, pub red: bool, pub run: Do }
 fn item(name: impl Into<String>, run: Do) -> Item { Item { name: name.into(), key: "", off: false, gap: false, red: false, run } }
@@ -83,6 +83,7 @@ impl Ui {
             Do::Ask => if let Some(h) = self.helper() { self.act.ask_helper(h) }, Do::AskOne(h) => self.act.ask_helper(h),
             Do::Files(f) => { if let Some(f) = f { reveal(&f) } } Do::ShowFile(f) => reveal(&f),
             Do::Protect(n, on) => { let r = self.act.protect(&n, on); self.say(r) }
+            Do::Outside(k) => { let d = self.act.outside(k); self.say(d) }
             Do::QuitApp(n) => self.question = Some((format!("Quit {n}?"), "Anything you haven\u{2019}t saved may be lost.".into(), "Quit", Do::ReallyQuitApp(n))),
             Do::ReallyQuitApp(n) => { let r = self.act.quit_app(&n); self.say(r) }
             Do::Kind(k) => { if !self.panel.open.remove(&k) { self.panel.open.insert(k); } } Do::Kinds(on) => { self.panel.open.clear(); if on { self.panel.open.extend(self.v.apps.iter().map(|a| a.kind)) } }
