@@ -8,7 +8,8 @@ public struct Kin: Equatable, Sendable {
     public var own = false                    // the agent itself, not work it started
     public var loose = false                  // no longer hangs from the agent, because what started it has gone
     public var kept = false                   // how the agent reaches TheGuard. Freezing that would stop it answering
-    public var name: String { Processes.name(path) }
+    /// Apple's own tools live inside Xcode. They aren't Xcode.
+    public var name: String { path.contains("/Contents/Developer/") ? (path as NSString).lastPathComponent : Processes.name(path) }
     public init(pid: Int32, ppid: Int32, id: UInt64, parent: UInt64, start: UInt64 = 0, uid: UInt32 = getuid(), path: String, bytes: UInt64 = 0, own: Bool = false, loose: Bool = false, kept: Bool = false) {
         self.pid = pid; self.ppid = ppid; self.id = id; self.parent = parent; self.start = start; self.uid = uid; self.path = path; self.bytes = bytes; self.own = own; self.loose = loose; self.kept = kept
     }
@@ -231,6 +232,6 @@ public final class Families: @unchecked Sendable {
         let r = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics64(host, HOST_VM_INFO64, $0, &n) } }
         guard r == KERN_SUCCESS else { return nil }
         let held = UInt64(v.internal_page_count), spare = min(held, UInt64(v.purgeable_count))
-        return Int((held - spare + UInt64(v.wire_count) + UInt64(v.compressor_page_count)) * UInt64(vm_kernel_page_size) >> 20)
+        return Int(((held - spare + UInt64(v.wire_count) + UInt64(v.compressor_page_count)) * UInt64(vm_kernel_page_size)) >> 20)       // >> goes before * in Swift
     }
 }

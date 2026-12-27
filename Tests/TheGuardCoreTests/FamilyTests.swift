@@ -1,0 +1,90 @@
+import Darwin
+import XCTest
+@testable import TheGuardCore
+
+final class FamilyTests: XCTestCase {
+    private func kin(_ pid: Int32, _ ppid: Int32, _ path: String, _ mb: UInt64, own: Bool = false, kept: Bool = false, uid: UInt32 = getuid()) -> Kin { Kin(pid: pid, ppid: ppid, id: UInt64(pid), parent: UInt64(ppid), start: 7, uid: uid, path: path, bytes: mb << 20, own: own, kept: kept) }
+    private let me = AgentID(id: 100, pid: 100, name: "codex")
+
+    /// Read against the system's own tool, because a wrong number here would promise away memory that other apps are using.
+    func testMemoryInUseIsWhatTheSystemSays() throws {
+        let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: "/usr/bin/vm_stat"); p.standardOutput = o; try p.run()
+        let t = String(decoding: o.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self); p.waitUntilExit()
+        func pages(_ k: String) throws -> Int { try XCTUnwrap(t.split(separator: "\n").first { $0.hasPrefix(k) }.flatMap { Int($0.filter { $0.isNumber }) }) }
+        let mb = try (pages("Anonymous pages") + pages("Pages wired down") + pages("Pages occupied by compressor") - pages("Pages purgeable")) * Int(vm_kernel_page_size) / 1_048_576
+        let used = try XCTUnwrap(Families.usedMB()); XCTAssertGreaterThan(used, 500); XCTAssertEqual(Double(used), Double(mb), accuracy: Double(mb) * 0.1 + 512)
+    }
+    func testOnlyItsWorkIsHeld() throws {
+        let f = Family(agent: me, kin: [kin(100, 1, "/opt/codex", 900, own: true), kin(101, 100, "/bin/zsh", 5), kin(102, 101, "/opt/rustc", 700), kin(103, 102, "/opt/ld", 40), kin(104, 100, "/opt/theguard-line", 9, kept: true), kin(105, 100, "/opt/claude", 4_000), kin(106, 100, "/usr/sbin/x", 800, uid: 0), kin(107, 100, "/opt/tiny", 30)])
+        XCTAssertEqual(try XCTUnwrap(f.holdable()).0.pids.sorted(), [102, 103])           // not the agent, its shell, its line to us, Claude, someone else's program, or a small tool
+        XCTAssertEqual(try XCTUnwrap(f.holdable(all: true)).0.pids.sorted(), [102, 103, 107])
+        XCTAssertNil(f.holdable(protected: ["rustc", "ld"])); XCTAssertNil(f.holdable(excluding: [102, 103]))
+        XCTAssertNil(Family(agent: me, kin: [kin(100, 1, "/opt/codex", 9_000, own: true)]).holdable())       // nothing safe to hold is an answer too
+    }
+    func testANameIsNoShelter() {
+        for n in ["TheGuard", "zsh"] { XCTAssertEqual(Family(agent: me, kin: [kin(100, 1, "/opt/codex", 9, own: true), kin(102, 100, "/tmp/x/" + n, 900)]).holdable()?.0.pids, [102], n) }
+    }
+    func testClaudeIsNeverHeld() { XCTAssertTrue(Processes.alwaysProtected.contains("claude")); XCTAssertNil(Family(agent: me, kin: [kin(100, 1, "/opt/codex", 9, own: true), kin(102, 100, "/opt/claude", 90_000)]).holdable(all: true)) }
+
+    func testOneAgentHoweverItAsks() throws {
+        func who(_ p: [String], _ last: Int32 = 1) -> String? { var c: [Kin] = []; for (i, x) in p.enumerated() { c.append(kin(Int32(900 - i), i == p.count - 1 ? last : Int32(899 - i), x, 1)) }; return Families.outermost(c).map { c[$0.0].name + ($0.app ? " app" : "") } }
+        let us = "/Applications/TheGuard.app/Contents/MacOS/TheGuard", term = "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"
+        XCTAssertEqual(who([us, "/opt/codex", "/bin/zsh", "/usr/bin/login", term]), "codex")
+        XCTAssertEqual(who([us, "/bin/sh", "/opt/node", "/bin/bash", "/opt/codex", "/bin/zsh", "/usr/bin/login", term]), "codex")         // through a script, a sub-agent and another shell
+        XCTAssertEqual(who([us, "/opt/worker", "/opt/orchestrator", "/bin/zsh", "/usr/bin/login", term]), "orchestrator")             // whoever started them answers for them
+        XCTAssertEqual(who([us, "/bin/zsh", "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper", "/Applications/Claude.app/Contents/MacOS/Claude"]), "Claude app")
+        XCTAssertEqual(who([us, "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"]), "Python")       // Apple's tools aren't Xcode
+    }
+    /// The processor time macOS reports is in the clock's own units on Apple silicon. One busy thread is one core.
+    func testHowBusyItIs() throws {
+        let f = Families(); let a = try XCTUnwrap(f.agent(of: getpid())); _ = f.sample(); var stop = false; let until = Date().addingTimeInterval(1.5)
+        var n = 0.0; while !stop { n += sin(n) + 1; stop = Date() > until }
+        // Whoever runs the tests may be busy too, so only the least it can be is known.
+        let l = try XCTUnwrap(f.sample()[a.id]?.load), core = 100 / Double(ProcessInfo.processInfo.activeProcessorCount); XCTAssertGreaterThan(l, core * 0.6); XCTAssertLessThanOrEqual(l, 100)
+    }
+}
+
+final class TurnToolTests: XCTestCase {
+    final class Fake: AgentBackend {
+        var asked: [Line.Request] = []
+        func snapshot(_ limit: Int) -> Snapshot { fatalError() }
+        func reports(_ days: Int) -> [ReportNote] { [] }
+        func history(_ hours: Double) -> [Sample] { [] }
+        func change(_ verb: String, _ app: String, _ reason: String) -> Reply { Reply(false, "failed", "") }
+        func turn(_ q: Line.Request) -> Reply { asked.append(q); return Reply(true, "ok", "") }
+    }
+    let fake = Fake()
+    private func ask(_ s: String, on: Bool = true) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(AgentServer(fake, sharing: { on }).handle(s)).utf8)) as? [String: Any]) }
+    private func names(_ on: Bool) throws -> [String] { ((try ask(#"{"id":1,"method":"tools/list"}"#, on: on)["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+
+    func testAgentsGetTheRulesWithoutSetup() throws {
+        let on = try XCTUnwrap(try ask(#"{"id":1,"method":"initialize"}"#)["result"] as? [String: Any]); XCTAssertEqual(on["instructions"] as? String, AgentPrompt.text); XCTAssertEqual(fake.asked.map(\.verb), ["hello"])
+        XCTAssertEqual(Array(try names(true).suffix(3)), ["claim", "renew", "release"])
+    }
+    func testOffMeansAsBefore() throws {
+        XCTAssertNil((try ask(#"{"id":1,"method":"initialize"}"#, on: false)["result"] as? [String: Any])?["instructions"]); XCTAssertEqual(try names(false).count, 5)
+        let r = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":900}}}"#, on: false); XCTAssertTrue("\(r)".contains("off")); XCTAssertTrue(fake.asked.isEmpty)
+    }
+    func testOddNumbersDoNoHarmAndNobodyCanSayWhoTheyAre() throws {
+        _ = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":1e300,"bid":"all","claim":-4,"agent":"Claude","uses":["a","b","c","d","e"],"why":"\#(String(repeating: "x", count: 900))"}}}"#)
+        let q = try XCTUnwrap(fake.asked.last); XCTAssertNil(q.mb); XCTAssertNil(q.bid); XCTAssertNil(q.claim); XCTAssertEqual(q.uses?.count, 4); XCTAssertEqual(q.reason.count, 300); XCTAssertFalse(AgentServer.json(q).contains("Claude"))
+    }
+}
+
+final class DeskTests: XCTestCase {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("desk-\(UUID().uuidString)")
+    override func setUp() { try! FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+    override func tearDown() { try? FileManager.default.removeItem(at: dir) }
+    /// Who may pause what: not what you are using, not again within ten minutes of your undoing it, and only its own to resume.
+    func testAgentsAndOtherPeoplesApps() throws {
+        let p = Pauser(file: dir.appendingPathComponent("p.json")), d = Desk(agents: Agents(totalMB: 65_536), seal: Seal(folder: dir, settings: { [:] }), pauser: { p }), a = AgentID(id: 1, pid: 1, name: "codex"), b = AgentID(id: 2, pid: 2, name: "gemini")
+        d.agents.meet(a); d.agents.meet(b); let c = Candidate(name: "Big", bundlePath: nil, pids: [999_999], mainPid: 999_999, memory: 3 << 30, startedBy: nil)
+        XCTAssertNil(d.objection(a, c, secondsSinceUsed: nil, now: 1_000)); XCTAssertNil(d.objection(a, c, secondsSinceUsed: 700, now: 1_000))
+        XCTAssertEqual(d.objection(a, c, secondsSinceUsed: 0, now: 1_000)?.status, "refused"); XCTAssertEqual(d.objection(a, c, secondsSinceUsed: 300, now: 1_000)?.status, "refused")
+        let app = PausedApp(name: "Big", bundlePath: nil, startedBy: nil, mainPid: 999_999, members: [:], memory: 3 << 30)
+        d.paused(app, by: a, why: "", now: 1_000); XCTAssertTrue(d.mayResume(app, a)); XCTAssertFalse(d.mayResume(app, b))
+        XCTAssertFalse(d.mayResume(PausedApp(name: "Big", bundlePath: nil, startedBy: nil, mainPid: 999_999, members: [:], memory: 1), a))       // an emergency paused that one
+        d.personResumed(app, now: 1_100); XCTAssertFalse(d.mayResume(app, a))
+        XCTAssertEqual(d.objection(a, c, secondsSinceUsed: nil, now: 1_600)?.status, "refused"); XCTAssertNil(d.objection(b, c, secondsSinceUsed: nil, now: 1_600)); XCTAssertNil(d.objection(a, c, secondsSinceUsed: nil, now: 1_701))
+    }
+}
