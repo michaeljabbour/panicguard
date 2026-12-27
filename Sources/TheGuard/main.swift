@@ -10,7 +10,6 @@ import SwiftUI
     static var demo: [String] = []
     static var rehearse: URL?
     private var panel: AlertPanel?
-    private var settings: NSWindow?
     private var signals: [DispatchSourceSignal] = []
     private var hotKey: EventHotKeyRef?
     private var item: NSStatusItem?
@@ -67,6 +66,7 @@ import SwiftUI
         DistributedNotificationCenter.default().addObserver(forName: .init("theguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
         Self.watch.start()
         if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
+        if CommandLine.arguments.contains("--check-console") { Task { await ConsoleCheck.run(self) } }
         if let i = CommandLine.arguments.firstIndex(of: "--measure-menu") { let e = i + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[i + 1]) ?? 1 : 1; Task { await MenuCost.measure(15, every: e) } }
         if let d = Self.rehearse { let r = Rehearsal(Self.watch, d); Task { await r.run() } }
         if CommandLine.arguments.contains("--console") { openConsole() }
@@ -78,28 +78,25 @@ import SwiftUI
     }
     func applicationWillTerminate(_ n: Notification) { Self.watch.stop() }
 
-    private var console: NSWindow?
-    private var model: ConsoleModel?
-    func openConsole() {
+    private(set) var console: ConsoleWindow?
+    private(set) var model: ConsoleModel?
+    func makeConsole() {
         if console == nil {
-            let m = ConsoleModel(folder: Self.watch.folder); model = m
-            let w = NSWindow(contentViewController: NSHostingController(rootView: ConsoleView(model: m, watch: Self.watch)))
-            w.title = "TheGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 900, height: 640))
+            let m = Self.watch.demo ? ConsoleStudio.model() : ConsoleModel(folder: Self.watch.folder); model = m
+            let w = ConsoleWindow(contentRect: NSRect(origin: .zero, size: ConsoleView.usual), styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "TheGuard Console"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
+            w.contentView = NSHostingView(rootView: ConsoleView(model: m, watch: Self.watch)); w.contentMinSize = ConsoleView.least; w.setContentSize(ConsoleView.usual)
             w.isReleasedWhenClosed = false; w.center(); console = w
             // Closed means gone, so the console costs nothing when nobody is reading it.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.console = nil; self?.model = nil } }
+                MainActor.assumeIsolated { self?.model?.stop(); self?.console?.contentView = nil; self?.console = nil; self?.model = nil } }
         }
+    }
+    func openConsole(_ tab: ConsoleModel.Tab? = nil) {
+        makeConsole(); if let tab { model?.tab = tab }
         model?.load(); NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
     }
-
-    func openSettings() {
-        if settings == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-            w.title = "TheGuard Settings"; w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false; w.center(); settings = w
-        }
-        NSApp.activate(ignoringOtherApps: true); settings?.makeKeyAndOrderFront(nil)
-    }
+    func openSettings() { openConsole(.settings) }
 }
 
 /// The command line and agents read the Mac directly, so looking works even when the app isn't running.
@@ -183,9 +180,10 @@ MainActor.assumeIsolated {
     if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
     if let d = value("--rehearse") {
         AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested
+    } else if args.contains("--check-console") { AppDelegate.watch = ConsoleStudio.watch(); Prefs.d.setVolatileDomain(["finish": "black", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true)
     } else if args.contains("--demo") {
-        AppDelegate.watch = Watch(demo: true)
+        AppDelegate.watch = args.contains("--console") ? ConsoleStudio.watch() : Watch(demo: true)
         let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names
     } else {
         // Two guards would argue over the same apps.
