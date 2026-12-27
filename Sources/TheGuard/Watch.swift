@@ -112,6 +112,7 @@ struct AlertItem: Identifiable {
     }
     /// For the fire drill: the real emergency path, but only ever allowed to touch one throwaway program.
     private var only: Int32?
+    func forgetRefusals() { said = [:] }
     func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill.json")) }
 
     func stop() { pauser?.resumeAll(); privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }

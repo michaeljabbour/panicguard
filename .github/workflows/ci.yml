@@ -30,14 +30,18 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          New-Item C:\Tools -ItemType Directory -Force | Out-Null; Copy-Item C:\Windows\System32\PING.EXE C:\Tools\Claude.exe
           $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged\C:#Tools#Claude.exe'
           New-Item $k -Force | Out-Null
           New-ItemProperty $k LastUsedTimeStart -Value 5 -PropertyType QWord -Force | Out-Null
           New-ItemProperty $k LastUsedTimeStop -Value 0 -PropertyType QWord -Force | Out-Null
-          $p = (& target/release/theguard.exe --json | ConvertFrom-Json).privacy; $p
-          if (-not ($p | Where-Object { $_.app -eq 'Claude' -and $_.uses -eq 'camera' -and $_.ai })) { throw 'missed it' }
+          function Seen { [bool]((& target/release/theguard.exe --json | ConvertFrom-Json).privacy | Where-Object { $_.app -eq 'Claude' -and $_.uses -eq 'camera' -and $_.ai }) }
+          if (Seen) { throw 'believed a record left behind by a program that is gone' }
+          $p = Start-Process C:\Tools\Claude.exe -ArgumentList '-n','90','127.0.0.1' -PassThru -WindowStyle Hidden; Start-Sleep 1
+          if (-not (Seen)) { throw 'missed it' }
           Set-ItemProperty $k LastUsedTimeStop -Value 9
-          if ((& target/release/theguard.exe --json | ConvertFrom-Json).privacy | Where-Object { $_.app -eq 'Claude' }) { throw 'still says so after it stopped' }
+          if (Seen) { throw 'still says so after it stopped' }
+          Stop-Process $p
       - run: cargo run --release --locked
       - uses: actions/upload-artifact@v4
         with: { name: "theguard-${{ matrix.os }}", path: "portable/target/release/theguard${{ runner.os == 'Windows' && '.exe' || '' }}" }
