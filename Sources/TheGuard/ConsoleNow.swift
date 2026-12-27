@@ -93,11 +93,12 @@ struct ConsoleNow: View {
     /// Crossing a line bends it.
     private func pluck(_ q: CGPoint, _ b: [Bundle256], _ plan: HarpPlan) {
         guard let l = last, l != q, !still else { return }
-        let a = (min(l.x, q.x) - plan.left) / plan.pitch, z = (max(l.x, q.x) - plan.left) / plan.pitch, way = q.x > l.x ? -5.0 : 5
+        let a = (min(l.x, q.x) - plan.left) / plan.pitch, z = (max(l.x, q.x) - plan.left) / plan.pitch, way = q.x > l.x ? -5.0 : 5; var hit: Bundle256?
         for i in max(0, Int(a.rounded(.up)))..<max(0, Int(a.rounded(.up)), min(Bundle256.lines, Int(z.rounded(.down)) + 1)) {
             let end = b.firstIndex { i >= $0.at && i < $0.at + $0.count }.map { plan.ends[$0] } ?? plan.freeEnd
-            if q.y < end { LineField.touch(lines, "\(i)", at: q.y / end, pull: way) }
+            if q.y < end { LineField.touch(lines, "\(i)", at: q.y / end, pull: way); hit = b.first { i >= $0.at && i < $0.at + $0.count } ?? hit }
         }
+        if let hit { LineSound.pluck(Lines.width(gb: Double(hit.mb) / 1024, total: Double(totalMB) / 1024)) }       // once for a sweep, however many it crosses
     }
 
     // MARK: a bundle
