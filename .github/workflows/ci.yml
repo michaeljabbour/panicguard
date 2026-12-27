@@ -1,0 +1,11 @@
+name: CI
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift test
+      - run: ./scripts/build-app.sh
+      - run: dist/PanicGuard.app/Contents/MacOS/PanicGuard --status

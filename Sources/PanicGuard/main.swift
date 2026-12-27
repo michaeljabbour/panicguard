@@ -1,0 +1,135 @@
+import AppKit
+import PanicGuardCore
+import ServiceManagement
+import SwiftUI
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    static var watch = Watch()
+    static var demo: [String] = []
+    static var rehearse: URL?
+    private var panel: AlertPanel?
+    private var settings: NSWindow?
+    private var signals: [DispatchSourceSignal] = []
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        _ = Sound.shared
+        panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
+        Self.watch.openConsole = { [weak self] in self?.openConsole() }
+        for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
+            signal(s, SIG_IGN)
+            let d = DispatchSource.makeSignalSource(signal: s, queue: .main)
+            d.setEventHandler { NSApp.terminate(nil) }; d.resume(); signals.append(d)
+        }
+        DistributedNotificationCenter.default().addObserver(forName: .init("panicguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
+        Self.watch.start()
+        if let d = Self.rehearse { let r = Rehearsal(Self.watch, d); Task { await r.run() } }
+        if CommandLine.arguments.contains("--console") { openConsole() }
+        for (i, name) in Self.demo.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5 + Double(i) * 6) {
+                let a = Studio.sample(name); Self.watch.show(a.kind, a.message, icon: a.iconPath)
+            }
+        }
+    }
+    func applicationWillTerminate(_ n: Notification) { Self.watch.stop() }
+
+    private var console: NSWindow?
+    private var model: ConsoleModel?
+    func openConsole() {
+        if console == nil {
+            let m = ConsoleModel(folder: Self.watch.folder); model = m
+            let w = NSWindow(contentViewController: NSHostingController(rootView: ConsoleView(model: m)))
+            w.title = "PanicGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 860, height: 580))
+            w.isReleasedWhenClosed = false; w.center(); console = w
+            // Closed means gone, so the console costs nothing when nobody is reading it.
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.console = nil; self?.model = nil } }
+        }
+        model?.load(); NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
+    }
+
+    func openSettings() {
+        if settings == nil {
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
+            w.title = "PanicGuard Settings"; w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false; w.center(); settings = w
+        }
+        NSApp.activate(ignoringOtherApps: true); settings?.makeKeyAndOrderFront(nil)
+    }
+}
+
+struct PanicGuardApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @StateObject private var watch = AppDelegate.watch
+    var body: some Scene {
+        MenuBarExtra {
+            MenuPanel(watch: watch, openSettings: { delegate.openSettings() })
+        } label: {
+            let (s, t) = !watch.paused.isEmpty ? ("pause.circle.fill", "an app is paused")
+                : watch.level == .critical ? ("exclamationmark.octagon.fill", "needs attention now")
+                : watch.level == .warning ? ("exclamationmark.shield", "under strain") : ("shield", "all is well")
+            Image(systemName: s).accessibilityLabel("PanicGuard, \(t)")
+        }.menuBarExtraStyle(.window)
+    }
+}
+
+func status() {
+    let s = Sensors(); _ = s.read(); Thread.sleep(forTimeInterval: 1.5)
+    let r = s.read(), all = Processes.snapshot(cpu: true), u = Processes.usage(all)
+    print("\(Words.headline(Policy().level(r), paused: 0).title).")
+    print("Memory \(100 - r.freePercent)% used   Processor \(Int(r.cpu))%   Graphics \(Int(r.gpu))%   Heat \(["normal", "warm", "hot", "too hot"][min(3, r.heat)])")
+    print("Most memory:    " + u.sorted { $0.memory > $1.memory }.prefix(3).map { "\($0.name) \(Words.size($0.memory))" }.joined(separator: ", "))
+    print("Most processor: " + u.sorted { $0.cpu > $1.cpu }.prefix(3).map { "\($0.name) \(String(format: "%.1f", $0.cpu / 100)) cores" }.joined(separator: ", "))
+    let c = Processes.candidates(all, protected: Set(Prefs.protected)).first
+    print("In an emergency it would pause: " + (c.map { "\($0.name) (\(Words.size($0.memory)))" } ?? "nothing (no eligible app is over 2 GB)"))
+}
+
+MainActor.assumeIsolated {
+    Prefs.register()
+    let args = CommandLine.arguments
+    func value(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
+    if args.contains("--help") {
+        print("PanicGuard\n  --status            one reading, then exit\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
+    }
+    if args.contains("--status") { status(); exit(0) }
+    if args.contains("--report") || args.contains("--export") {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PanicGuard")
+        let hours = (value("--report") ?? value("--export")).flatMap(Double.init) ?? 24
+        let all = Recorder(folder: folder).samples(since: Date().addingTimeInterval(-hours * 3600))
+        if args.contains("--report") { print(Recorder.report(all)); exit(0) }
+        let c = JSONEncoder(); c.outputFormatting = [.sortedKeys]
+        for s in args.contains("--with-names") ? all : Recorder.anonymous(all) { if let d = try? c.encode(s) { print(String(decoding: d, as: UTF8.self)) } }
+        exit(0)
+    }
+    if args.contains("--reports") {
+        let d = Diagnostic.all(since: Date().addingTimeInterval(-7 * 86_400)), s = Words.summary(d)
+        print("\(s.title) in the past week. \(s.body)\n")
+        for g in DiagnosticGroup.from(d.filter { $0.kind.matters }) + DiagnosticGroup.from(d.filter { !$0.kind.matters }) {
+            let m = Words.explain(g); print("\(g.latest.kind.matters ? "!" : " ") \(g.latest.date.formatted(date: .abbreviated, time: .shortened))  \(m.title). \(m.body)")
+        }
+        exit(0)
+    }
+    if args.contains("--hold-memory") {          // the fire drill's stand-in for a runaway app
+        let n = 2200 << 20, m = UnsafeMutableRawPointer.allocate(byteCount: n, alignment: 16384)
+        for i in stride(from: 0, to: n, by: 16384) { m.storeBytes(of: UInt64(i) | 1, toByteOffset: i, as: UInt64.self) }
+        alarm(60); while true { pause() }
+    }
+    if let v = value("--open-at-login") {
+        do { if v == "on" { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { print("macOS said no: \(error.localizedDescription)"); exit(1) }
+        print("Open at login is \(SMAppService.mainApp.status == .enabled ? "on" : "off")."); exit(0)
+    }
+    if let d = value("--snapshot") { _ = NSApplication.shared; Studio.snapshots(to: URL(fileURLWithPath: d)); exit(0) }
+    if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
+    if let d = value("--rehearse") {
+        AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false], forName: UserDefaults.argumentDomain)
+    } else if args.contains("--demo") {
+        AppDelegate.watch = Watch(demo: true)
+        let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names
+    } else {
+        // Two guards would argue over the same apps.
+        let lock = open(NSTemporaryDirectory() + "panicguard.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            if args.contains("--console") { DistributedNotificationCenter.default().postNotificationName(.init("panicguard.console"), object: nil, deliverImmediately: true); exit(0) }
+            print("PanicGuard is already running."); exit(0) }
+    }
+    PanicGuardApp.main()
+}

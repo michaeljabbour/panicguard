@@ -1,0 +1,57 @@
+import AppKit
+import PanicGuardCore
+import ServiceManagement
+import SwiftUI
+
+struct SettingsView: View {
+    @AppStorage("sounds") private var sounds = true
+    @AppStorage("volume") private var volume = 0.7
+    @AppStorage("speak") private var speak = false
+    @AppStorage("autoPause") private var autoPause = true
+    @AppStorage("captureCheck") private var captureCheck = true
+    @State private var protected = Prefs.protected
+    @State private var login = SMAppService.mainApp.status == .enabled
+    @State private var problem: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open at login", isOn: $login).onChange(of: login) { _, on in
+                    guard on != (SMAppService.mainApp.status == .enabled) else { return }
+                    do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; problem = nil }
+                    catch { problem = "macOS didn't allow that. Try System Settings > General > Login Items."; login = SMAppService.mainApp.status == .enabled }
+                }
+                if let p = problem { Text(p).font(.callout).foregroundStyle(.red) }
+                Toggle(isOn: $autoPause) { Text("Pause the biggest app in an emergency"); Text("When memory is almost gone. Pausing loses nothing. If this is off, you're only told.") }
+                Toggle(isOn: $captureCheck) { Text("Check for stuck screen recording"); Text("Looks every five minutes.") }
+            }
+            Section("Sound") {
+                Toggle("Play sounds", isOn: $sounds)
+                HStack { Text("Volume"); Slider(value: $volume, in: 0.1...1).accessibilityLabel("Volume") }.disabled(!sounds && !speak)
+                HStack {
+                    Text("Listen"); Spacer()
+                    Button("Warning") { Sound.shared.play(.notice, force: true) }
+                    Button("Emergency") { Sound.shared.play(.critical, force: true) }
+                    Button("All Clear") { Sound.shared.play(.resolved, force: true) }
+                }
+                Toggle(isOn: $speak) { Text("Say emergencies out loud"); Text("Anyone nearby will hear the name of the app.") }
+                    .onChange(of: speak) { _, on in if on { Sound.shared.say("Blender is paused. Your Mac was almost out of memory.", force: true) } }
+            }
+            Section {
+                ForEach(protected, id: \.self) { n in
+                    HStack { Text(n); Spacer(); Button("Remove") { protected.removeAll { $0 == n }; Prefs.protected = protected }.accessibilityLabel("Remove \(n)") }
+                }
+                Menu("Add an App") {
+                    ForEach(running, id: \.self) { n in Button(n) { protected.append(n); Prefs.protected = protected } }
+                }
+            } header: { Text("Never pause") } footer: {
+                Text("macOS, terminals, video calls and security tools are always left alone.").font(.callout).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
+    }
+    private var running: [String] {
+        Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleURL.map { Processes.name($0.path + "/") } })
+            .filter { !protected.contains($0) && !Processes.alwaysProtected.contains($0.lowercased()) }.sorted()
+    }
+}
