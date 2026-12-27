@@ -3,6 +3,7 @@ import Foundation
 
 public struct Reply: Codable, Equatable, Sendable {
     public var ok: Bool, status: String, message: String
+    public var turn: TurnReply?, turns: [TurnNote]?, room_mb, kept_free_mb: Int?        // for claims, and who else is working
     public init(_ ok: Bool, _ status: String, _ message: String) { self.ok = ok; self.status = status; self.message = message }
 }
 
@@ -12,7 +13,10 @@ public protocol AgentBackend {
     func reports(_ days: Int) -> [ReportNote]
     func history(_ hours: Double) -> [Sample]
     func change(_ verb: String, _ app: String, _ reason: String) -> Reply
+    /// Claims, turns and the first hello. The running app works out who is asking.
+    func turn(_ q: Line.Request) -> Reply
 }
+extension AgentBackend { public func turn(_ q: Line.Request) -> Reply { Reply(false, "not_running", Agents.off.message) } }
 
 /// A report, shortened to what helps.
 public struct ReportNote: Codable, Equatable, Sendable {
@@ -30,12 +34,27 @@ public struct ReportNote: Codable, Equatable, Sendable {
 
 /// A small Model Context Protocol server: one JSON message per line, in and out.
 public struct AgentServer {
-    let b: AgentBackend
-    public init(_ b: AgentBackend) { self.b = b }
+    let b: AgentBackend, sharing: () -> Bool
+    /// `sharing` is asked each time, because the person can change their mind while an agent is connected. When it's off, agents see what they saw before there were turns.
+    public init(_ b: AgentBackend, sharing: @escaping () -> Bool = { false }) { self.b = b; self.sharing = sharing }
 
     static func tool(_ n: String, _ d: String, _ p: [String: [String: Any]] = [:], need: [String] = [], reads: Bool = true) -> [String: Any] {
         ["name": n, "description": d, "inputSchema": ["type": "object", "properties": p, "required": need, "additionalProperties": false] as [String: Any],
          "annotations": ["readOnlyHint": reads, "destructiveHint": false, "openWorldHint": false]]
+    }
+    static var turnTools: [[String: Any]] {
+        let id: [String: [String: Any]] = ["claim": ["type": "integer", "description": "The number claim gave you."], "why": ["type": "string", "description": "Anything the person should know. It is shown beside what TheGuard measured, and changes nothing."]]
+        return [
+            tool("claim", "Ask for memory before heavy work. Answers go, wait or too_big. If it says wait, do something lighter and call renew with the claim number, not claim again. If your next step will block you for more than a minute, run it as `theguard --claim <mb> -- <command>`, which waits, renews and releases for you.", [
+                "mb": ["type": "integer", "minimum": 1, "description": "Memory you need, in MB, with everything you start."],
+                "least_mb": ["type": "integer", "minimum": 1, "description": "The least you could manage, in MB."],
+                "minutes": ["type": "number", "minimum": 0.5, "maximum": 720, "description": "How long you expect it to take."],
+                "uses": ["type": "array", "items": ["type": "string"], "maxItems": 4, "description": "Tools you need to yourself, such as simulator. No paths."],
+                "bid": ["type": "integer", "minimum": 0, "maximum": 100, "description": "How much it matters now. You have 100 points an hour, and the winner pays the best bid left waiting."],
+                "why": ["type": "string", "description": "One short sentence. The person and other agents see it."]], need: ["mb"], reads: false),
+            tool("renew", "Call every 30 seconds while you wait or work, and do what it answers: go means carry on, use_less means go down to mb within within_seconds, stop means stop now, wait means not yet. A claim not renewed for 90 seconds ends.", id, need: ["claim"], reads: false),
+            tool("release", "Give the memory back when you finish.", ["claim": id["claim"]!], need: ["claim"], reads: false),
+        ]
     }
     static var tools: [[String: Any]] {
         let app: [String: [String: Any]] = ["app": ["type": "string", "description": "Exact name from mac_status."], "reason": ["type": "string", "description": "One short sentence. The person sees it."]]
@@ -58,9 +77,11 @@ public struct AgentServer {
         switch method {
         case "initialize":
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            return ok(["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.4.0"]])
+            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.4.0"]]
+            if sharing() { hello["instructions"] = AgentPrompt.text; _ = b.turn(.init(verb: "hello")) }
+            return ok(hello)
         case "ping": return ok([String: Any]())
-        case "tools/list": return ok(["tools": Self.tools])
+        case "tools/list": return ok(["tools": Self.tools + (sharing() ? Self.turnTools : [])])
         case "tools/call":
             let a = p["arguments"] as? [String: Any] ?? [:]
             func number(_ k: String, _ d: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, (a[k] as? NSNumber)?.doubleValue ?? d)) }
@@ -75,6 +96,12 @@ public struct AgentServer {
                 guard let app = a["app"] as? String, !app.isEmpty else { return say(Reply(false, "invalid", "Say which app."), error: true) }
                 let r = b.change((p["name"] as! String).replacingOccurrences(of: "_app", with: ""), app, String((a["reason"] as? String ?? "").prefix(140)))
                 return say(r, error: !r.ok)
+            case "claim"?, "renew"?, "release"?:
+                guard sharing() else { return say(Agents.off) }
+                func whole(_ k: String) -> Int? { (a[k] as? NSNumber).flatMap { let d = $0.doubleValue; return d.isFinite && abs(d) < 1e9 ? Int(d) : nil } }
+                var q = Line.Request(verb: p["name"] as! String, reason: String((a["why"] as? String ?? "").prefix(300)))
+                q.mb = whole("mb"); q.least_mb = whole("least_mb"); q.bid = whole("bid"); q.minutes = (a["minutes"] as? NSNumber)?.doubleValue; q.uses = (a["uses"] as? [String])?.prefix(4).map { String($0.prefix(80)) }; q.claim = whole("claim").flatMap { UInt32(exactly: $0) }
+                let r = b.turn(q); return r.turn.map { say($0) } ?? say(r, error: !r.ok)
             default: return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "No such tool."]])
             }
         default: return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "No such method."]])
@@ -91,7 +118,8 @@ public struct AgentServer {
 public enum Line {
     public struct Request: Codable, Sendable {
         public var verb, app, reason: String
-        public init(verb: String, app: String, reason: String) { self.verb = verb; self.app = app; self.reason = reason }
+        public var mb, least_mb, bid: Int?, minutes: Double?, uses: [String]?, claim: UInt32?
+        public init(verb: String, app: String = "", reason: String = "") { self.verb = verb; self.app = app; self.reason = reason }
     }
 
     private static func address(_ path: String) -> sockaddr_un? {
@@ -103,9 +131,9 @@ public enum Line {
     private static func with<T>(_ a: sockaddr_un, _ f: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
         var a = a; return withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { f($0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
     }
-    private static func readLine(_ fd: Int32) -> Data {
+    private static func readLine(_ fd: Int32, limit: Int = 8192) -> Data {
         var d = Data(), b = [UInt8](repeating: 0, count: 1024)
-        while d.count < 8192, !d.contains(10) { let n = read(fd, &b, b.count); if n <= 0 { break }; d.append(contentsOf: b.prefix(n)) }
+        while d.count < limit, !d.contains(10) { let n = read(fd, &b, b.count); if n <= 0 { break }; d.append(contentsOf: b.prefix(n)) }
         return d
     }
     private static func limit(_ fd: Int32) {
@@ -138,13 +166,14 @@ public enum Line {
         }
         return fd
     }
-    public static func send(_ path: String, _ verb: String, _ app: String, _ reason: String) -> Reply {
+    public static func send(_ path: String, _ verb: String, _ app: String, _ reason: String) -> Reply { send(path, Request(verb: verb, app: app, reason: reason)) }
+    public static func send(_ path: String, _ q: Request) -> Reply {
         let off = Reply(false, "not_running", "TheGuard isn't running, so nothing was changed.")
         guard let a = address(path) else { return off }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0); defer { close(fd) }; limit(fd)
         guard with(a, { connect(fd, $0, $1) }) == 0 else { return off }
-        let d = Data((AgentServer.json(Request(verb: verb, app: app, reason: reason)) + "\n").utf8)
+        let d = Data((AgentServer.json(q) + "\n").utf8)
         _ = d.withUnsafeBytes { write(fd, $0.baseAddress, d.count) }
-        return (try? JSONDecoder().decode(Reply.self, from: readLine(fd))) ?? Reply(false, "no_answer", "TheGuard didn't answer. Check mac_status before trying again.")
+        return (try? JSONDecoder().decode(Reply.self, from: readLine(fd, limit: 1 << 18))) ?? Reply(false, "no_answer", "TheGuard didn't answer. Check mac_status before trying again.")
     }
 }

@@ -39,14 +39,14 @@ extension Rubric {
         if new.version <= version { no.append("The version has to go up.") }
         if Set(new.signals.map(\.id)).count != new.signals.count { no.append("Two signals have the same name.") }
         for s in new.signals {
-            if !(s.note.isFinite && s.less.isFinite && s.hold.isFinite && s.note <= s.less && s.less <= s.hold) { no.append("\(s.id): the limits are out of order.") }
-            if s.points < 0 { no.append("\(s.id): a signal can only lower a bid.") }
-            if s.cases.count < 2 || !s.cases.contains(where: { $0.then == .fine }) || !s.cases.contains(where: { $0.then > .note }) { no.append("\(s.id): it needs a case that is fine and one that isn't.") }
-            for c in s.cases where s.step(c.is) != c.then { no.append("\(s.id): \(plain(c.is)) should be “\(c.then.words)”, and came out “\(s.step(c.is).words)”.") }
+            let q = "“\(s.asks)” "; if !(s.note.isFinite && s.less.isFinite && s.hold.isFinite && s.note <= s.less && s.less <= s.hold) { no.append(q + "has its limits out of order.") }
+            if s.points < 0 { no.append(q + "can only lower a bid.") }
+            if s.cases.count < 2 || !s.cases.contains(where: { $0.then == .fine }) || !s.cases.contains(where: { $0.then > .note }) { no.append(q + "needs a case that is fine and one that isn’t.") }
+            for c in s.cases where s.step(c.is) != c.then { no.append(q + "should \(c.then.words) at \(plain(c.is)), and would \(s.step(c.is).words).") }
         }
         for o in signals {
-            guard let n = new.signals.first(where: { $0.id == o.id && $0.measure == o.measure }) else { no.append("\(o.id): it's gone. Raise its limits if it's noisy, so the change can be tested."); continue }
-            for c in o.cases where c.then > .note && n.step(c.is) < .less { no.append("\(o.id): it no longer acts on \(plain(c.is)), which used to matter.") }
+            guard let n = new.signals.first(where: { $0.id == o.id && $0.measure == o.measure }) else { no.append("“\(o.asks)” is gone. Raise its limits if it’s noisy, so the change can be tested."); continue }
+            for c in o.cases where c.then > .note && n.step(c.is) < .less { no.append("“\(o.asks)” would no longer act on \(plain(c.is)), which used to matter.") }
         }
         let was = replay(record), now = new.replay(record)
         if now.missed > was.missed { no.append("On the record it misses \(now.missed - was.missed) that the old one caught.") }

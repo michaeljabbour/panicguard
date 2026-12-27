@@ -25,6 +25,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var id: UInt32, agent, why: String, mb: Int, state: State
     public var startsIn = 0, lasts = 0                   // seconds from now, and for how long
     public var bid = 0, behind: String?, tools: [String] = [], first = false, mayBid = true
+    public var load: Double?                             // measured now, percent of the processor or graphics, whichever is more. Nil draws a gentle line
     public var because = ""                              // one or two sentences: why it is running or waiting
     public init(id: UInt32, agent: String, why: String, mb: Int, state: State, startsIn: Int = 0, lasts: Int = 0, bid: Int = 0, behind: String? = nil, because: String = "") {
         self.id = id; self.agent = agent; self.why = why; self.mb = mb; self.state = state; self.startsIn = startsIn; self.lasts = lasts; self.bid = bid; self.behind = behind; self.because = because
@@ -46,6 +47,7 @@ public struct AgentsState: Equatable, Sendable {
     public var rubric: Rubric?, week = Trial()
     public init() {}
 }
+/// Choosing `neverBid` again takes it back.
 public enum AgentAct: String, CaseIterable, Sendable { case first, less, hold, neverBid
     public var title: String { switch self { case .first: return "Put it first"; case .less: return "Ask it to use less"; case .hold: return "Hold it"; case .neverBid: return "Never let it bid" } }
 }

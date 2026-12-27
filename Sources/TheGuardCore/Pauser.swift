@@ -10,7 +10,7 @@ public struct PausedApp: Codable, Identifiable, Equatable, Sendable {
     public var members: [Int32: UInt64]     // pid: start time, so a reused pid is never signalled
     public var memory: UInt64
     public var date = Date()
-    public var askedBy: String?            // nil when TheGuard decided
+    public var askedBy: String?            // nil in an emergency. Otherwise an agent, "You", or "TheGuard" for an agent's work that went past a limit
     public init(name: String, bundlePath: String?, startedBy: String?, mainPid: Int32, members: [Int32: UInt64], memory: UInt64) {
         self.name = name; self.bundlePath = bundlePath; self.startedBy = startedBy
         self.mainPid = mainPid; self.members = members; self.memory = memory
@@ -53,7 +53,17 @@ public final class Pauser {
         return app
     }
 
+    /// Freezes more that belongs with something already paused, such as what it started just before it stopped. Written down first, like the rest.
+    @discardableResult public func extend(_ id: UUID, with more: [Int32: UInt64]) -> Bool {
+        guard let i = paused.firstIndex(where: { $0.id == id }) else { return false }
+        let new = more.filter { $0.value != 0 && paused[i].members[$0.key] == nil && Processes.startTime($0.key) == $0.value }; guard !new.isEmpty else { return false }
+        let was = paused[i]; paused[i].members.merge(new) { a, _ in a }; paused[i].memory += new.keys.reduce(0) { $0 + Processes.footprint($1) }
+        guard save() else { paused[i] = was; return false }
+        for p in new.keys { _ = signal(paused[i], p, SIGSTOP) }; return true
+    }
+
     public func resume(_ app: PausedApp) {
+        let app = paused.first { $0.id == app.id } ?? app      // it may have grown since the caller last saw it
         for p in app.members.keys where p != app.mainPid { _ = signal(app, p, SIGCONT) }
         _ = signal(app, app.mainPid, SIGCONT)
         paused.removeAll { $0.id == app.id }; save()

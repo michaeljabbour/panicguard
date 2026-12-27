@@ -21,7 +21,11 @@ public struct AgentID: Equatable, Hashable, Sendable {
 /// An agent and everything it started, as measured at one moment.
 public struct Family: Equatable, Sendable {
     public var agent: AgentID, kin: [Kin], readable: Bool
+    public var load: Double?                  // 0 to 100, of the whole computer. nil on the first look
+    /// Graphics use is only known while someone is looking.
+    public mutating func add(graphics: [Int32: Double]) { if !graphics.isEmpty { load = min(100, max(load ?? 0, kin.reduce(0) { $0 + (graphics[$1.pid] ?? 0) })) } }
     public init(agent: AgentID, kin: [Kin], readable: Bool = true) { self.agent = agent; self.kin = kin; self.readable = readable }
+    static let us = Processes.path(getpid()) ?? ""
     func mb(_ p: (Kin) -> Bool) -> Int { Int(kin.filter(p).reduce(0) { $0 + $1.bytes } >> 20) }
     public var ownMB: Int { mb { $0.own } }
     public var work: [Kin] { kin.filter { !$0.own && !$0.kept } }
@@ -36,7 +40,7 @@ public struct Family: Equatable, Sendable {
         let list = work.filter { k in
             let n = k.name.lowercased()
             if Processes.shells.contains(n), k.bytes < 512 << 20 { return false }           // something that big is only called a shell
-            return k.uid == me && k.pid > 1 && k.pid != getpid() && !excluding.contains(k.pid) && (Processes.shells.contains(n) || !Processes.alwaysProtected.contains(n)) && !extra.contains(n) && (all || size[top(k), default: 0] >= 100 << 20)
+            return k.uid == me && k.pid > 1 && k.pid != getpid() && !excluding.contains(k.pid) && (Processes.shells.contains(n) || n == "theguard" && k.path != Self.us || !Processes.alwaysProtected.contains(n)) && !extra.contains(n) && (all || size[top(k), default: 0] >= 100 << 20)
         }
         guard let big = list.max(by: { ($0.bytes, $1.pid) < ($1.bytes, $0.pid) }) else { return nil }
         return (Candidate(name: big.name, bundlePath: nil, pids: list.map(\.pid), mainPid: big.pid, memory: list.reduce(0) { $0 + $1.bytes }, startedBy: agent.name),
@@ -61,6 +65,7 @@ public struct Family: Equatable, Sendable {
 public final class Families: @unchecked Sendable {
     private let lock = NSLock()
     private var roots: [UInt64: AgentID] = [:], owner: [UInt64: UInt64] = [:], missed: [UInt64: Int] = [:], paths: [UInt64: (Int32, String)] = [:], line: Set<UInt64> = []
+    private var busy: [UInt64: UInt64] = [:], timed: UInt64 = 0
     private var watching: Set<UInt64> = [], queue: Int32 = -1
 
     public init() {}
@@ -70,7 +75,7 @@ public final class Families: @unchecked Sendable {
     // MARK: asking macOS
 
     /// This program, by where it is. A helper that merely calls itself TheGuard gets no special treatment.
-    static let me = Processes.path(getpid()) ?? ""
+    static let me = Family.us
 
     private struct Unique { var a: UInt64 = 0, b: UInt64 = 0, id: UInt64 = 0, parent: UInt64 = 0, version: Int32 = 0, parentVersion: Int32 = 0, c: UInt64 = 0, d: UInt64 = 0 }      // proc_uniqidentifierinfo
     private static func unique(_ pid: Int32) -> Unique? { var u = Unique(); let n = Int32(MemoryLayout<Unique>.size); return proc_pidinfo(pid, 17, 0, &u, n) == n ? u : nil }
@@ -154,7 +159,7 @@ public final class Families: @unchecked Sendable {
         var all: [(Int32, Unique)] = []; all.reserveCapacity(Int(n))
         for p in pids.prefix(Int(n)) where p > 0 { if let u = Self.unique(p) { all.append((p, u)) } }
         all.sort { $0.1.id < $1.1.id }                     // whoever starts another always has the lower number
-        var out: [UInt64: [Kin]] = [:], live = Set<UInt64>(), fresh: [(Int32, UInt64)] = [], mine: [UInt64: Int32] = [:], hangs: [Int32: Bool] = [:]
+        var out: [UInt64: [Kin]] = [:], spent: [UInt64: UInt64] = [:], live = Set<UInt64>(), fresh: [(Int32, UInt64)] = [], mine: [UInt64: Int32] = [:], hangs: [Int32: Bool] = [:]
         for (id, a) in roots where a.isApp { mine[id] = a.pid }
         for (pid, u) in all {
             live.insert(u.id)
@@ -164,7 +169,7 @@ public final class Families: @unchecked Sendable {
             }
             guard let o, let root = roots[o], let k = look(pid, u) else { continue }
             if owner[u.id] == nil { fresh.append((pid, u.id)) }; owner[u.id] = o
-            var x = k; x.bytes = Processes.footprint(pid)
+            var x = k; let m = Self.cost(pid); x.bytes = m.bytes; spent[u.id] = m.time
             x.own = k.id == root.id || root.isApp && Processes.bundle(k.path) != nil && Processes.bundle(k.path) == Processes.bundle(paths[root.id]?.1 ?? "") && !k.path.contains("/Contents/Developer/")
             x.loose = k.id != root.id && !(hangs[k.ppid] ?? false); hangs[pid] = !x.loose
             x.kept = !x.own && x.bytes < 512 << 20 && (k.path == Self.me || line.contains(k.id))        // anything bigger isn't a line to us, it's work
@@ -175,9 +180,21 @@ public final class Families: @unchecked Sendable {
         paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
         for id in roots.keys where !live.contains(id) && out[id] == nil { roots[id] = nil }
         follow(fresh)
+        // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
+        let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]
+        if known { for (id, k) in out { loads[id] = min(100, k.reduce(0) { n, x in n + (old[x.id].map { b in Double((spent[x.id] ?? 0) &- min(b, spent[x.id] ?? 0)) } ?? 0) } / max(1, span) / Double(ProcessInfo.processInfo.activeProcessorCount) * 100) } }
+        if !known || span > Self.second { busy = spent; timed = at } else { loads = loads.isEmpty ? [:] : lastLoads }; lastLoads = loads
         return roots.mapValues { a in
-            let k = out[a.id] ?? []; return Family(agent: a, kin: k, readable: k.contains { $0.id == a.id && ($0.bytes > 0 || $0.uid != getuid()) } || !live.contains(a.id))
+            let k = out[a.id] ?? []; var f = Family(agent: a, kin: k, readable: k.contains { $0.id == a.id && ($0.bytes > 0 || $0.uid != getuid()) } || !live.contains(a.id)); f.load = loads[a.id]; return f
         }
+    }
+
+    private var lastLoads: [UInt64: Double] = [:]
+    private static let second: Double = { var t = mach_timebase_info(); mach_timebase_info(&t); return 1e9 * Double(t.denom) / Double(max(1, t.numer)) }()
+    /// Memory held and processor time spent, in one question. Both times are in the clock's own units.
+    private static func cost(_ pid: Int32) -> (bytes: UInt64, time: UInt64) {
+        var r = rusage_info_v4(); let ok = withUnsafeMutablePointer(to: &r) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) } }
+        return ok == 0 ? (r.ri_phys_footprint, r.ri_user_time &+ r.ri_system_time) : (0, 0)
     }
 
     // MARK: noticing new helpers as they start

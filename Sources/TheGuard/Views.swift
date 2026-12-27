@@ -67,10 +67,11 @@ struct AlertCard: View {
     /// "Safe to resume" is a question while something is still paused, so it stays.
     private var waiting: Bool { if case .good = item.kind { return !watch.paused.isEmpty }; return false }
     private var first: Bool { watch.alerts.first?.id == item.id }
-    private var app: PausedApp? { if case .paused(let a) = item.kind { return a }; return nil }
+    private var app: PausedApp? { switch item.kind { case .paused(let a), .agentPaused(let a): return a; default: return nil } }
+    private var byAgent: Bool { if case .agentPaused = item.kind { return true }; return false }
     private var badge: (String, Color) {
         switch item.kind {
-        case .paused: return ("pause.fill", .orange)
+        case .paused, .agentPaused: return ("pause.fill", .orange)
         case .critical: return ("exclamationmark", .red)
         case .warning: return ("exclamationmark", .orange)
         case .good: return ("checkmark", .green)
@@ -152,9 +153,9 @@ struct AlertCard: View {
                 Button("Quit \(a.name)") { watch.quit(a) }.buttonStyle(PlainButton(danger: true))
                 Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
             } else {
-                Button("Quit…") { confirming = true }.buttonStyle(PlainButton())
+                if !byAgent { Button("Quit…") { confirming = true }.buttonStyle(PlainButton()) }
                 Button("Resume") { watch.resume(a) }.buttonStyle(PlainButton())
-                Button("Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+                Button(byAgent ? "OK" : "Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
                     .accessibilityHint("You can resume it later from the menu bar")
             }
         } else if case .crash = item.kind {

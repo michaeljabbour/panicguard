@@ -98,6 +98,7 @@ final class RubricTests: XCTestCase {
         let rec = (0..<400).map { Minute(agent: "a", seen: with("used_over_claimed", $0 % 40 == 0 ? 1.4 : 1.27), harm: $0 % 40 == 0) }
         var quiet = r; quiet.version = 2; quiet.signals[0].less = 1.45; XCTAssertTrue(r.objections(to: quiet, record: rec).contains { $0.contains("misses 10") })
         var gone = r; gone.version = 2; gone.signals.remove(at: 2); XCTAssertTrue(r.objections(to: gone, record: [])[0].contains("gone"))
+        for no in r.objections(to: quiet, record: rec) + r.objections(to: gone, record: []) { XCTAssertFalse(r.signals.contains { no.contains($0.id + ":") }, no); print(no) }
         var better = r; better.version = 2; better.signals[0].less = 1.3; XCTAssertEqual(r.objections(to: better, record: rec), [])
         XCTAssertEqual(r.replay(rec).falseAlarms, 390); XCTAssertEqual(better.replay(rec), Trial(caught: 10, missed: 0, falseAlarms: 0))
     }
