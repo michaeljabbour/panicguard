@@ -27,7 +27,7 @@ struct PartAction: Identifiable {
             PartAction(.ask, Deed.ask(ask?.name), tip: ask == nil ? "No agent is installed." : sends, on: ask != nil) { if let ask { w.ask(ask, "What is the app named under 'about' doing on my Mac, and is it normal?", about: a.name) } },
             PartAction(.reveal, on: a.bundlePath != nil) { if let p = a.bundlePath, !w.demo { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } },
             PartAction(.neverPause, Deed.neverPause(kept: kept), on: kept || a.why_not == nil) { w.protect(a.name, !kept) },
-            PartAction(.quit, Deed.quitIt, on: a.paused || w.canQuit(a)) { w.askToQuit(a) },
+            PartAction(.quit, Deed.quitIt, on: a.paused || a.canQuit) { w.askToQuit(a) },
         ]
     }
     static func mark(_ w: Watch, open: @escaping () -> Void, settings: @escaping () -> Void) -> [PartAction] {
@@ -46,12 +46,10 @@ extension Watch {
 
     // MARK: quitting an app that isn't paused
 
-    /// Only ordinary apps, which can offer to save. Never part of macOS, and never this one.
-    func canQuit(_ a: AppLoad) -> Bool { a.name != "TheGuard" && a.bundlePath.map { !$0.hasPrefix("/System/Library/") && $0.hasSuffix(".app") } == true }
     /// Shows a card that asks first. Nothing is sent to the app until someone says yes there.
     func askToQuit(_ a: AppLoad) {
         if let p = paused.first(where: { $0.name == a.name }) { return ask(p) }
-        guard canQuit(a), !alerts.contains(where: { if case .quit(let p) = $0.kind { return p.name == a.name }; return false }) else { return }
+        guard a.canQuit, !alerts.contains(where: { if case .quit(let p) = $0.kind { return p.name == a.name }; return false }) else { return }
         guard let r = demo && a.name != Self.standIn ? nil : NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == a.bundlePath }) else {
             if demo { alerts.append(AlertItem(kind: .quit(PausedApp(name: a.name, bundlePath: a.bundlePath, startedBy: nil, mainPid: 0, members: [:], memory: 0)), message: Words.quit(a.name), iconPath: a.bundlePath)) } else { NSSound.beep() }
             return
