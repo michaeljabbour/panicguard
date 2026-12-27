@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod desk; mod guard; mod privacy; mod reports; mod rubric; mod state; mod today; mod turns; mod updates;
+mod desk; mod guard; mod privacy; mod reports; mod rubric; mod state; mod today; mod turns; mod ui; mod updates;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -323,6 +323,12 @@ fn answer(line: &str) -> Option<Value> {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let after = |f: &str| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1));
+    if let Some(k) = after("--window") { // one window, started by the guard
+        let at = after("--at").and_then(|s| s.split(',').map(|x| x.parse().ok()).collect::<Option<Vec<i32>>>()).and_then(|v| v.try_into().ok()); let w = ui::wire::which(k, after("--page").map_or("", |s| s));
+        #[cfg(feature = "pictures")] if a.iter().any(|x| x == "--demo") { ui::window::local(ui::demo::Demo::new(ui::demo::Scene::Calm, ui::finish::Os::HERE), w, at); return }
+        if !ui::window::child(w, at) { std::process::exit(1) } return
+    }
+    #[cfg(feature = "pictures")] if let Some(d) = after("--snapshot") { if !ui::shot::save(d) { std::process::exit(1) } return }
     if a.iter().any(|x| x == "--mcp") {
         for l in std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
             if let Some(v) = answer(&l) { let mut o = std::io::stdout(); if writeln!(o, "{v}").and_then(|_| o.flush()).is_err() { return } }
