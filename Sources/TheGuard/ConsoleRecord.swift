@@ -1,0 +1,119 @@
+import AppKit
+import SwiftUI
+import TheGuardCore
+
+/// The time record: processor, graphics, memory and microphone along one line of time. Click or drag to go there.
+struct ConsoleRecord: View {
+    @ObservedObject var model: ConsoleModel
+    @ObservedObject var watch: Watch
+    let totalMB: Int
+    @State private var peek: Date?               // where the pointer is
+    @State private var asked: Date?              // where it was last, for the menu
+    @FocusState private var focused: Bool
+    @Environment(\.palette) private var p
+    @Environment(\.accessibilityReduceMotion) private var still
+    private static let left = 96.0, right = 24.0, rows: [(String, Double, Double)] = [("CPU", 54, 54), ("GPU", 118, 54), ("Memory", 182, 24)], floor = 230.0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            controls.frame(height: 50)
+            GeometryReader { g in
+                let w = g.size.width - Self.left - Self.right
+                ZStack(alignment: .topLeading) {
+                    ForEach(Self.rows, id: \.0) { r in Text(r.0).font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: r.1 - 50 + r.2 / 2 - 8) }
+                    Text("Mic").font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: 162)
+                    tracks(w).frame(width: w, height: 206).offset(x: Self.left)
+                    surface(w).frame(width: w, height: 182).offset(x: Self.left)
+                    ForEach(model.marks) { mark($0).offset(x: Self.left + model.fraction($0.date) * w - 15, y: -3) }
+                }.accessibilityElement(children: .contain)
+            }
+        }.background(p.deep)
+    }
+
+    // MARK: the controls
+
+    private var controls: some View {
+        HStack(spacing: 2) {
+            ForEach(ConsoleModel.Period.allCases, id: \.self) { x in Button(x.name) { model.period = x }.buttonStyle(QuietButton(on: model.period == x, quiet: model.period != x)).accessibilityAddTraits(model.period == x ? .isSelected : []).accessibilityIdentifier("console.period.\(x.name)") }
+            Button { model.playing ? model.stop() : model.replay(still: still) } label: { HStack(spacing: 7) { Image(systemName: model.playing ? "stop.fill" : "play.fill").font(.system(size: 9)); Text(model.playing ? "Stop" : "Replay") } }.buttonStyle(QuietButton()).padding(.leading, 8).help("Plays this period in about ten seconds").accessibilityIdentifier("console.replay")
+            if let t = model.notable, !model.past { Button(t.title) { model.go(t.to) }.buttonStyle(QuietButton(quiet: true)).padding(.leading, 6).help(t.detail + " Click to go there.") }
+            Spacer(minLength: 12); readout
+        }.padding(.leading, 14).padding(.trailing, 24)
+    }
+    private var readout: some View {
+        let t = model.playing ? model.pos : peek ?? model.pos, m = t.map { model.moment($0, totalMB: totalMB) }, r = watch.reading
+        return HStack(spacing: 18) {
+            Text(t.map { Moment.clock($0) } ?? "Now").fontWeight(.medium)
+            if let m { if let m { Text("CPU \(m.cpu)%"); Text("GPU \(m.gpu)%"); Text("Memory \(m.memory)%") } else { Text("Nothing recorded").foregroundStyle(p.quiet) } }
+            else { Text("CPU \(Int(r.cpu))%"); Text("GPU \(Int(r.gpu))%"); Text("Memory \(r.usedPercent)%") }
+        }.monospacedDigit().lineLimit(1).fixedSize().accessibilityElement(children: .combine)
+    }
+
+    // MARK: the picture
+
+    private func tracks(_ w: Double) -> some View {
+        let r = model.range, span = max(1, r.upperBound.timeIntervalSince(r.lowerBound)), gap = max(120, span / 480 * 3), from = r.lowerBound.timeIntervalSince1970
+        return Canvas { c, _ in
+            for t in Self.ticks(r, model.period) { let x = model.fraction(t) * w; guard x > 4, x < w - 40 else { continue }
+                c.fill(Path(CGRect(x: x, y: 2, width: 1, height: 178)), with: .color(p.edge)); c.draw(Text(t.formatted(model.period == .three ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundColor(p.quiet), at: CGPoint(x: x + 6, y: 193), anchor: .leading) }
+            for (i, k) in Self.rows.enumerated() {
+                let y0 = k.1 - 50, h = k.2; func y(_ s: Sample) -> Double { y0 + h * (1 - Double(min(100, i == 0 ? s.c : i == 1 ? s.g : s.used(of: totalMB))) / 100) }
+                // Lines break where nothing was recorded, so sleep looks like a gap and not a straight line.
+                var line = Path(), fill = Path(), was: (Double, Double)?
+                for s in model.points { let x = (Double(s.t) - from) / span * w, q = CGPoint(x: x, y: y(s))
+                    if let a = was, (x - a.0) / w * span <= gap { line.addLine(to: q); fill.addLine(to: q) } else { if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }; line.move(to: q); fill.move(to: CGPoint(x: x, y: y0 + h)); fill.addLine(to: q) }
+                    was = (x, q.y) }
+                if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }
+                c.fill(fill, with: .color(p.wash)); c.stroke(line, with: .color(p.strong), style: StrokeStyle(lineWidth: i == 2 ? 2.2 : 1.3, lineJoin: .round))
+            }
+            for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: 166, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
+            let x = model.pos.map { model.fraction($0) * w } ?? w; c.fill(Path(CGRect(x: min(w - 1.5, max(0, x - 0.75)), y: -2, width: 1.5, height: 182)), with: .color(p.ink)); c.fill(Path(roundedRect: CGRect(x: min(w - 8, max(0, x - 4)), y: 86, width: 8, height: 20), cornerRadius: 3), with: .color(p.ink))
+        }.allowsHitTesting(false).accessibilityHidden(true)
+    }
+    /// Round times: each quarter of an hour, every four hours, or midnights.
+    static func ticks(_ r: ClosedRange<Date>, _ p: ConsoleModel.Period, _ c: Calendar = .current) -> [Date] {
+        let day = c.startOfDay(for: r.lowerBound), step: (Calendar.Component, Int, Int) = p == .hour ? (.minute, 15, 100) : p == .day ? (.hour, 4, 13) : (.day, 1, 5)
+        return (0..<step.2).compactMap { c.date(byAdding: step.0, value: $0 * step.1, to: p == .hour ? c.dateInterval(of: .hour, for: r.lowerBound)!.start : day) }.filter(r.contains)
+    }
+
+    // MARK: moving through it
+
+    private func surface(_ w: Double) -> some View {
+        let spot = asked ?? model.pos ?? model.range.upperBound, list = ConsoleMenu.record(Moment.clock(spot), agent: ConsoleAsk.first()?.name)
+        let here = model.pos ?? model.range.upperBound, mine = ConsoleMenu.record(Moment.clock(here), agent: ConsoleAsk.first()?.name)
+        return RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.001)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.ink, lineWidth: focused ? 1.5 : 0)).contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { focused = true; peek = nil; model.go(model.date($0.location.x / w)) })
+            .onContinuousHover { h in if case .active(let q) = h { let d = model.date(q.x / w); peek = d; asked = d } else { peek = nil } }
+            .contextMenu { ConsoleActs(acts: list) { run($0, spot) } }
+            .focusable().focusEffectDisabled().focused($focused)
+            .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { k in model.nudge((k.key == .leftArrow ? -1 : 1) * (k.modifiers.contains(.shift) ? 10 : 1)); return .handled }
+            .onKeyPress(.home) { model.go(model.range.lowerBound); return .handled }.onKeyPress(.end) { model.toNow(); return .handled }
+            .accessibilityElement().accessibilityLabel("Time record").accessibilityIdentifier("console.record").accessibilityValue(model.pos.map { model.moment($0, totalMB: totalMB)?.text ?? "\(Moment.clock($0)): nothing recorded" } ?? "Now").accessibilityHint("Moves through time")
+            .accessibilityAdjustableAction { model.nudge($0 == .decrement ? -5 : 5) }
+            .accessibilityActions { ForEach(mine) { a in Button(a.title) { run(a, here) } } }
+    }
+    private func mark(_ m: CrashMark) -> some View {
+        Button { model.open(m) } label: { SnapShape().stroke(p.deep, style: StrokeStyle(lineWidth: 1.8, lineCap: .round)).frame(width: 18, height: 12).frame(width: 30, height: 26).background(m.isMac ? p.veryHeavy : p.heavy, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle()) }
+            .buttonStyle(MarkButton()).focusable().onKeyPress(.return) { model.open(m); return .handled }.help(m.words).onHover { if $0 { peek = m.date; asked = m.date } }
+            .accessibilityLabel(m.words).accessibilityHint("Opens its report").accessibilityIdentifier("console.mark")
+            .consoleActs(ConsoleMenu.record(Moment.clock(m.date), agent: ConsoleAsk.first()?.name)) { run($0, m.date) }
+    }
+    private func run(_ a: ConsoleAct, _ t: Date) {
+        let m = model.moment(t, totalMB: totalMB)
+        switch a.verb {
+        case .go: model.go(t)
+        case .replay: model.replay(from: t, still: still)
+        case .copy: copyText(m?.text ?? "\(Moment.clock(t)): nothing recorded.")
+        case .ask: if let g = ConsoleAsk.first() { watch.ask(g, "What was my Mac doing at \(t.formatted(date: .abbreviated, time: .shortened))? 'about' has what was recorded then.", about: m?.text ?? "Nothing was recorded.") }
+        default: break
+        }
+    }
+}
+private struct MarkButton: ButtonStyle { @Environment(\.isFocused) private var focused; @Environment(\.palette) private var p; func makeBody(configuration c: Configuration) -> some View { c.label.overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.ink, lineWidth: focused ? 2 : 0)).opacity(c.isPressed ? 0.6 : 1) } }
+/// A line that has broken, small enough for a button.
+struct SnapShape: Shape {
+    func path(in r: CGRect) -> Path {
+        let x = r.width / 18, y = r.height / 12; func q(_ a: Double, _ b: Double) -> CGPoint { CGPoint(x: r.minX + a * x, y: r.minY + b * y) }
+        var p = Path(); p.move(to: q(1, 8)); p.addLine(to: q(4.5, 8)); p.addCurve(to: q(6.5, 4), control1: q(7, 8), control2: q(7.7, 6.2)); p.move(to: q(17, 4.5)); p.addLine(to: q(13.5, 4.5)); p.addCurve(to: q(11.5, 8.5), control1: q(11, 4.5), control2: q(10.3, 6.3)); return p
+    }
+}

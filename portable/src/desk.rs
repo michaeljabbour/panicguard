@@ -144,7 +144,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 }
 pub use imp::{monitor, terminal, tray};
 /// A drill makes no noise: nobody is there to answer, and nothing it does concerns the person.
-fn quiet() -> bool { std::env::var_os("THEGUARD_QUIET").is_some() }
+/// Only with a folder of its own, so the guard that looks after a person can never be started silent.
+fn quiet() -> bool { std::env::var_os("THEGUARD_QUIET").is_some() && std::env::var_os("THEGUARD_FOLDER").is_some() }
 pub fn tell(title: &str, body: &str) { if !quiet() { imp::tell(title, body) } }
 pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { if quiet() { None } else { imp::choose(title, body, b, secs) } }
 
