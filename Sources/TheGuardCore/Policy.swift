@@ -9,12 +9,18 @@ public struct Reading: Equatable, Sendable {
     public var cpu: Double             // 0...100, all cores
     public var gpu: Double             // 0...100
     public var heat: Int               // ProcessInfo.ThermalState raw value, 0...3
+    public var usedBytes: UInt64?      // what apps hold, what macOS has locked, and what is compressed. For showing, never for deciding when to act.
+    public var totalBytes: UInt64
 
     public init(time: Date = Date(), freePercent: Int = 80, pressure: Int = 1, swapUsed: UInt64 = 0,
-                cpu: Double = 0, gpu: Double = 0, heat: Int = 0) {
+                cpu: Double = 0, gpu: Double = 0, heat: Int = 0, usedBytes: UInt64? = nil, totalBytes: UInt64 = ProcessInfo.processInfo.physicalMemory) {
         self.time = time; self.freePercent = freePercent; self.pressure = pressure
         self.swapUsed = swapUsed; self.cpu = cpu; self.gpu = gpu; self.heat = heat
+        self.usedBytes = usedBytes; self.totalBytes = totalBytes
     }
+    /// Memory in use, as people understand it.
+    public var usedPercent: Int { usedBytes.map { min(100, Int((Double($0) / Double(max(1, totalBytes)) * 100).rounded())) } ?? 100 - freePercent }
+    public var freeBytes: UInt64 { usedBytes.map { totalBytes - min(totalBytes, $0) } ?? UInt64(Double(totalBytes) * Double(max(0, freePercent)) / 100) }
 }
 
 public enum Level: Int, Comparable {

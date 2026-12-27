@@ -11,57 +11,78 @@ public struct Sample: Codable, Equatable, Sendable {
     public var g: Int                      // graphics, percent
     public var h: Int                      // heat, 0...3
     public var a: [String: Int]?           // biggest apps by memory, MB. Names only, never paths or documents.
+    public var u: Int?                     // memory in use as shown, MB. Missing in older records.
     public var e: String?                  // something TheGuard said or did
 
     public init(_ r: Reading, apps: [Usage]? = nil, event: String? = nil) {
         t = Int(r.time.timeIntervalSince1970); m = 100 - r.freePercent; p = r.pressure; s = Int(r.swapUsed >> 20)
-        c = Int(r.cpu); g = Int(r.gpu); h = r.heat; e = event
-        a = apps.map { Dictionary($0.sorted { $0.memory > $1.memory }.prefix(5).map { ($0.name, Int($0.memory >> 20)) }, uniquingKeysWith: +) }
+        c = Int(r.cpu); g = Int(r.gpu); h = r.heat; e = event; u = r.usedBytes.map { Int($0 >> 20) }
+        a = apps.map { Dictionary($0.sorted { $0.memory > $1.memory }.prefix(10).map { ($0.name, Int($0.memory >> 20)) }, uniquingKeysWith: +) }
     }
+    init(t: Int, m: Int, p: Int, s: Int, c: Int, g: Int, h: Int, u: Int?) { self.t = t; self.m = m; self.p = p; self.s = s; self.c = c; self.g = g; self.h = h; self.u = u }
     public var date: Date { Date(timeIntervalSince1970: Double(t)) }
+    /// Memory in use as shown, percent. `m` is what macOS acts on.
+    public func used(of totalMB: Int) -> Int { u.map { min(100, Int((Double($0) / Double(max(1, totalMB)) * 100).rounded())) } ?? m }
     public var biggest: (name: String, mb: Int)? { a?.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
 }
 
-/// Remembers the last few days on this Mac, and nowhere else, so a crash can be explained afterwards.
-public final class Recorder: @unchecked Sendable {     // written from one queue; reading is safe from any
-    let file: URL, older: URL, limit: Int
-    private var handle: FileHandle?
-    private var synced = Date.distantPast, waiting = Data()
+/// Remembers the last six weeks or so on this Mac, and nowhere else, so a crash can be explained afterwards.
+public final class Recorder: @unchecked Sendable {     // safe from any thread
+    let file: URL
+    private let ledger: Ledger, lock = NSLock()
+    private var synced = Date.distantPast, waiting = Data(), trimmed = Date.distantPast
     private let coder = JSONEncoder()
 
-    public init(folder: URL, limit: Int = 4 << 20) {
-        file = folder.appendingPathComponent("flight.jsonl"); older = folder.appendingPathComponent("flight.1.jsonl"); self.limit = limit
-        coder.outputFormatting = [.sortedKeys]
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    public convenience init(folder: URL) { self.init(folder: folder, limit: Keep.readingsMB << 20) }
+    init(folder: URL, limit: Int) {
+        file = folder.appendingPathComponent("flight.jsonl"); ledger = Ledger(file: file, limit: limit); coder.outputFormatting = [.sortedKeys]
     }
 
     /// `urgent` forces it onto the disk now, because the next moment may not come.
     public func add(_ s: Sample, urgent: Bool = false) {
+        lock.lock(); defer { lock.unlock() }
         guard let d = try? coder.encode(s) else { return }
         waiting.append(d); waiting.append(10)
         // Together, twice a minute, so the disk can stay asleep. Anything unsaved in a crash would have been lost anyway.
-        if urgent || Date().timeIntervalSince(synced) >= 30 { flush() }
+        if urgent || Date().timeIntervalSince(synced) >= 30 { save() }
     }
-    public func flush() {
+    public func flush() { lock.lock(); save(); lock.unlock() }
+    private func save() {
         guard !waiting.isEmpty else { return }
-        if handle == nil {
-            if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
-            handle = try? FileHandle(forWritingTo: file)
-        }
-        guard let h = handle, let end = try? h.seekToEnd() else { handle = nil; return }
-        try? h.write(contentsOf: waiting); waiting.removeAll(keepingCapacity: true); fsync(h.fileDescriptor); synced = Date()
-        if end > limit {
-            try? h.close(); handle = nil
-            try? FileManager.default.removeItem(at: older); try? FileManager.default.moveItem(at: file, to: older)
-        }
+        if ledger.write(waiting, sync: true) || waiting.count > 1 << 20 { waiting.removeAll(keepingCapacity: true) }       // a full disk mustn't fill the memory instead
+        synced = Date()
+        if synced.timeIntervalSince(trimmed) > 86_400 { trimmed = synced; Keep.trim(folder: file.deletingLastPathComponent()) }
     }
 
     public func samples(since: Date = .distantPast) -> [Sample] {
-        let d = JSONDecoder(), from = since.timeIntervalSince1970, unsaved = waiting
-        return [older, file, nil].flatMap { u -> [Sample] in
-            guard let t = u == nil ? unsaved : try? Data(contentsOf: u!) else { return [] }
-            return t.split(separator: 10).compactMap { try? d.decode(Sample.self, from: $0) }     // a line cut short by a crash is skipped
-        }.filter { Double($0.t) >= from }
+        lock.lock(); let unsaved = waiting; lock.unlock()
+        let from = Int(since.timeIntervalSince1970.rounded(.up)), c = JSONDecoder()
+        return (ledger.files(since: since).map { (try? Data(contentsOf: $0, options: .mappedIfSafe)) ?? Data() } + [unsaved]).flatMap { Self.read($0, from: from, c) }
+    }
+    /// The lines from `from` on. Lines are in order of time, so it halves its way there instead of reading everything before it.
+    static func read(_ d: Data, from: Int, _ c: JSONDecoder) -> [Sample] {
+        d.withUnsafeBytes { (b: UnsafeRawBufferPointer) -> [Sample] in
+            func start(_ i: Int) -> Int { var i = i; while i > 0, b[i - 1] != 10 { i -= 1 }; return i }
+            func end(_ i: Int) -> Int { memchr(b.baseAddress! + i, 10, b.count - i).map { b.baseAddress!.distance(to: UnsafeRawPointer($0)) } ?? b.count }
+            var lo = 0, hi = b.count
+            while hi - lo > 65_536 { let m = start((lo + hi) / 2); guard m > lo, let s = quick(b, m, end(m), c) else { break }; if s.t < from - 120 { lo = m } else { hi = m } }       // a clock can be put back a little
+            var out: [Sample] = [], i = lo
+            while i < b.count { let e = end(i); if e > i, let s = quick(b, i, e, c), s.t >= from { out.append(s) }; i = e + 1 }     // a line cut short by a crash is skipped
+            return out
+        }
+    }
+    /// Most lines are eight small numbers in a fixed order, which is ten times faster to read by hand. Anything else goes the ordinary way.
+    private static func quick(_ b: UnsafeRawBufferPointer, _ a: Int, _ e: Int, _ c: JSONDecoder) -> Sample? {
+        var i = a + 1, v: (c: Int?, g: Int?, h: Int?, m: Int?, p: Int?, s: Int?, t: Int?, u: Int?)
+        while i + 4 < e, b[a] == 123, b[i] == 34, b[i + 2] == 34, b[i + 3] == 58 {
+            let k = b[i + 1]; i += 4; var n = 0, digits = 0
+            while i < e, b[i] >= 48, b[i] <= 57, digits < 16 { n = n * 10 + Int(b[i] - 48); i += 1; digits += 1 }
+            guard digits > 0, i < e, b[i] == 44 || b[i] == 125 else { break }
+            switch k { case 99: v.c = n; case 103: v.g = n; case 104: v.h = n; case 109: v.m = n; case 112: v.p = n; case 115: v.s = n; case 116: v.t = n; case 117: v.u = n; default: break }
+            if b[i] == 125 { guard i == e - 1, let c = v.c, let g = v.g, let h = v.h, let m = v.m, let p = v.p, let s = v.s, let t = v.t else { break }; return Sample(t: t, m: m, p: p, s: s, c: c, g: g, h: h, u: v.u) }
+            i += 1
+        }
+        return try? c.decode(Sample.self, from: Data(bytes: b.baseAddress! + a, count: e - a))
     }
 
     /// The last thing recorded before the Mac went down, and the biggest app at the time.
