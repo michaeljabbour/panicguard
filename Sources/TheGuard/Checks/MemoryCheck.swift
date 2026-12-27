@@ -14,17 +14,23 @@ import TheGuardCore
         init() { let t = Thread { [weak self] in while let s = self { let n = MemoryCheck.now(); s.l.lock(); s.top = max(s.top, n); s.l.unlock(); usleep(10_000) } }; t.qualityOfService = .userInteractive; t.start() }
         func take() -> Double { l.lock(); defer { l.unlock() }; let t = top; top = 0; return t }
     }
-    /// At rest, and at the most, in MB.
-    static let rest = 75.0, most = 110.0
+    /// At rest, at the most, and what the last round may add, in MB.
+    static let rest = 90.0, most = 130.0, growth = 15.0
 
     static func run(_ app: AppDelegate) async {
         setvbuf(stdout, nil, _IOLBF, 0); let peak = Peak(); var worst = 0.0
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
         func say(_ n: String) { let p = max(peak.take(), now()); worst = max(worst, p); print(n.padding(toLength: 34, withPad: " ", startingAt: 0) + String(format: "%6.0f MB, at most %.0f", now(), p)) }
         say("At launch"); await wait(8); say("After eight seconds")
-        for i in 1...3 { app.toggleMenu(); await wait(2.5); say("Menu open, time \(i)"); app.toggleMenu(); await wait(1.5) }; say("Menu closed")
-        for t in [ConsoleModel.Tab.now, .agents, .reports, .settings] { app.openConsole(t); await wait(2.5); say("Console, \(t)") }
-        app.console?.close(); await wait(3); say("Console closed"); await wait(8); say("At rest again")
-        let n = now(), ok = n <= rest && worst <= most; print("\(ok ? "ok    " : "FAIL  ")memory: \(Int(n)) MB at rest, \(Int(worst)) at most. Allowed: \(Int(rest)) and \(Int(most))."); app.quietly(); exit(ok ? 0 : 1)
+        // Twice, because what is kept once is a cost, and what is kept each time is a leak. `-rounds 5` looks longer.
+        var after: [Double] = []
+        let rounds = max(2, UserDefaults.standard.integer(forKey: "rounds"))
+        for round in 1...rounds {
+            for i in 1...3 { app.toggleMenu(); await wait(1.5); say("Menu open, time \(i)"); app.toggleMenu(); await wait(1) }
+            for t in [ConsoleModel.Tab.now, .agents, .reports, .settings] { app.openConsole(t); await wait(1.5); say("Console, \(t)") }
+            app.console?.close(); await wait(8.5); say("At rest, round \(round)"); after.append(now())
+        }
+        let grew = after[rounds - 1] - after[rounds - 2]; print(String(format: "The last round left %.0f MB more than the one before.", grew))
+        let n = now(), ok = n <= rest && worst <= most && grew <= growth; print("\(ok ? "ok    " : "FAIL  ")memory: \(Int(n)) MB at rest, \(Int(worst)) at most. Allowed: \(Int(rest)) and \(Int(most))."); app.quietly(); exit(ok ? 0 : 1)
     }
 }

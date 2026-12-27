@@ -14,7 +14,7 @@
 - Windows and Linux have the panel, console, notices, sounds, feedback and the same rules for agents.
 
 **Changed**
-- On the Mac it needs far less memory: about 70 MB with its windows open, where the lines alone used to take 200.
+- On the Mac it needs far less memory: about 25 MB until you open a window, and under 100 at its busiest. It used to reach 370.
 - Its records now fit in 100 MB of disk.
 - The day's list of who listened is no longer dropped when TheGuard starts.
 - Agents can pause an app you haven't used for ten minutes, and tell you. You can make them ask first, or never.
