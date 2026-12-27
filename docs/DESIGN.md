@@ -42,7 +42,7 @@ A monitor that slows the Mac is part of the problem. It looks every five seconds
 
 ## Layout
 
-`PanicGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`. `PanicGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
+`TheGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`. `TheGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
 
 ## Not yet known
 

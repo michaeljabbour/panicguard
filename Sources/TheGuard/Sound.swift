@@ -1,5 +1,5 @@
 import AVFoundation
-import PanicGuardCore
+import TheGuardCore
 
 /// Sounds are rendered once at launch, so nothing has to be loaded when the Mac is struggling.
 @MainActor final class Sound {
@@ -27,12 +27,13 @@ import PanicGuardCore
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "protected": [String]()])
+        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "privacy": "first", "protected": [String]()])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
     static var speak: Bool { d.bool(forKey: "speak") }
     static var autoPause: Bool { d.bool(forKey: "autoPause") }
+    static var privacy: String { d.string(forKey: "privacy") ?? "first" }
     static var agentsAct: Bool { d.bool(forKey: "agentsAct") }
     static var captureCheck: Bool { d.bool(forKey: "captureCheck") }
     static var protected: [String] {

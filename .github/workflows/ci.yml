@@ -8,12 +8,35 @@ jobs:
       - uses: actions/checkout@v5
       - run: swift test
       - run: ./scripts/build-app.sh
-      - run: dist/PanicGuard.app/Contents/MacOS/PanicGuard --status
+      - run: dist/TheGuard.app/Contents/MacOS/TheGuard --status
   portable:
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: portable } }
     steps:
       - uses: actions/checkout@v5
+      - run: cargo test --release --locked -- --nocapture
+        env: { TG_NEED_TRAY: "${{ runner.os == 'Windows' && '1' || '' }}" }
+        if: runner.os == 'Windows'
       - run: cargo test --release --locked
+        if: runner.os == 'Linux'
+      - name: Read the real menu and answer an agent (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-dbus python3-gi dbus-x11 >/dev/null
+          dbus-run-session -- /usr/bin/python3 tests/desktop.py target/release/theguard
+      - name: Notice a camera in use (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged\C:#Tools#Claude.exe'
+          New-Item $k -Force | Out-Null
+          New-ItemProperty $k LastUsedTimeStart -Value 5 -PropertyType QWord -Force | Out-Null
+          New-ItemProperty $k LastUsedTimeStop -Value 0 -PropertyType QWord -Force | Out-Null
+          $p = (& target/release/theguard.exe --json | ConvertFrom-Json).privacy; $p
+          if (-not ($p | Where-Object { $_.app -eq 'Claude' -and $_.uses -eq 'camera' -and $_.ai })) { throw 'missed it' }
+          Set-ItemProperty $k LastUsedTimeStop -Value 9
+          if ((& target/release/theguard.exe --json | ConvertFrom-Json).privacy | Where-Object { $_.app -eq 'Claude' }) { throw 'still says so after it stopped' }
       - run: cargo run --release --locked
+      - uses: actions/upload-artifact@v4
+        with: { name: "theguard-${{ matrix.os }}", path: "portable/target/release/theguard${{ runner.os == 'Windows' && '.exe' || '' }}" }

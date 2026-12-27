@@ -1,12 +1,14 @@
-//! PanicGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
-//! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people.
+//! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
+//! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
+#![cfg_attr(windows, windows_subsystem = "console")]
+mod desk; mod guard; mod privacy; mod reports;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// Never paused: the desktop itself, shells and terminals, security tools, calls, and remote access.
 const PROTECTED: &[&str] = &[
-    "panicguard", "systemd", "init", "dbus-daemon", "dbus-broker", "gnome-shell", "plasmashell", "kwin_wayland", "kwin_x11", "xorg", "xwayland", "sway", "hyprland",
+    "theguard", "systemd", "init", "dbus-daemon", "dbus-broker", "gnome-shell", "plasmashell", "kwin_wayland", "kwin_x11", "xorg", "xwayland", "sway", "hyprland",
     "gdm", "sddm", "pipewire", "wireplumber", "pulseaudio", "networkmanager", "sshd", "ssh", "tmux", "screen", "bash", "zsh", "fish", "sh", "login", "sudo",
     "gnome-terminal-server", "konsole", "kitty", "alacritty", "wezterm-gui", "ghostty", "xterm", "code-tunnel", "claude", "zoom", "teams", "tailscaled",
     "explorer", "dwm", "csrss", "winlogon", "wininit", "services", "lsass", "smss", "svchost", "sihost", "fontdrvhost", "ctfmon", "taskmgr", "system", "registry",
@@ -66,7 +68,7 @@ fn pressure(used: u64, swap_used: u64) -> &'static str {
     if used >= 94 && swap_used >= 90 || used >= 97 { "critical" } else if used >= 85 { "warning" } else { "normal" }
 }
 
-fn snapshot(limit: usize) -> Value {
+pub fn snapshot(limit: usize) -> Value {
     let l = look(true); let held = held();
     let total = l.sys.total_memory().max(1); let used = 100 - l.sys.available_memory() * 100 / total;
     let swap = if l.sys.total_swap() == 0 { 100 } else { l.sys.used_swap() * 100 / l.sys.total_swap() };
@@ -81,19 +83,25 @@ fn snapshot(limit: usize) -> Value {
     apps.sort_by_key(|a| (std::cmp::Reverse(a.1), std::cmp::Reverse(a.0)));
     let level = match p { "critical" => "red", "warning" => "amber", _ => "green" };
     json!({"schema": 1, "time": now(), "rag": level, "summary": match level { "red" => "Your computer needs help now", "amber" => "Your computer is under strain", _ => "Your computer is fine" },
-        "memory_percent": used, "memory_pressure": p, "swap_mb": l.sys.used_swap() >> 20, "cpu_percent": l.sys.global_cpu_usage().round() as u64, "gpu_percent": 0, "heat": "unknown",
+        "memory_percent": used, "memory_pressure": p, "swap_mb": l.sys.used_swap() >> 20, "cpu_percent": l.sys.global_cpu_usage().round() as u64, "gpu_percent": gpu(), "heat": heat(), "privacy": privacy::now(),
         "apps": apps.into_iter().take(limit).map(|a| a.2).collect::<Vec<_>>()})
 }
-fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
+/// Linux reports this for AMD and Intel graphics. Elsewhere it's 0 until there's a dependable source.
+fn gpu() -> u64 { (0..4).filter_map(|i| fs::read_to_string(format!("/sys/class/drm/card{i}/device/gpu_busy_percent")).ok()?.trim().parse().ok()).max().unwrap_or(0) }
+fn heat() -> &'static str {
+    let t = fs::read_dir("/sys/class/thermal").into_iter().flatten().flatten().filter_map(|e| fs::read_to_string(e.path().join("temp")).ok()?.trim().parse::<i64>().ok()).max();
+    match t { Some(t) if t >= 100_000 => "critical", Some(t) if t >= 92_000 => "hot", Some(t) if t >= 80_000 => "warm", Some(t) if t > 0 => "normal", _ => "unknown" }
+}
+pub fn now() -> u64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) }
 
 // ---- pausing
 
-fn state_file() -> PathBuf {
+pub fn state_file() -> PathBuf {
     let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))) };
-    let d = base.unwrap_or_else(std::env::temp_dir).join("panicguard"); let _ = fs::create_dir_all(&d); d.join("paused.json")
+    let d = base.unwrap_or_else(std::env::temp_dir).join("theguard"); let _ = fs::create_dir_all(&d); d.join("paused.json")
 }
 /// Paused process number to start time, so a recycled number is never touched.
-fn held() -> HashMap<u32, u64> { fs::read(state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+pub fn held() -> HashMap<u32, u64> { fs::read(state_file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
 fn hold(h: &HashMap<u32, u64>) -> bool {
     let f = state_file(); let t = f.with_extension("tmp");
     serde_json::to_vec(h).ok().and_then(|b| fs::write(&t, b).ok()).and_then(|_| fs::rename(&t, &f).ok()).is_some()
@@ -111,8 +119,8 @@ fn hold(h: &HashMap<u32, u64>) -> bool {
     }
 }
 
-fn reply(ok: bool, status: &str, message: String) -> Value { json!({"ok": ok, "status": status, "message": message}) }
-fn change(on: bool, app: &str) -> Value {
+pub fn reply(ok: bool, status: &str, message: String) -> Value { json!({"ok": ok, "status": status, "message": message}) }
+pub fn change(on: bool, app: &str) -> Value {
     let l = look(false); let mut h = held();
     let Some(a) = l.apps.iter().find(|a| a.name.eq_ignore_ascii_case(app)) else { return reply(false, "refused", format!("There's no app called {app}. Use the exact name from the status.")) };
     let start = |p: &Pid| l.sys.process(*p).map(|x| x.start_time());
@@ -135,24 +143,66 @@ fn change(on: bool, app: &str) -> Value {
     }
 }
 
+/// Let go of everything, for when the guard stops or starts after a crash.
+pub fn release() -> usize {
+    let l = look(false); let h = held(); let mut n = 0;
+    for (p, t) in &h { if l.sys.process(Pid::from_u32(*p)).is_some_and(|x| x.start_time() == *t) && freeze(*p, false) { n += 1 } }
+    hold(&HashMap::new()); n
+}
+/// The biggest app that is safe to pause, if it's big enough to matter.
+pub fn biggest(at_least_mb: u64) -> Option<(String, u64)> {
+    let h = held(); look(false).apps.iter().filter(|a| why_not(a).is_none() && a.memory >> 20 >= at_least_mb && !a.pids.iter().any(|p| h.contains_key(&p.as_u32()))).max_by_key(|a| a.memory).map(|a| (a.name.clone(), a.memory >> 20))
+}
+/// The program that started us, as the system reports it.
+fn caller() -> String {
+    let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always));
+    let mut at = s.process(Pid::from_u32(std::process::id())).and_then(|p| p.parent());
+    while let Some(p) = at.and_then(|p| s.process(p)) { let n = title(p); if !["sh", "bash", "zsh", "fish", "cmd", "powershell", "pwsh", "node", "conhost"].contains(&n.to_lowercase().as_str()) { return n } at = p.parent() }
+    "A program".into()
+}
+
 // ---- agents
 
 fn tools() -> Value {
-    json!([{"name": "mac_status", "description": "Memory and processor now, with red/amber/green and the busiest apps. Works the same on every system despite the name. Check this before starting heavy work such as builds, renders or local models.",
-        "inputSchema": {"type": "object", "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 50}}, "additionalProperties": false}, "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": false}}])
+    let tool = |n: &str, d: &str, p: Value, need: Value, reads: bool| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": need, "additionalProperties": false},
+        "annotations": {"readOnlyHint": reads, "destructiveHint": false, "openWorldHint": false}});
+    let app = json!({"app": {"type": "string", "description": "Exact name from mac_status."}, "reason": {"type": "string", "description": "One short sentence. The person sees it."}});
+    json!([
+        tool("mac_status", "Memory, processor, who is using the camera or microphone, and the busiest apps, with red/amber/green. Works on every system despite the name. Check this before starting heavy work such as builds, renders or local models.", json!({"limit": {"type": "integer", "minimum": 1, "maximum": 50}}), json!([]), true),
+        tool("mac_reports", "Recent app and system crash reports.", json!({"days": {"type": "integer", "minimum": 1, "maximum": 30}}), json!([]), true),
+        tool("pause_app", "Ask the person to let you freeze an app. Waits up to a minute for their answer. Nothing is lost.", app.clone(), json!(["app", "reason"]), false),
+        tool("resume_app", "Ask the person to let a paused app carry on.", app, json!(["app", "reason"]), false),
+    ])
+}
+fn ask(on: bool, a: &Value) -> Value {
+    let (verb, app) = (if on { "pause" } else { "resume" }, a["app"].as_str().unwrap_or(""));
+    if app.is_empty() { return reply(false, "invalid", "Say which app.".into()) }
+    // Refuse before bothering anyone.
+    let l = look(false); let Some(x) = l.apps.iter().find(|x| x.name.eq_ignore_ascii_case(app)) else { return reply(false, "refused", format!("There's no app called {app}. Use the exact name from the status.")) };
+    if let (true, Some(w)) = (on, why_not(x)) { return reply(false, "refused", w.into()) }
+    let why: String = a["reason"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(140).collect();
+    let body = if why.is_empty() { "It didn't say why.".into() } else { format!("It says: \u{201c}{why}\u{201d}") };
+    match desk::choose(&format!("{} wants to {verb} {}", caller(), x.name), &body, &[("yes", if on { "Pause" } else { "Resume" }), ("no", "Don't Allow")], 60) {
+        Some(c) if c == "yes" => change(on, app), Some(_) => reply(false, "refused", "The person said no.".into()),
+        None => reply(false, "no_answer", "The person didn't answer, so nothing was changed.".into()),
+    }
 }
 fn answer(line: &str) -> Option<Value> {
     let Ok(m) = serde_json::from_str::<Value>(line) else { return Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Not a JSON-RPC message."}})) };
     let id = m.get("id")?.clone();
     let r = match m["method"].as_str().unwrap_or("") {
-        "initialize" => json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "panicguard", "version": env!("CARGO_PKG_VERSION")}}),
+        "initialize" => json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}}),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
         "tools/call" if m["params"]["name"] == "mac_status" => {
             let n = m["params"]["arguments"]["limit"].as_u64().unwrap_or(8).clamp(1, 50) as usize;
             json!({"content": [{"type": "text", "text": snapshot(n).to_string()}], "isError": false})
         }
-        "tools/call" => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool here. Pausing needs a person to approve it, which this version can't ask for yet."}})),
+        "tools/call" if m["params"]["name"] == "mac_reports" => json!({"content": [{"type": "text", "text": json!(reports::recent(m["params"]["arguments"]["days"].as_u64().unwrap_or(7).clamp(1, 30))).to_string()}], "isError": false}),
+        "tools/call" if m["params"]["name"] == "pause_app" || m["params"]["name"] == "resume_app" => {
+            let r = ask(m["params"]["name"] == "pause_app", &m["params"]["arguments"]); json!({"content": [{"type": "text", "text": r.to_string()}], "isError": r["ok"] != true})
+        }
+        "tools/call" => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool."}})),
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "No such method."}})),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": r}))
@@ -168,10 +218,13 @@ fn main() {
     } else if let Some((on, app)) = after("--pause").map(|x| (true, x)).or(after("--resume").map(|x| (false, x))) {
         let r = change(on, app); println!("{}", if a.iter().any(|x| x == "--json") { r.to_string() } else { r["message"].as_str().unwrap_or("").into() });
         if r["ok"] != true { std::process::exit(1) }
-    } else if a.iter().any(|x| x == "--json") { println!("{:#}", snapshot(12)) }
-    else if a.iter().any(|x| x == "--help") { println!("PanicGuard\n  (nothing)       what is using this computer\n  --json          the same for programs\n  --pause <app>   freeze an app; nothing is lost\n  --resume <app>  let it carry on\n  --mcp           speak Model Context Protocol, for AI agents") }
+    } else if a.iter().any(|x| x == "--guard") { guard::run(after("--for").and_then(|s| s.parse().ok())) }
+    else if a.iter().any(|x| x == "--reports") { println!("{:#}", json!(reports::recent(7))) }
+    else if a.iter().any(|x| x == "--json") { println!("{:#}", snapshot(12)) }
+    else if a.iter().any(|x| x == "--help") { println!("TheGuard\n  (nothing)       what is using this computer\n  --guard         stay in the tray: watch, warn, and pause in an emergency\n  --reports       this week's crash reports\n  --json          the same for programs\n  --pause <app>   freeze an app; nothing is lost\n  --resume <app>  let it carry on\n  --mcp           speak Model Context Protocol, for AI agents") }
     else {
         let s = snapshot(8); println!("{}. Memory {}%, processor {}%.\n", s["summary"].as_str().unwrap_or(""), s["memory_percent"], s["cpu_percent"]);
+        for x in s["privacy"].as_array().into_iter().flatten() { println!("  {} is using your {}{}", x["app"].as_str().unwrap_or(""), x["uses"].as_str().unwrap_or(""), if x["ai"] == true { " (AI app)" } else { "" }) }
         for x in s["apps"].as_array().into_iter().flatten() {
             println!("  {:<6} {:<28} {:>7} MB {:>4}% CPU{}", x["rag"].as_str().unwrap_or(""), x["name"].as_str().unwrap_or(""), x["memory_mb"], x["cpu_percent"], if x["paused"] == true { "  paused" } else { "" });
         }

@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "PanicGuard",
+    name: "TheGuard",
     platforms: [.macOS(.v14)],
-    products: [.library(name: "PanicGuardCore", targets: ["PanicGuardCore"])],
+    products: [.library(name: "TheGuardCore", targets: ["TheGuardCore"])],
     targets: [
-        .target(name: "PanicGuardCore"),
-        .executableTarget(name: "PanicGuard", dependencies: ["PanicGuardCore"]),
-        .testTarget(name: "PanicGuardCoreTests", dependencies: ["PanicGuardCore"]),
+        .target(name: "TheGuardCore"),
+        .executableTarget(name: "TheGuard", dependencies: ["TheGuardCore"]),
+        .testTarget(name: "TheGuardCoreTests", dependencies: ["TheGuardCore"]),
     ]
 )

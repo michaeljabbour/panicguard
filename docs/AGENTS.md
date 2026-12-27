@@ -1,6 +1,6 @@
 # For AI agents
 
-PanicGuard lets an agent see how the computer is doing before it starts something heavy, and ask to pause an app that's in the way.
+TheGuard lets an agent see how the computer is doing before it starts something heavy, and ask to pause an app that's in the way.
 
 ## Connect
 
@@ -8,12 +8,12 @@ Any client that speaks the Model Context Protocol can run it as a command:
 
 ```sh
 # Mac
-claude mcp add panicguard -- ~/Applications/PanicGuard.app/Contents/MacOS/PanicGuard --mcp
+claude mcp add theguard -- ~/Applications/TheGuard.app/Contents/MacOS/TheGuard --mcp
 # Windows and Linux
-claude mcp add panicguard -- panicguard --mcp
+claude mcp add theguard -- theguard --mcp
 ```
 
-Without MCP, the same facts come from `PanicGuard --json`, `--reports --json` and `--export`.
+Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and `--export`.
 
 ## Tools
 

@@ -11,7 +11,7 @@ public struct Sample: Codable, Equatable, Sendable {
     public var g: Int                      // graphics, percent
     public var h: Int                      // heat, 0...3
     public var a: [String: Int]?           // biggest apps by memory, MB. Names only, never paths or documents.
-    public var e: String?                  // something PanicGuard said or did
+    public var e: String?                  // something TheGuard said or did
 
     public init(_ r: Reading, apps: [Usage]? = nil, event: String? = nil) {
         t = Int(r.time.timeIntervalSince1970); m = 100 - r.freePercent; p = r.pressure; s = Int(r.swapUsed >> 20)

@@ -127,7 +127,7 @@ public enum Processes {
 
     /// Never paused: security tools, remote access, calls in progress, and the places you would fix things from.
     public static let alwaysProtected: Set<String> = Set([
-        "PanicGuard", "Finder", "Dock", "Activity Monitor", "loginwindow", "WindowServer",
+        "TheGuard", "Finder", "Dock", "Activity Monitor", "loginwindow", "WindowServer",
         "Terminal", "iTerm", "iTerm2", "Warp", "Ghostty", "kitty", "Alacritty", "WezTerm",
         "zsh", "bash", "fish", "tmux", "ssh", "sshd", "mosh-server", "Claude",
         "zoom.us", "Microsoft Teams", "FaceTime", "Webex", "Tailscale",

@@ -1,5 +1,5 @@
 import XCTest
-@testable import PanicGuardCore
+@testable import TheGuardCore
 
 final class PolicyTests: XCTestCase {
     let t0 = Date(timeIntervalSince1970: 1_000_000)
@@ -134,6 +134,30 @@ final class PauserTests: XCTestCase {
         let (p, c) = try dummy(); defer { p.terminate() }
         XCTAssertNil(Pauser(file: URL(fileURLWithPath: "/dev/null/nope/x.json")).pause(c))
         XCTAssertFalse(state(p).hasPrefix("T"))
+    }
+}
+
+final class PrivacyTests: XCTestCase {
+    let head = "2026-01-01 10:00:00.000 Df ControlCenter[1:2] [com.apple.controlcenter:sensor-indicators] Active activity attributions changed to "
+    func testReadsWhatMacOSSays() {
+        let a = Privacy.parse(head + #"["loc:System Services", "mic:com.example.talk", "scr:Unknown", "cam:com.example.see"]"#)!
+        XCTAssertEqual(a.map(\.sense), [.microphone, .screen, .camera]); XCTAssertEqual(a.map(\.id), ["com.example.talk", "Unknown", "com.example.see"])
+        XCTAssertEqual(Privacy.parse(head + "[]")?.count, 0)              // finished
+        XCTAssertNil(Privacy.parse("something else")); XCTAssertNil(Privacy.parse(head + "[\"mic:cut sho"))
+        XCTAssertEqual(Privacy.capturePid("-[X processNewConnection:]:234 accepted client connection PID: 4321"), 4321)
+    }
+    func testKnowsAIApps() {
+        for (n, i) in [("Claude", "com.anthropic.claudefordesktop"), ("Wispr Flow", "com.electron.wispr-flow"), ("ChatGPT", "com.openai.codex"), ("TandemClick", "com.paulkasten.shadowcursor")] { XCTAssertTrue(Privacy.isAI(n, i), n) }
+        for (n, i) in [("Photo Booth", "com.apple.PhotoBooth"), ("zoom.us", "us.zoom.xos"), ("Museum Guide", "org.museum"), ("Pokemon", "x.pokemon")] { XCTAssertFalse(Privacy.isAI(n, i), n) }
+    }
+    func testWords() {
+        let a = Access(app: "Claude", uses: .screen, ai: true, since: 0)
+        XCTAssertEqual(Words.access(a, first: true).title, "Claude is looking at your screen"); 
+        var v = Visits(); let t = Date(timeIntervalSince1970: 100)
+        for i in 0..<12 { v.began(a, t.addingTimeInterval(Double(i))); v.ended(Access(app: "Claude", uses: .screen, ai: true, since: 100 + i), t.addingTimeInterval(Double(i))) }
+        XCTAssertTrue(v.finished(t.addingTimeInterval(30), active: []).isEmpty)                       // it may not be done yet
+        XCTAssertTrue(v.finished(t.addingTimeInterval(99), active: [a.id]).isEmpty)                    // still going
+        XCTAssertEqual(v.finished(t.addingTimeInterval(99), active: []).map(Words.used), ["Claude looked at your screen 12 times"]); XCTAssertTrue(v.open.isEmpty)
     }
 }
 

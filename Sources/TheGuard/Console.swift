@@ -1,6 +1,6 @@
 import AppKit
 import Charts
-import PanicGuardCore
+import TheGuardCore
 import SwiftUI
 
 extension Diagnostic.Kind {
@@ -37,22 +37,23 @@ extension Diagnostic.Kind {
 
 struct ConsoleView: View {
     @ObservedObject var model: ConsoleModel
+    @ObservedObject var watch: Watch
     @State var tab = 0
     @State private var showRoutine = false
     var body: some View {
-        let s = Words.summary(model.reports)
+        let s = tab == 0 ? Words.headline(watch.level, paused: watch.paused.count) : Words.summary(model.reports), ready = tab == 0 || model.loaded
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(model.loaded ? s.title + " in the past week" : "Reading reports…").font(.system(size: 18, weight: .semibold))
-                    Text(model.loaded ? s.body : " ").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(ready ? s.title + (tab == 0 ? "" : " in the past week") : "Reading reports…").font(.system(size: 18, weight: .semibold))
+                    Text(ready ? s.body : " ").font(.system(size: 13)).foregroundStyle(.secondary)
                 }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                Picker("View", selection: $tab) { Text("Reports").tag(0); Text("Timeline").tag(1) }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                Picker("View", selection: $tab) { Text("Live").tag(0); Text("Reports").tag(1); Text("Timeline").tag(2) }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 Button { model.load() } label: { Image(systemName: "arrow.clockwise") }.help("Read again").accessibilityLabel("Read again")
             }.padding(20)
             Divider()
-            if tab == 0 { reports } else { timeline }
+            if tab == 0 { LiveView(watch: watch) } else if tab == 1 { reports } else { timeline }
         }.frame(minWidth: 780, minHeight: 500).background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -70,7 +71,7 @@ struct ConsoleView: View {
                 }.padding(10)
             }.frame(width: 300)
             Divider()
-            if let g = model.current { ReportDetail(group: g).id(g.id) } else { Color.clear }
+            if let g = model.current { ReportDetail(group: g, watch: watch).id(g.id) } else { Color.clear }
         }
     }
     private func header(_ s: String) -> some View { Text(s).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).padding(.horizontal, 10).padding(.vertical, 6).accessibilityAddTraits(.isHeader) }
@@ -126,6 +127,7 @@ struct ConsoleView: View {
 
 struct ReportDetail: View {
     let group: DiagnosticGroup
+    let watch: Watch
     @State private var text = ""
     @State private var index = 0
     var body: some View {
@@ -138,6 +140,7 @@ struct ReportDetail: View {
                     Picker("Report", selection: $index) { ForEach(group.all.indices, id: \.self) { Text(when(group.all[$0].date)).tag($0) } }.labelsHidden().fixedSize()
                 } else { Text(when(d.date)).font(.system(size: 12)).foregroundStyle(.secondary) }
                 Spacer()
+                AskMenu(watch: watch, topic: "Look into this report from my Mac: \(m.title).", report: d.file)
                 Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.file)]) }
             }

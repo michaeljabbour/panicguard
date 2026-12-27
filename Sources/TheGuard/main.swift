@@ -1,5 +1,5 @@
 import AppKit
-import PanicGuardCore
+import TheGuardCore
 import ServiceManagement
 import SwiftUI
 
@@ -21,7 +21,7 @@ import SwiftUI
             let d = DispatchSource.makeSignalSource(signal: s, queue: .main)
             d.setEventHandler { NSApp.terminate(nil) }; d.resume(); signals.append(d)
         }
-        DistributedNotificationCenter.default().addObserver(forName: .init("panicguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
+        DistributedNotificationCenter.default().addObserver(forName: .init("theguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
         Self.watch.start()
         if let d = Self.rehearse { let r = Rehearsal(Self.watch, d); Task { await r.run() } }
         if CommandLine.arguments.contains("--console") { openConsole() }
@@ -38,8 +38,8 @@ import SwiftUI
     func openConsole() {
         if console == nil {
             let m = ConsoleModel(folder: Self.watch.folder); model = m
-            let w = NSWindow(contentViewController: NSHostingController(rootView: ConsoleView(model: m)))
-            w.title = "PanicGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 860, height: 580))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: ConsoleView(model: m, watch: Self.watch)))
+            w.title = "TheGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 860, height: 580))
             w.isReleasedWhenClosed = false; w.center(); console = w
             // Closed means gone, so the console costs nothing when nobody is reading it.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
@@ -51,13 +51,13 @@ import SwiftUI
     func openSettings() {
         if settings == nil {
             let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView()))
-            w.title = "PanicGuard Settings"; w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false; w.center(); settings = w
+            w.title = "TheGuard Settings"; w.styleMask = [.titled, .closable]; w.isReleasedWhenClosed = false; w.center(); settings = w
         }
         NSApp.activate(ignoringOtherApps: true); settings?.makeKeyAndOrderFront(nil)
     }
 }
 
-struct PanicGuardApp: App {
+struct TheGuardApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var watch = AppDelegate.watch
     var body: some Scene {
@@ -66,21 +66,25 @@ struct PanicGuardApp: App {
         } label: {
             let (s, t) = !watch.paused.isEmpty ? ("pause.circle.fill", "an app is paused")
                 : watch.level == .critical ? ("exclamationmark.octagon.fill", "needs attention now")
-                : watch.level == .warning ? ("exclamationmark.shield", "under strain") : ("shield", "all is well")
-            Image(systemName: s).accessibilityLabel("PanicGuard, \(t)")
+                : watch.level == .warning ? ("exclamationmark.shield", "under strain")
+                : watch.access.contains { $0.uses != .location } ? ("shield.lefthalf.filled", "an app is watching or listening") : ("shield", "all is well")
+            Image(systemName: s).accessibilityLabel("TheGuard, \(t)")
         }.menuBarExtraStyle(.window)
     }
 }
 
 /// The command line and agents read the Mac directly, so looking works even when the app isn't running.
 struct DirectBackend: AgentBackend {
-    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PanicGuard")
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
     let sensors = Sensors()
     func snapshot(_ limit: Int) -> Snapshot {
         _ = sensors.read(); Thread.sleep(forTimeInterval: 1); let r = sensors.read()
         let held = (try? Data(contentsOf: Self.folder.appendingPathComponent("paused.json"))).flatMap { try? JSONDecoder().decode([PausedApp].self, from: $0) } ?? []
         let all = Loads.list(Processes.snapshot(cpu: true), gpu: sensors.gpuShare, protected: Set(Prefs.protected), paused: held)
-        return Snapshot(r, level: Policy().level(r), apps: all.filter(\.paused) + all.filter { !$0.paused }.prefix(limit))
+        var s = Snapshot(r, level: Policy().level(r), apps: all.filter(\.paused) + all.filter { !$0.paused }.prefix(limit))
+        // Only the running app hears about this, so without it the answer is "unknown", never "nobody".
+        if FileManager.default.fileExists(atPath: Self.folder.appendingPathComponent("control.sock").path), let d = try? Data(contentsOf: Self.folder.appendingPathComponent("access.json")) { s.privacy = try? JSONDecoder().decode([Access].self, from: d) }
+        return s
     }
     func reports(_ days: Int) -> [ReportNote] { ReportNote.week(days) }
     func history(_ hours: Double) -> [Sample] { Recorder(folder: Self.folder).samples(since: Date().addingTimeInterval(-hours * 3600)) }
@@ -103,7 +107,7 @@ MainActor.assumeIsolated {
     let args = CommandLine.arguments
     func value(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     if args.contains("--help") {
-        print("PanicGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
+        print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
     }
     let direct = DirectBackend()
     if args.contains("--mcp") {
@@ -119,7 +123,7 @@ MainActor.assumeIsolated {
     }
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PanicGuard")
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
         let hours = (value("--report") ?? value("--export")).flatMap(Double.init) ?? 24
         let all = Recorder(folder: folder).samples(since: Date().addingTimeInterval(-hours * 3600))
         if args.contains("--report") { print(Recorder.report(all)); exit(0) }
@@ -153,10 +157,10 @@ MainActor.assumeIsolated {
         let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names
     } else {
         // Two guards would argue over the same apps.
-        let lock = open(NSTemporaryDirectory() + "panicguard.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let lock = open(NSTemporaryDirectory() + "theguard.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
-            if args.contains("--console") { DistributedNotificationCenter.default().postNotificationName(.init("panicguard.console"), object: nil, deliverImmediately: true); exit(0) }
-            print("PanicGuard is already running."); exit(0) }
+            if args.contains("--console") { DistributedNotificationCenter.default().postNotificationName(.init("theguard.console"), object: nil, deliverImmediately: true); exit(0) }
+            print("TheGuard is already running."); exit(0) }
     }
-    PanicGuardApp.main()
+    TheGuardApp.main()
 }

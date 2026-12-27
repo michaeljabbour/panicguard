@@ -1,10 +1,10 @@
-# PanicGuard
+# TheGuard
 
 **Pauses a runaway app before it takes your Mac down with it.**
 
 ![Blender is paused](docs/paused.png)
 
-When one app eats all your memory, a Mac can freeze so hard that you can't quit the thing causing it. PanicGuard sits in the menu bar, names the app responsible in plain words, and at the last moment pauses it. Nothing in the app is lost. You decide whether to resume it or quit it.
+When one app eats all your memory, a Mac can freeze so hard that you can't quit the thing causing it. TheGuard sits in the menu bar, names the app responsible in plain words, and at the last moment pauses it. Nothing in the app is lost. You decide whether to resume it or quit it.
 
 - **No permissions, no account, no network, no dependencies.**
 - Red, amber or green for every app, with a pause button beside it.
@@ -16,7 +16,7 @@ When one app eats all your memory, a Mac can freeze so hard that you can't quit 
 Needs macOS 14 or later and Xcode or its command line tools.
 
 ```sh
-git clone https://github.com/michaeljabbour/panicguard.git && cd panicguard
+git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 ./scripts/install.sh
 ```
 
@@ -35,7 +35,7 @@ git clone https://github.com/michaeljabbour/panicguard.git && cd panicguard
 | The Mac crashed since last time | Tells you when, what was running, and whether memory was the cause |
 | Screen recording is stuck on an app that has quit | Offers to reset it |
 
-It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If PanicGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
+It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If TheGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
 
 ![The menu](docs/menu.png)
 
@@ -57,20 +57,20 @@ macOS leaves dozens of reports behind, and most of them are notes about busy pro
 
 ## The flight recorder
 
-PanicGuard keeps a few days of readings, so that after a crash it can tell you what led up to it: memory, pressure, swap, processor, graphics, heat, the biggest five apps, and what PanicGuard did.
+TheGuard keeps a few days of readings, so that after a crash it can tell you what led up to it: memory, pressure, swap, processor, graphics, heat, the biggest five apps, and what TheGuard did.
 
 **It stays on your Mac.** There is no network code in this project. It records app names and numbers, never file names, window titles or paths, in a file only you can read, limited to about 8 MB. To help with a bug report, `--export` prints it with the app names removed.
 
 ## What it can't do
 
-**It can't prevent every crash.** Many kernel panics are bugs in macOS or a driver, and arrive with no warning. PanicGuard helps with the kind that builds up: an app using memory until nothing else can run.
+**It can't prevent every crash.** Many kernel panics are bugs in macOS or a driver, and arrive with no warning. TheGuard helps with the kind that builds up: an app using memory until nothing else can run.
 
 It also can't pause apps owned by another user, or Safari tabs, which macOS runs as its own.
 
 ## Try it
 
 ```sh
-PG=~/Applications/PanicGuard.app/Contents/MacOS/PanicGuard
+PG=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 $PG --status      # one reading in the terminal
 $PG --report 24   # what this Mac has been doing for the last day
 $PG --demo all    # every alert, made up, with sound

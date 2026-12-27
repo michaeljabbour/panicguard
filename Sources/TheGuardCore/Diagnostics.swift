@@ -132,7 +132,7 @@ public extension Words {
         case .heavyProcessor:
             return Message("\(d.name) worked the processor hard", "\(d.amount ?? "A lot") of processor time in \(d.span.map(span) ?? "a while"). \(d.stopped ? "macOS stopped it." : "It was left running, and nothing is broken.")\(often)")
         case .restart: return Message("The restart was logged", "A record that the Mac restarted unexpectedly. It goes with a crash or a loss of power.")
-        case .other: return Message("\(d.name) left a report", "PanicGuard doesn't recognise this kind. The full text is below.")
+        case .other: return Message("\(d.name) left a report", "TheGuard doesn't recognise this kind. The full text is below.")
         }
     }
 }

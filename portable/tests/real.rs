@@ -1,7 +1,7 @@
 //! Runs the real program against a real process, on whichever system this is.
 use serde_json::Value;
 use std::{io::Write, process::{Child, Command, Stdio}, thread::sleep, time::Duration};
-const PG: &str = env!("CARGO_BIN_EXE_panicguard");
+const PG: &str = env!("CARGO_BIN_EXE_theguard");
 
 fn run(a: &[&str]) -> (bool, Value) {
     let o = Command::new(PG).args(a).output().unwrap();
@@ -45,7 +45,13 @@ fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_o
     let mut c = Command::new(PG).arg("--mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
     c.stdin.take().unwrap().write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"mac_status\",\"arguments\":{\"limit\":3}}}\n{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"pause_app\"}}\nnonsense\n").unwrap();
     let o = c.wait_with_output().unwrap(); let l: Vec<Value> = String::from_utf8(o.stdout).unwrap().lines().map(|x| serde_json::from_str(x).unwrap()).collect();
-    assert_eq!(l.len(), 4); assert_eq!(l[0]["result"]["serverInfo"]["name"], "panicguard");
+    assert_eq!(l.len(), 4); assert_eq!(l[0]["result"]["serverInfo"]["name"], "theguard");
     let s: Value = serde_json::from_str(l[1]["result"]["content"][0]["text"].as_str().unwrap()).unwrap(); assert_eq!(s["apps"].as_array().unwrap().len(), 3);
-    assert!(l[2]["error"].is_object() && l[3]["error"].is_object());
+    assert_eq!(l[2]["result"]["isError"], true, "it must say which app"); assert!(l[3]["error"].is_object());
+}
+#[test] fn the_guard_runs_and_leaves_nothing_behind() {
+    let o = Command::new(PG).args(["--guard", "--for", "6"]).output().unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
+    println!("{out}"); assert!(o.status.success() && out.contains("watched for"), "{out}");
+    if std::env::var_os("TG_NEED_TRAY").is_some() { assert!(out.contains("tray: true"), "{out}"); }
 }

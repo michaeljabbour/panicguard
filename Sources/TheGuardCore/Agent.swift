@@ -58,7 +58,7 @@ public struct AgentServer {
         switch method {
         case "initialize":
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            return ok(["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "panicguard", "version": "0.2.0"]])
+            return ok(["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.2.0"]])
         case "ping": return ok([String: Any]())
         case "tools/list": return ok(["tools": Self.tools])
         case "tools/call":
@@ -137,12 +137,12 @@ public enum Line {
         return fd
     }
     public static func send(_ path: String, _ verb: String, _ app: String, _ reason: String) -> Reply {
-        let off = Reply(false, "not_running", "PanicGuard isn't running, so nothing was changed.")
+        let off = Reply(false, "not_running", "TheGuard isn't running, so nothing was changed.")
         guard let a = address(path) else { return off }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0); defer { close(fd) }; limit(fd)
         guard with(a, { connect(fd, $0, $1) }) == 0 else { return off }
         let d = Data((AgentServer.json(Request(verb: verb, app: app, reason: reason)) + "\n").utf8)
         _ = d.withUnsafeBytes { write(fd, $0.baseAddress, d.count) }
-        return (try? JSONDecoder().decode(Reply.self, from: readLine(fd))) ?? Reply(false, "no_answer", "PanicGuard didn't answer. Check mac_status before trying again.")
+        return (try? JSONDecoder().decode(Reply.self, from: readLine(fd))) ?? Reply(false, "no_answer", "TheGuard didn't answer. Check mac_status before trying again.")
     }
 }

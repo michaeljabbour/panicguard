@@ -1,5 +1,5 @@
 import AppKit
-import PanicGuardCore
+import TheGuardCore
 import SwiftUI
 
 /// Made-up situations, for demos, screenshots and design review. Nothing here touches a real app.
@@ -16,11 +16,12 @@ import SwiftUI
         case "cpu": return AlertItem(kind: .warning, message: Words.cpu(u), iconPath: path)
         case "crash": let r = PanicReport(file: "/", date: Date(), process: "Safari", summary: ""); return AlertItem(kind: .crash(r), message: Words.crashed(r, before: Sample(Reading(freePercent: 70))))
         case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: app, reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
+        case "privacy": let x = Access(app: "Claude", uses: .screen, ai: true, since: 0); return AlertItem(kind: .privacy(x), message: Words.access(x, first: true), iconPath: "/Applications/Claude.app")
         case "capture": return AlertItem(kind: .capture, message: Words.captureStuck)
         default: return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
         }
     }
-    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent"]
+    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy"]
 
     static func panelWatch(_ state: Level, paused: Bool = false) -> Watch {
         let w = Watch(demo: true)
@@ -33,6 +34,8 @@ import SwiftUI
         w.apps = [a("Music", "/System/Applications/Music.app", big ? 9800 : 900, big ? 61 : 6, 3, 0), a("Preview", "/System/Applications/Preview.app", 1400, 9, big ? 55 : 12, 34),
                   a("Mail", "/System/Applications/Mail.app", 700, 4, 2, 0), a("Notes", "/System/Applications/Notes.app", 380, 2, 1, 0),
                   a("Terminal", "/System/Applications/Utilities/Terminal.app", 300, 2, 4, 0, "Pausing it could lock you out or break your Mac.")]
+        w.privacyWorks = true; w.recent = (0..<62).map { i in let x = Double(i); return Reading(time: Date().addingTimeInterval(x - 62), freePercent: 40, cpu: 38 + 22 * sin(x / 6) + 8 * sin(x / 2.3), gpu: 45 + 30 * sin(x / 9 + 1)) }
+        if big { w.access = [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Music", uses: .microphone, ai: false, since: 0)] }
         if big && !paused { w.open = "Music"; w.trend = (0..<40).map { 2000 + $0 * $0 * 5 }; w.appReports = [] }
         w.events = [Event(text: "Memory is back to normal"), Event(date: Date().addingTimeInterval(-300), text: "Music is filling up memory fast")]
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 14 << 30)] }
@@ -80,7 +83,7 @@ import SwiftUI
             }
         }
         NSApp.appearance = NSAppearance(named: .aqua)
-        for (i, n) in ["console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), tab: i).frame(width: 860, height: 580).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
+        for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.warning, paused: true), tab: i).frame(width: 860, height: 580).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
     }
     static func icon(to url: URL) {
@@ -100,7 +103,7 @@ import SwiftUI
     private var failures = 0
     init(_ w: Watch, _ dir: URL) { watch = w; self.dir = dir; try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
 
-    private var panel: NSWindow? { NSApp.windows.first { $0.title == "PanicGuard" && $0 is NSPanel } }
+    private var panel: NSWindow? { NSApp.windows.first { $0.title == "TheGuard" && $0 is NSPanel } }
     /// Asks through the accessibility API, as VoiceOver does. An app may always inspect itself.
     private static func find(_ press: String?) -> [String] {
         let app = AXUIElementCreateApplication(getpid())

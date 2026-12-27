@@ -10,7 +10,7 @@ public struct PausedApp: Codable, Identifiable, Equatable, Sendable {
     public var members: [Int32: UInt64]     // pid: start time, so a reused pid is never signalled
     public var memory: UInt64
     public var date = Date()
-    public var askedBy: String?            // nil when PanicGuard decided
+    public var askedBy: String?            // nil when TheGuard decided
     public init(name: String, bundlePath: String?, startedBy: String?, mainPid: Int32, members: [Int32: UInt64], memory: UInt64) {
         self.name = name; self.bundlePath = bundlePath; self.startedBy = startedBy
         self.mainPid = mainPid; self.members = members; self.memory = memory

@@ -9,7 +9,7 @@ public struct Message: Equatable {
     }
 }
 
-/// Everything PanicGuard says. One place, so the voice stays the same:
+/// Everything TheGuard says. One place, so the voice stays the same:
 /// name the app first, say what happened, say what was done, say what to do. No jargon, no blame, no alarm.
 public enum Words {
     public static func size(_ b: UInt64) -> String {

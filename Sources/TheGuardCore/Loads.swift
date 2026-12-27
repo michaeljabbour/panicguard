@@ -44,13 +44,13 @@ public enum Loads {
         let mine = Set(all.values.filter { p in p.uid == me && !Processes.systemPrefixes.contains { Processes.owner(p, all).path.hasPrefix($0) } }.map { Processes.name(Processes.owner($0, all).path) }), kept = Set(protected.map { $0.lowercased() })
         return Processes.usage(all).map { u in
             let m = Int((Double(u.memory) / Double(total) * 100).rounded()), c = min(100, Int((u.cpu / Double(cores)).rounded())), g = min(100, Int((graphics[u.name] ?? 0).rounded()))
-            let why: String? = can.contains(u.name) ? nil : kept.contains(u.name.lowercased()) ? "You asked PanicGuard never to pause it." : !mine.contains(u.name) ? "It belongs to macOS or your administrator." : "Pausing it could lock you out or break your Mac."
+            let why: String? = can.contains(u.name) ? nil : kept.contains(u.name.lowercased()) ? "You asked TheGuard never to pause it." : !mine.contains(u.name) ? "It belongs to macOS or your administrator." : "Pausing it could lock you out or break your Mac."
             return AppLoad(name: u.name, rag: rag(memory: m, cpu: c, gpu: g), memoryMB: Int(u.memory >> 20), memory: m, cpu: c, gpu: g, paused: frozen.contains(u.name), whyNot: why, path: u.bundlePath)
         }.sorted { ($0.weight, $1.name) > ($1.weight, $0.name) }
     }
 }
 
-/// The whole picture. This is the contract: the same shape on every system PanicGuard runs on.
+/// The whole picture. This is the contract: the same shape on every system TheGuard runs on.
 public struct Snapshot: Codable, Equatable, Sendable {
     public var schema = 1
     public var time: Int
@@ -63,6 +63,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var gpu_percent: Int
     public var heat: String
     public var apps: [AppLoad]
+    public var privacy: [Access]?         // who is watching or listening; missing when it can't be known
 
     public init(_ r: Reading, level: Level, apps: [AppLoad]) {
         time = Int(r.time.timeIntervalSince1970); rag = level == .calm ? .green : level == .warning ? .amber : .red

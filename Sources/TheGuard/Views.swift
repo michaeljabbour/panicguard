@@ -1,6 +1,6 @@
 import AppKit
 import Combine
-import PanicGuardCore
+import TheGuardCore
 import SwiftUI
 
 extension Level {
@@ -45,6 +45,7 @@ struct AlertCard: View {
         case .good: return ("checkmark", .green)
         case .crash: return ("arrow.counterclockwise", .indigo)
         case .capture: return ("record.circle", .orange)
+        case .privacy(let a): return (a.uses.symbol, a.uses.color)
         case .ask(let r): return (r.verb == "pause" ? "pause.fill" : "play.fill", .blue)
         }
     }
@@ -127,6 +128,9 @@ struct AlertCard: View {
         } else if case .crash = item.kind {
             Button("See Details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
             Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+        } else if case .privacy(let a) = item.kind {
+            Button("Open Settings") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .ask(let r) = item.kind {
             Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true))
             Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(item.id, r, true) }.buttonStyle(PlainButton())
@@ -168,7 +172,7 @@ struct AlertStack: View {
         if invisible { panel.alphaValue = 0; panel.ignoresMouseEvents = true }     // tests shouldn't look like alarms
         panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.becomesKeyOnlyIfNeeded = true; panel.hidesOnDeactivate = false; panel.title = "PanicGuard"
+        panel.becomesKeyOnlyIfNeeded = true; panel.hidesOnDeactivate = false; panel.title = "TheGuard"
         let host = NSHostingController(rootView: AlertStack(watch: watch))
         host.sizingOptions = .preferredContentSize
         panel.contentViewController = host      // built now, so showing it later needs almost no memory
