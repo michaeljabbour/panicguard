@@ -19,7 +19,7 @@ public final class Sensors: @unchecked Sendable {     // used from one queue
         let free = Self.int("kern.memorystatus_level")
         return Reading(time: Date(), freePercent: free < 0 ? 100 : free,
                        pressure: max(1, Self.int("kern.memorystatus_vm_pressure_level")), swapUsed: Self.swap(),
-                       cpu: cpu(), gpu: gpu(who), heat: ProcessInfo.processInfo.thermalState.rawValue)
+                       cpu: cpu(), gpu: gpu(who), heat: ProcessInfo.processInfo.thermalState.rawValue, usedBytes: Self.memoryUsed(host: host))
     }
 
     static func int(_ name: String) -> Int {
@@ -29,6 +29,16 @@ public final class Sensors: @unchecked Sendable {     // used from one queue
     static func swap() -> UInt64 {
         var x = xsw_usage(), n = MemoryLayout<xsw_usage>.size
         return sysctlbyname("vm.swapusage", &x, &n, nil, 0) == 0 ? x.xsu_used : 0
+    }
+
+    /// Memory in use as people understand it: what apps hold, what macOS has locked, and what is compressed.
+    /// Show this. Keep kern.memorystatus_level for deciding when to act, because that is what macOS acts on.
+    static func memoryUsed(host: mach_port_t) -> UInt64? {
+        var v = vm_statistics64(), n = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let r = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics64(host, HOST_VM_INFO64, $0, &n) } }
+        guard r == KERN_SUCCESS else { return nil }
+        let held = UInt64(v.internal_page_count), spare = min(held, UInt64(v.purgeable_count))
+        return (held - spare + UInt64(v.wire_count) + UInt64(v.compressor_page_count)) * UInt64(vm_kernel_page_size)
     }
 
     private func cpu() -> Double {

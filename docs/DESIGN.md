@@ -43,7 +43,7 @@ A monitor that slows the Mac is part of the problem. It looks every five seconds
 
 ## Layout
 
-`TheGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`. `TheGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
+`TheGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`, `Keep` (how much is kept), `Moments` (what the console shows, and what each part of it does). `--check-console` drives the real console in a window too faint to see. `TheGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
 
 ## Not yet known
 

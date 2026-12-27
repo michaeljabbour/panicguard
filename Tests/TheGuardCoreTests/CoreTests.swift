@@ -448,8 +448,7 @@ final class RecorderTests: XCTestCase {
     func testNeverGrowsWithoutLimit() throws {
         let rec = Recorder(folder: dir, limit: 4000)
         for i in 0..<500 { rec.add(Sample(r(Double(500 - i), 50)), urgent: i % 20 == 19) }
-        let total = try [rec.file, rec.older].reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.path)[.size] as? Int) ?? 0) }
-        XCTAssertLessThan(total, 9000); XCTAssertEqual(rec.samples().last?.t, 1_999_999)
+        XCTAssertLessThanOrEqual(Keep.bytes(in: dir), 4000); XCTAssertGreaterThan(rec.samples().count, 20); XCTAssertEqual(rec.samples().last?.t, 1_999_999)
     }
     func testOnlyTheOwnerCanReadIt() throws {
         let rec = Recorder(folder: dir); rec.add(Sample(r(1, 50))); rec.flush()

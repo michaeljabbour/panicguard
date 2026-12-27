@@ -81,11 +81,13 @@ It can't see an app that gets around the system's own records. On Windows that i
 
 ![The console](docs/console.png)
 
-macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console sorts them by day, explains each in plain words, and keeps the technical text folded away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem. It keeps its own copy of each Mac crash report, because cleaning apps delete the originals.
+All of the memory is 256 lines. The long ones are in use, grouped by app at true scale, and the large number is what's left. Reports and settings are in the same window.
 
-![The timeline](docs/timeline.png)
+macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console draws the week as a line that breaks on the day of a crash, explains each report in plain words, and keeps the technical text one click away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem. It keeps its own copy of each Mac crash report, because cleaning apps delete the originals.
 
-The timeline points out what stood out: a crash and what came before it, memory running low, an app that keeps growing, long busy stretches, and who was watching when.
+![An earlier moment](docs/timeline.png)
+
+Click or drag along the time record to see what was running at any moment of the last hour, day or three days, or press Replay to watch it in ten seconds. If something stood out, such as an app that keeps growing, it is named beside Replay.
 
 ## What it costs
 
@@ -93,9 +95,9 @@ With the menu closed, about a hundredth of one percent of a processor core in ou
 
 ## The flight recorder
 
-TheGuard keeps a few days of readings, so that after a crash it can tell you what led up to it: memory, pressure, swap, processor, graphics, heat, the biggest five apps, and what TheGuard did.
+TheGuard keeps about six weeks of readings, so that after a crash it can tell you what led up to it: memory, pressure, swap, processor, graphics, heat, the biggest ten apps, and what TheGuard did.
 
-**It stays on your Mac.** It records app names and numbers, never file names, window titles or paths, in a file only you can read, limited to about 8 MB. To help with a bug report, `--export` prints it with the app names removed.
+**It stays on your Mac.** It records app names and numbers, never file names, window titles or paths, in files only you can read. Everything TheGuard keeps fits in 100 MB: 60 for readings, 20 for crash reports, 15 for what agents asked for and 5 for logs. The oldest goes first, and removing the app removes all of it. To help with a bug report, `--export` prints it with the app names removed.
 
 ## What it can't do
 
