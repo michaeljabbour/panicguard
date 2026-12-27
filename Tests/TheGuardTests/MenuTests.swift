@@ -87,6 +87,24 @@ import XCTest
         m.offer(.app("Music")).last!.run(); XCTAssertEqual(w.alerts.count, 1, "asked once")
         let (h, n) = menu(.paused); n.offer(.app("Music")).last!.run(); guard case .paused? = h.alerts.last?.kind, h.alerts.last!.confirming else { return XCTFail("a paused app asks too") }
     }
+    /// Really asks an app to quit, but only one made here for it. It opens an app, so it runs only when asked: THEGUARD_REAL_QUIT=1 swift test --filter testQuitsPolitely
+    func testQuitsPolitelyForReal() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["THEGUARD_REAL_QUIT"] == "1")
+        for stubborn in [false, true] {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("StandIn-\(UUID().uuidString)"), app = dir.appendingPathComponent("StandIn.app"), bin = app.appendingPathComponent("Contents/MacOS"); defer { try? FileManager.default.removeItem(at: dir) }
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true); let src = dir.appendingPathComponent("main.swift"), said = dir.appendingPathComponent("asked")
+            try "import AppKit\nfinal class D: NSObject, NSApplicationDelegate { func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { try? \"asked\".write(toFile: \"\(said.path)\", atomically: true, encoding: .utf8); return \(stubborn ? ".terminateCancel" : ".terminateNow") } }\nlet d = D(); NSApplication.shared.delegate = d; NSApp.setActivationPolicy(.accessory); NSApp.run()".write(to: src, atomically: true, encoding: .utf8)
+            try "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>app.theguard.standin.\(stubborn)</string><key>CFBundleExecutable</key><string>StandIn</string><key>CFBundlePackageType</key><string>APPL</string><key>LSUIElement</key><true/></dict></plist>".write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true, encoding: .utf8)
+            let c = Process(); c.executableURL = URL(fileURLWithPath: "/usr/bin/swiftc"); c.arguments = [src.path, "-o", bin.appendingPathComponent("StandIn").path]; try c.run(); c.waitUntilExit(); XCTAssertEqual(c.terminationStatus, 0)
+            let o = NSWorkspace.OpenConfiguration(); o.activates = false; o.addsToRecentItems = false; let r = try await NSWorkspace.shared.openApplication(at: app, configuration: o), pid = r.processIdentifier; defer { if !r.isTerminated { kill(pid, SIGKILL) } }
+            try await Task.sleep(for: .seconds(1)); Watch.standIn = "StandIn"; defer { Watch.standIn = nil }
+            let w = StudioMenu.watch(.calm); w.askToQuit(AppLoad(name: "StandIn", memoryMB: 20, memory: 0, cpu: 0, gpu: 0, path: r.bundleURL!.path))
+            guard let card = w.alerts.last, case .quit(let p) = card.kind else { return XCTFail("no question") }; XCTAssertEqual(p.mainPid, pid)
+            try await Task.sleep(for: .seconds(1)); XCTAssertFalse(r.isTerminated); XCTAssertFalse(FileManager.default.fileExists(atPath: said.path), "nothing is sent before someone says yes")
+            w.quitPolitely(card.id, p); XCTAssertTrue(w.quitting.contains(p.id)); try await Task.sleep(for: .seconds(stubborn ? 11 : 4))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: said.path), "the app was asked, so it could save"); XCTAssertEqual(r.isTerminated, !stubborn, "never forced"); XCTAssertEqual(w.alerts.contains { $0.id == card.id }, stubborn); XCTAssertEqual(w.stubborn.contains(p.id), stubborn)
+        }
+    }
     func testProtectedAppsCantBePausedAndPartsOfMacOSCantBeQuit() {
         let (w, m) = menu(.calm); let t = m.offer(.app("Terminal"))[0]; XCTAssertEqual(t.title, "Pause"); XCTAssertFalse(t.on); XCTAssertFalse(t.tip.isEmpty)
         m.click(.pause("Terminal")); m.cursor = .app("Terminal"); _ = m.press(.space); XCTAssertTrue(w.paused.isEmpty)

@@ -182,6 +182,7 @@ import SwiftUI
                 let k = await press("Keep paused"); check("critical: Keep paused closes the card", k)
             } else if name == "recovered" {
                 check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not yet"); watch.paused = []
+            } else if name == "crash" { var reports = 0; let was = watch.openReports; watch.openReports = { reports += 1 }; let o = await press("See details"); watch.openReports = was; check("crash: See details opens the reports", o && reports == 1)
             } else { let o = await press(name == "capture" ? "Not now" : name == "agent" ? "Don’t allow" : name == "quit" ? "Cancel" : "OK"); check("\(name): closes", o) }
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
