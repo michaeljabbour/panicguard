@@ -101,6 +101,12 @@ import SwiftUI
 @MainActor final class Rehearsal {
     private let watch: Watch, dir: URL
     private var failures = 0
+    private var grabs: [String] = []
+    /// Looks after every step, so a brief grab can't hide.
+    private func watchFocus(_ at: String) {
+        let f = NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid()
+        if f || NSApp.isActive || panel?.isKeyWindow == true { grabs.append("\(at): front \(f), active \(NSApp.isActive), key \(panel?.isKeyWindow == true)") }
+    }
     init(_ w: Watch, _ dir: URL) { watch = w; self.dir = dir; try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
 
     private var panel: NSWindow? { NSApp.windows.first { $0.title == "TheGuard" && $0 is NSPanel } }
@@ -123,13 +129,17 @@ import SwiftUI
         return out
     }
     private func ask(_ press: String?) async -> [String] { Rehearsal.find(press) }
-    private func labels() async -> [String] { await ask(nil) }
+    /// macOS builds the accessibility tree when first asked, which takes a moment on a busy Mac.
+    private func labels() async -> [String] {
+        for _ in 0..<12 { let l = await ask(nil); if !l.isEmpty { return l }; await wait(0.25) }
+        return []
+    }
     private func press(_ n: String) async -> Bool { await ask(n) == ["pressed"] }
     private func shoot(_ name: String) {
         guard let v = panel?.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
         v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent(name + ".png"))
     }
-    private func check(_ what: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + what); if !ok { failures += 1 } }
+    private func check(_ what: String, _ ok: Bool) { watchFocus(what); print((ok ? "ok    " : "FAIL  ") + what); if !ok { failures += 1 } }
     private func wait(_ s: Double = 0.7) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
 
     private func state(_ p: Process) -> String { Processes.run("/bin/ps", ["-o", "state=", "-p", "\(p.processIdentifier)"]).trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -167,7 +177,7 @@ import SwiftUI
     }
 
     func run() async {
-        await wait(1)
+        await wait(1); watchFocus("at launch, before any card")
         for name in Studio.names {
             let a = Studio.sample(name)
             if name == "recovered", case .paused(let p) = Studio.sample("critical").kind { watch.paused = [p] }
@@ -187,7 +197,7 @@ import SwiftUI
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()
-        check("never took over from the app in front", NSWorkspace.shared.frontmostApplication?.processIdentifier != getpid() && !NSApp.isActive && panel?.isKeyWindow != true)
+        check("never took over from the app in front", grabs.isEmpty); if !grabs.isEmpty { print("      " + grabs.joined(separator: "\n      ")) }
         print(failures == 0 ? "Rehearsal passed." : "\(failures) problem(s)."); exit(failures == 0 ? 0 : 1)
     }
 }

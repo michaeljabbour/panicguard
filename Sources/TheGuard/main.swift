@@ -162,5 +162,6 @@ MainActor.assumeIsolated {
             if args.contains("--console") { DistributedNotificationCenter.default().postNotificationName(.init("theguard.console"), object: nil, deliverImmediately: true); exit(0) }
             print("TheGuard is already running."); exit(0) }
     }
+    NSApplication.shared.setActivationPolicy(.accessory)      // before anything else, so there's no moment when it counts as a normal app
     TheGuardApp.main()
 }
