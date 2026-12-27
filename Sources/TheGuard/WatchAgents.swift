@@ -4,7 +4,7 @@ import TheGuardCore
 /// What the app keeps for agents taking turns. Built when it starts, and left out of demos.
 @MainActor final class TurnTaking {
     let desk: Desk, ledger: Ledger
-    var week = Trial(), pass = 0, lastUsed: [String: Date] = [:], watching: [NSObjectProtocol] = [], lookedAtRules = 0, was = true, front: String?
+    var week = Trial(), pass = 0, lastUsed: [String: Date] = [:], watching: [NSObjectProtocol] = [], lookedAtRules = 0, was = true, front: String?; let since = Date()
     init(_ d: Desk, _ l: Ledger) { desk = d; ledger = l }
 }
 
@@ -36,9 +36,9 @@ extension Watch {
         } }
         // macOS posts this for our own changes only, before `set` returns. Anyone else's are found by looking.
         t.watching.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in seal.settingsAreOurs(); DispatchQueue.main.async { MainActor.assumeIsolated { self?.settingsChanged() } } })
-        t.front = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
+        t.front = Self.outer(NSWorkspace.shared.frontmostApplication)
         t.watching.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak t] n in
-            let p = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleURL?.path
+            let p = Watch.outer(n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)
             MainActor.assumeIsolated { guard let t else { return }; if let f = t.front { t.lastUsed[f] = Date() }; t.front = p; t.lastUsed = t.lastUsed.filter { Date().timeIntervalSince($0.value) < 700 } }
         })
         a.look([:], .init(usedMB: Families.usedMB()))       // so there is a true answer from the first moment
@@ -46,6 +46,8 @@ extension Watch {
         if Prefs.agentsShare, !seal.changed.isEmpty { d.rulesChanged(now: Desk.uptime()) }
         publish()
     }
+    /// Simulator lives inside Xcode, and a browser's helpers inside the browser. All of them count as the outer app, here as everywhere else.
+    nonisolated static func outer(_ a: NSRunningApplication?) -> String? { (a?.bundleURL?.path).map { Processes.bundle($0 + "/") ?? $0 } }
     func stopTurns() { guard let t = turns else { return }; for o in t.watching { NotificationCenter.default.removeObserver(o); NSWorkspace.shared.notificationCenter.removeObserver(o) }; t.watching = []; let s = t.desk.seal; work.sync { s.close() } }
 
     /// The person's choices, taken up at once.
@@ -90,7 +92,9 @@ extension Watch {
     func sinceUsed(_ c: Candidate, _ all: ProcessTable) -> Int? {
         guard let t = turns else { return nil }; let b = c.bundlePath ?? all[c.mainPid].flatMap { Processes.bundle(Processes.owner($0, all).path) }
         if using.contains(where: { $0.app == c.name }) { return 0 }
-        guard let b else { return nil }; return b == t.front ? 0 : t.lastUsed[b].map { Int(Date().timeIntervalSince($0)) }
+        guard let b else { return nil }; if b == t.front { return 0 }
+        // Before TheGuard started, nobody was looking. Until ten minutes have passed it can't say that an app wasn't used.
+        return Int(Date().timeIntervalSince(t.lastUsed[b] ?? t.since))
     }
     /// An agent paused something. The person hears about it at once, unless they were just asked.
     func agentPaused(_ p: PausedApp, by a: AgentID, _ reason: String) {

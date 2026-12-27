@@ -80,10 +80,7 @@ struct AlertItem: Identifiable {
     private var lastUsage = Date.distantPast
     private var busy = false
 
-    init(demo: Bool = false) {
-        self.demo = demo
-        folder = Place.folder
-    }
+    init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder }
 
     func start() {
         guard !demo else { return }
@@ -109,15 +106,15 @@ struct AlertItem: Identifiable {
         m.setEventHandler(handler: look); m.resume(); pressure = m
         socket = Line.listen(folder.appendingPathComponent("control.sock").path) { [weak self] q, pid in
             if q.verb == "ping" { return DispatchQueue.main.sync { MainActor.assumeIsolated { Reply(true, self?.privacyWorks == true ? "privacy" : "no_privacy", "") } } }
-            let agent = Prefs.agentsShare ? kin.agent(of: pid) : nil      // before the snapshot, so a caller in a hurry is still there
             if Desk.verbs.contains(q.verb) {
                 guard Prefs.agentsShare else { var r = Reply(false, "off", Agents.off.message); r.turn = Agents.off; return r }
                 guard let c = Desk.prepare(q, pid: pid, kin) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
                 return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.turn(q, c) ?? Reply(false, "not_running", "TheGuard is closing.") } }
             }
-            if Prefs.agentsShare, agent == nil { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
-            let all = Processes.snapshot(cpu: false), who = agent?.name ?? all[pid].map { Processes.caller($0, all) } ?? "Another program"
-            return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: who, all, agent: agent) ?? Reply(false, "not_running", "TheGuard is closing.") } }
+            // Before the snapshot, so a caller in a hurry is still there. With sharing off it is still worked out, because who may let go of what doesn't depend on it.
+            guard let agent = kin.agent(of: pid, Prefs.agentsShare ? .acts : .looks) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
+            let all = Processes.snapshot(cpu: false)
+            return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: agent.name, all, agent: agent) ?? Reply(false, "not_running", "TheGuard is closing.") } }
         }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("met.json")) { met = (try? JSONDecoder().decode(Set<String>.self, from: d)) ?? [] }
         let had = (try? Data(contentsOf: folder.appendingPathComponent("today.json"))).flatMap { try? JSONDecoder().decode(DayLog.self, from: $0) }
@@ -145,7 +142,8 @@ struct AlertItem: Identifiable {
     func forgetRefusals() { said = [:] }
     func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill.json")) }
 
-    func stop() { updates?.invalidate(); stopTurns(); pauser?.resumeAll(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    /// Letting go comes first. Everything else can wait, and might have to.
+    func stop() { pauser?.resumeAll(); updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 

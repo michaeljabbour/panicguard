@@ -32,6 +32,15 @@ public struct Family: Equatable, Sendable {
     public var work: [Kin] { kin.filter { !$0.own && !$0.kept } }
     public var looseMB: Int { mb { $0.loose && !$0.own && !$0.kept } }
 
+    /// The app in front, if the agent started it, with everything that belongs to it. A terminal in front has the agent inside it, and that spares nothing.
+    public func around(_ front: Set<Int32>) -> Set<Int32> {
+        var out = front, apps: Set<String> = []
+        for k in work where front.contains(k.pid) { if let b = Processes.bundle(k.path) { apps.insert(b) } }
+        guard work.contains(where: { front.contains($0.pid) }) else { return front }
+        for k in work { if let b = Processes.bundle(k.path), apps.contains(b) { out.insert(k.pid) } }
+        var n = -1; while n != out.count { n = out.count; for k in work where out.contains(k.ppid) { out.insert(k.pid) } }
+        return out
+    }
     /// What can be frozen: work the agent started. Never the agent, its line to TheGuard, a shell, or anything protected, because then it couldn't answer or you couldn't get in.
     /// Pieces under 100 MB are left alone unless `all` is set: they are usually an agent's own small tools, and freezing them frees nothing.
     public func holdable(protected extra: Set<String> = [], excluding: Set<Int32> = [], all: Bool = false, me: UInt32 = getuid()) -> (Candidate, only: [Int32: UInt64])? {
@@ -95,22 +104,33 @@ public final class Families: @unchecked Sendable {
     // MARK: who is asking
 
     /// The agent behind a caller. `connects` marks what lies between it and TheGuard as its line to us.
-    public func agent(of pid: Int32, connects: Bool = false) -> AgentID? {
+    /// Only an agent that is about to take part is remembered. Reading, and a person's own `--pause`, say who it is and leave no trace.
+    public enum Asking: Sendable { case takesPart, acts, looks }
+    public func agent(of pid: Int32, connects: Bool = false, _ asking: Asking = .takesPart) -> AgentID? {
         lock.lock(); defer { lock.unlock() }
         var seen = walk(pid), tries = 0
         while !seen.whole, tries < 5 { tries += 1; usleep(3_000); seen = walk(pid) }
         let chain = seen.chain
-        if let i = chain.firstIndex(where: { owner[$0.id].flatMap { roots[$0] } != nil }) {
-            let r = roots[owner[chain[i].id]!]!; for k in chain[..<i] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
+        if let i = chain.firstIndex(where: { root($0) != nil }) {
+            let r = root(chain[i])!; for k in chain[...i] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
         }
         // Half a chain would make somebody new out of whoever came last, and they would lose their claim. Better to say it can't be seen.
         guard seen.whole else { return nil }
-        guard let (i, app) = Self.outermost(chain) else { return nil }
-        let k = chain[i], twins = roots.values.filter { $0.name == Self.name(k, app: app) || $0.name.hasPrefix(Self.name(k, app: app) + " (") }
-        let a = AgentID(id: k.id, pid: k.pid, name: Self.name(k, app: app) + (twins.isEmpty ? "" : " (\(k.pid))"), isApp: app)
+        guard let (i, app, bare) = Self.outermost(chain) else { return nil }
+        // Our own client, handed to launchd by something that was gone before we looked. Somebody started it, and a new name would give them a fresh share.
+        if asking == .takesPart, chain.count == 1, let c = chain.first, c.path == Self.me, c.ppid <= 1, c.parent > 1 { return nil }
+        if bare {
+            // Nobody but a shell: a person at a terminal. Everything else they run there is theirs, so only the one command takes part.
+            guard asking == .takesPart else { let s = chain.last { Processes.shells.contains($0.name) && !Self.ends.contains($0.name) } ?? chain[0]; return AgentID(id: s.id, pid: s.pid, name: Self.typed) }
+        } else if asking == .looks { return AgentID(id: chain[i].id, pid: chain[i].pid, name: Self.name(chain[i], app: app), isApp: app) }
+        let k = chain[i], n = bare ? Self.typed : Self.name(k, app: app), twins = roots.values.filter { $0.name == n || $0.name.hasPrefix(n + " (") }
+        let a = AgentID(id: k.id, pid: k.pid, name: n + (twins.isEmpty ? "" : " (\(k.pid))"), isApp: app)
         roots[a.id] = a; for x in chain[...i] { owner[x.id] = a.id }; if connects { line.formUnion(chain[..<i].map(\.id)) }
         follow([(k.pid, k.id)]); return a
     }
+    static let typed = "A terminal command"
+    /// Who a process belongs to, by itself or by what really started it.
+    private func root(_ k: Kin) -> AgentID? { owner[k.id].flatMap { roots[$0] } ?? owner[k.parent].flatMap { roots[$0] } }
     /// The caller and everything above it. `whole` is false if something of the person's own couldn't be read on the way up. Another user's program ends it: that is where their session starts.
     private func walk(_ pid: Int32) -> (chain: [Kin], whole: Bool) {
         var chain: [Kin] = [], c = pid
@@ -122,22 +142,24 @@ public final class Families: @unchecked Sendable {
     }
     /// For tests: a process that can't be read just now.
     var blind: (Int32) -> Bool = { _ in false }
-    /// Where in the chain, from the caller up, the agent is.
-    static func outermost(_ chain: [Kin]) -> (Int, app: Bool)? {
-        var best: Int?, i = 0
+    /// Where in the chain, from the caller up, the agent is. `bare` means there is none: a person typed it, and only the caller itself can take part.
+    static func outermost(_ chain: [Kin]) -> (Int, app: Bool, bare: Bool)? {
+        var best: Int?, i = 0, shell = false
         while i < chain.count {
             let k = chain[i], n = k.name
-            if n == "TheGuard" || Processes.shells.contains(n) { i += 1; continue }
+            if n == "TheGuard" || Processes.shells.contains(n) { shell = shell || n != "TheGuard"; i += 1; continue }
             if ends.contains(n.lowercased()) { break }
             if let b = Processes.bundle(k.path), !k.path.contains("/Contents/Developer/") {
                 var j = i; while j + 1 < chain.count, Processes.bundle(chain[j + 1].path) == b { j += 1 }
-                if chain[j].ppid <= 1 { return Privacy.isAI(n) || best == nil ? (j, true) : (best!, false) }      // a real app, not a tool that happens to be packed like one
+                if chain[j].ppid <= 1 {
+                    if Privacy.isAI(n) || best == nil && !shell { return (j, true, false) }
+                    break                                  // an editor with a terminal in it is where a person works, not an agent
+                }      // a real app, not a tool that happens to be packed like one
             }
             best = i; i += 1
         }
-        if let best { return (best, false) }
-        // Nobody but a shell: a person, or a script they started.
-        return chain.lastIndex { Processes.shells.contains($0.name) && !["login", "tmux"].contains($0.name) }.map { ($0, false) } ?? (chain.isEmpty ? nil : (chain.count - 1, false))
+        if let best { return (best, false, false) }
+        return chain.isEmpty ? nil : (0, false, true)
     }
     /// Where a person's own session starts. Nothing above these is an agent.
     static let ends: Set<String> = ["terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "wezterm", "sshd", "sshd-session", "mosh-server", "screen", "zellij", "login", "tmux"]
@@ -191,7 +213,8 @@ public final class Families: @unchecked Sendable {
         // Someone who has gone is remembered for one more look, so that whatever it started is still recognised.
         for id in owner.keys where !live.contains(id) { missed[id, default: 0] += 1; if missed[id]! > 2 { owner[id] = nil; missed[id] = nil; line.remove(id) } }
         paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
-        for (id, a) in roots where !live.contains(id) && out[id] == nil && Self.unique(a.pid)?.id != id { roots[id] = nil }
+        // An agent that has closed answers for nothing any more, even if something it started is still here, and frozen. A launcher that only stepped aside still has its line to us.
+        for (id, a) in roots where !live.contains(id) && out[id]?.contains(where: \.kept) != true && Self.unique(a.pid)?.id != id { roots[id] = nil; owner = owner.filter { $0.value != id } }
         follow(fresh)
         // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
         let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]

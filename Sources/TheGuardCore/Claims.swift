@@ -262,6 +262,7 @@ public final class Agents {
             m["unclaimed_gb"] = Double(p.run.isEmpty && now - p.ended < 15 ? 0 : u.unclaimed) / 1_024
             m["loose_gb"] = Double(f.looseMB) / 1_024
         }
+        p.noes.removeAll { now - $0.at > 600 }
         for k in [\Party.repeats, \Party.made, \Party.undone] { p[keyPath: k].removeAll { now - $0 >= 600 } }
         m["late_secs"] = Double(p.hold != nil ? 0 : p.run.map { now - $0.renewed }.max() ?? 0); m["asks_after_no"] = Double(p.repeats.count)
         m["jobs_in_10_min"] = Double(p.made.count); m["undid_person"] = Double(p.undone.count); m["changed_outside"] = 0        // that one is about TheGuard, not about an agent

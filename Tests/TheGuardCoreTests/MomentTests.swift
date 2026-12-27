@@ -66,8 +66,9 @@ final class MomentTests: XCTestCase {
         let m = ConsoleMenu.bundle(app(), agent: "Claude Code", past: false); XCTAssertEqual(m.map(\.verb), [.pause, .ask, .finder, .protect, .quit]); XCTAssertTrue(m.allSatisfy { !$0.off })
         XCTAssertTrue(m.last!.danger); XCTAssertTrue(m.last!.title.hasSuffix("…"), "quitting still asks"); XCTAssertEqual(m.filter(\.danger).count, 1)
         XCTAssertEqual(ConsoleMenu.bundle(app(true), agent: nil, past: false).map(\.verb), [.resume, .finder, .protect, .quit])
-        let p = ConsoleMenu.bundle(app(why: "It's part of macOS."), agent: nil, past: false); XCTAssertEqual(p[0].verb, .pause); XCTAssertTrue(p[0].off, "shown, and unavailable"); XCTAssertTrue(p.last!.off)
+        let p = ConsoleMenu.bundle(app(why: "It's part of macOS.", path: "/System/Library/CoreServices/Finder.app"), agent: nil, past: false); XCTAssertEqual(p[0].verb, .pause); XCTAssertTrue(p[0].off, "shown, and unavailable"); XCTAssertTrue(p.last!.off)
         let k = ConsoleMenu.bundle(app(why: "You asked."), agent: nil, past: false, shielded: true); XCTAssertTrue(k.contains { $0.verb == .allow && !$0.off })
+        let t = ConsoleMenu.bundle(app(why: "Pausing it could lock you out.", path: "/System/Applications/Utilities/Terminal.app"), agent: nil, past: false); XCTAssertTrue(t[0].off); XCTAssertFalse(t.last!.off, "never paused, but a person can always ask it to quit, here as in the menu")
     }
     func testNothingCanBePausedInThePast() {
         for a in [app(), app(true), app(why: "x"), nil] { for s in [false, true] { let m = ConsoleMenu.bundle(a, agent: "Claude Code", past: true, shielded: s)

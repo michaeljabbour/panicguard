@@ -113,6 +113,10 @@ public struct ConsoleAct: Identifiable, Equatable, Sendable {
     public var id: String { title }
     public var title: String, verb: Verb, why = "", off = false, danger = false, gap = false       // why: why it can't be used now
 }
+extension AppLoad {
+    /// Only ordinary apps, which can offer to save. Protected ones too: that is about pausing, and quitting is the person's own choice, asked twice. Never part of macOS, and never this one.
+    public var canQuit: Bool { name != "TheGuard" && bundlePath.map { !$0.hasPrefix("/System/Library/") && $0.hasSuffix(".app") } == true }
+}
 public enum ConsoleMenu {
     /// A bundle in the console. Nothing can be paused or quit from the past, because the picture isn't of now.
     public static func bundle(_ a: AppLoad?, agent: String?, past: Bool, shielded: Bool = false) -> [ConsoleAct] {
@@ -121,7 +125,7 @@ public enum ConsoleMenu {
             + (agent.map { [ConsoleAct(title: Deed.ask($0), verb: .ask, gap: true)] } ?? [])
             + [ConsoleAct(title: Deed.reveal.title, verb: .finder, off: a?.bundlePath == nil, gap: agent == nil),
                shielded ? ConsoleAct(title: Deed.neverPause(kept: true), verb: .allow, off: past, gap: true) : ConsoleAct(title: Deed.neverPause(kept: false), verb: .protect, why: why, off: !can, gap: true),
-               ConsoleAct(title: Deed.quitIt, verb: .quit, why: past ? "In the past" : "", off: past || a?.bundlePath == nil || !(can || shielded), danger: true)]
+               ConsoleAct(title: Deed.quitIt, verb: .quit, why: past ? "In the past" : "", off: past || !(held || a?.canQuit == true), danger: true)]
     }
     public static func record(_ t: String, agent: String?) -> [ConsoleAct] {
         [ConsoleAct(title: "Go to \(t)", verb: .go), ConsoleAct(title: Deed.replay.title, verb: .replay)]
