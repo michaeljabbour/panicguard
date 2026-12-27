@@ -1,9 +1,10 @@
 #!/bin/bash
 # Checks arriving, quitting and coming back with the real program, in a folder of its own. It holds only a small program it starts itself.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 swift build >/dev/null || exit 1
 G="$(swift build --show-bin-path)/TheGuard"; T="$(mktemp -d /tmp/theguard-check.XXXXXX)"; export THEGUARD_FOLDER="$T/f"; bad=0; pids=()
+# shellcheck disable=SC2154
 trap 'for p in "${pids[@]:-}"; do [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
 say() { if [ "$2" = yes ]; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi; }
 # The shell mustn’t report what we end ourselves.

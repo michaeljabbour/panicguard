@@ -192,7 +192,7 @@ MainActor.assumeIsolated {
     if args.contains("--json") {
         print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
     }
-    if args.contains("--resume-all") { _ = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); exit(0) }      // for the uninstaller
+    if args.contains("--resume-all") { let p = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); if p.unreadable { print(Words.recordLost.body) }; exit(p.unreadable ? 1 : 0) }      // for the uninstaller
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
         let folder = Place.folder

@@ -39,7 +39,7 @@ ditto -c -k --keepParent "$APP" "$WORK/TheGuard.zip"
 notarise "$WORK/TheGuard.zip"
 xcrun stapler staple "$APP"
 
-mkdir "$WORK/disk"; ditto "$APP" "$WORK/disk/TheGuard.app"; cp LICENSE "$WORK/disk/"
+mkdir "$WORK/disk"; ditto "$APP" "$WORK/disk/TheGuard.app"; cp LICENSE "$WORK/disk/"; ln -s /Applications "$WORK/disk/Applications"
 hdiutil create -quiet -volname TheGuard -srcfolder "$WORK/disk" -format UDZO -o "$DMG"
 codesign --force --timestamp --sign "$SIGN_IDENTITY" "$DMG"
 notarise "$DMG"
