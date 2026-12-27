@@ -1,6 +1,6 @@
 //! The windows on Windows and Linux: the panel by the clock, the console, and the first run. Each window is a program of its own,
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
-mod agents; mod console; pub mod finish; mod icons; pub mod lines; mod panel; mod settings; mod welcome; pub mod window; pub mod wire;
+mod agents; mod console; mod feedback; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
 #[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
@@ -11,7 +11,7 @@ use lines::{Field, Line};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Agents, Reports, Settings }
-#[derive(Clone, Copy, Debug, PartialEq)] pub enum Which { Panel, Console(Tab), Welcome }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Which { Panel, Console(Tab), Welcome, Notices }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Sense4 { Mic, Cam, Screen, Keys }
 impl Sense4 {
     pub const ALL: [Sense4; 4] = [Sense4::Mic, Sense4::Cam, Sense4::Screen, Sense4::Keys];
@@ -26,7 +26,7 @@ pub enum Do {
     Pause(String), Resume(String), Hour(String), Ask, AskOne(&'static str), Files(Option<String>), Protect(String, bool), QuitApp(String), ReallyQuitApp(String),
     Kind(Kind), Kinds(bool), OneList(bool), Rank(By), History, Monitor, Uses(Sense4), Access(Sense4), TellAlways,
     Agent(u32, AgentAct), WhyAgent(u32), At(u64), Replay(u64), CopyMoment(u64), OpenReport(usize), CopyReport(String), ShowFile(String), Follow(String),
-    Open(Which), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version,
+    Open(Which), /** Opens Feedback, about the notice it names. */ Feedback(String), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version,
 }
 pub struct Item { pub name: String, pub key: &'static str, pub off: bool, pub gap: bool, pub red: bool, pub run: Do }
 fn item(name: impl Into<String>, run: Do) -> Item { Item { name: name.into(), key: "", off: false, gap: false, red: false, run } }
@@ -40,15 +40,15 @@ pub struct Ui {
     pub still: bool, pub dark: Option<bool>,             // what the system asked for, when it is us who have to look
     pub field: Field, lines: Vec<Line>, was: Option<Pos2>, pub now: f64,
     menu: Option<Menu>, tip: Option<Tip>, want: (u64, f64), shown: u64, hovering: bool, question: Option<(String, String, &'static str, Do)>, said: Option<(String, f64)>,
-    pub next: Option<Which>, pub close: bool, pub height: f32, pub limit: f32,       // how tall the panel wants to be, and may be
-    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, icons: icons::Icons,
+    pub next: Option<Which>, /** Feedback, asked for from a window that isn't the console. */ pub tell: Option<String>, pub close: bool, pub height: f32, pub limit: f32,       // how tall the panel wants to be, and may be
+    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, icons: icons::Icons,
 }
 
 impl Ui {
     pub fn new(act: Arc<dyn Act>, os: Os) -> Ui {
         let set = act.settings(); let v = act.view();
         Ui { v, os, c: Finish::Black.colors(), finish: Finish::Black, still: false, dark: None, field: Field::new(320), lines: vec![], was: None, now: 0.0, menu: None, tip: None, want: (0, 0.0), shown: 0, hovering: false, question: None, said: None,
-            next: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), icons: Default::default(), set, act }
+            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), icons: Default::default(), set, act }
     }
     /// One frame of a window.
     pub fn frame(&mut self, ui: &mut Egui, which: Which) {
@@ -57,10 +57,10 @@ impl Ui {
         self.finish = Finish::pick(&self.set, dark, critical); if which == Which::Welcome && !critical { self.finish = if dark { Finish::Black } else { Finish::Stone } }
         self.c = self.finish.colors(); self.lines.clear(); self.tip = None; self.hovering = false; self.menu_keys(&ctx);
         let (r, c) = (ui.max_rect(), self.c); let round = if matches!(which, Which::Console(_)) { 0.0 } else { self.os.corner() };
-        ui.painter().rect(r, round, c.ground, if round > 0.0 { Stroke::new(1.0, c.edge) } else { Stroke::NONE }, StrokeKind::Inside);
-        match which { Which::Panel => self.panel(ui), Which::Console(t) => self.console(ui, t), Which::Welcome => self.welcome(ui) }
+        if which != Which::Notices { ui.painter().rect(r, round, c.ground, if round > 0.0 { Stroke::new(1.0, c.edge) } else { Stroke::NONE }, StrokeKind::Inside); }
+        match which { Which::Notices => self.notices(ui), Which::Panel => self.panel(ui), Which::Console(t) => self.console(ui, t), Which::Welcome => self.welcome(ui) }
         let still = self.still; self.field.rest = !self.set.movement; let lines = std::mem::take(&mut self.lines);
-        let at = ctx.input(|i| i.pointer.latest_pos()).filter(|_| self.menu.is_none() && self.question.is_none()); if !still && at != self.was { self.field.pointer(self.was, at); } self.was = at;
+        let at = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.menu.is_none() && self.question.is_none() && !self.feedback.at.is_some_and(|r| r.contains(*p))); if !still && at != self.was { self.field.pointer(self.was, at); } self.was = at;
         // Whatever belongs under a scrolled list has been clipped already; the rest is drawn over the whole window.
         let clip = self.panel.clip.take().unwrap_or(r); let more = self.field.draw(&ui.painter().with_clip_rect(clip), &lines, self.now, still); self.lines = lines;
         if more && self.watched(&ctx) { ctx.request_repaint_after_secs(lines::FRAME as f32) }
@@ -94,7 +94,7 @@ impl Ui {
             Do::At(t) => { self.console.at = Some(t); self.console.playing = None } Do::Replay(t) => self.replay(Some(t)),
             Do::CopyMoment(t) => ctx.copy_text(self.moment(t)), Do::OpenReport(i) => { self.console.report = i; self.console.raw = false; self.console.snapped = None; self.next = Some(Which::Console(Tab::Reports)) }
             Do::CopyReport(f) => ctx.copy_text(self.act.report_text(&f).unwrap_or_default()), Do::Follow(n) => self.console.follow = if self.console.follow.as_ref() == Some(&n) { None } else { Some(n) },
-            Do::Open(w) => self.next = Some(w), Do::Snooze => self.act.snooze(if self.v.snoozed_until > self.v.time { 0 } else { 60 }), Do::Version => self.act.open_new_version(),
+            Do::Open(w) => self.next = Some(w), Do::Feedback(w) => self.tell = Some(w), Do::Snooze => self.act.snooze(if self.v.snoozed_until > self.v.time { 0 } else { 60 }), Do::Version => self.act.open_new_version(),
             Do::Quit => { if self.act.held().is_empty() { self.act.quit(); self.close = true } else { self.panel.leaving = true } }
             Do::ReallyQuit => { self.act.quit(); self.close = true } Do::Stay => self.panel.leaving = false,
         }
@@ -141,9 +141,9 @@ impl Ui {
         if wait <= 0.0 || self.shown == key { self.shown = key; let mut t = make(self); t.near = near; self.tip = Some(t) } else { r.ctx.request_repaint_after_secs(wait as f32) }
     }
     fn button(&self, ui: &Egui, r: Rect, name: &str, look: Look) -> Response {
-        let (c, p) = (self.c, ui.painter()); if look == Look::Full { p.rect_filled(r, 8.0, c.ink); } else if look == Look::Edge { p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); }
+        let (c, p) = (self.c, ui.painter()); if look == Look::Full { p.rect_filled(r, 8.0, c.ink); } else if look != Look::Plain { p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); }
         let x = self.hit(ui, r, (ui.layer_id().order as u8, name), name, Role::Button, None, look != Look::Full); if look == Look::Full && x.has_focus() { p.rect_stroke(r.expand(3.0), 10.0, Stroke::new(2.0, c.ink), StrokeKind::Inside); }
-        p.text(r.center(), Align2::CENTER_CENTER, name, finish::medium(13.0), if look == Look::Full { c.ground } else { c.ink }); x
+        p.text(r.center(), Align2::CENTER_CENTER, name, finish::medium(13.0), match look { Look::Full => c.ground, Look::Red => c.very, _ => c.ink }); x
     }
     /// A button as wide as its words, starting or ending at a corner.
     fn sized(&self, ui: &Egui, at: Pos2, to_left: bool, h: f32, name: &str, look: Look) -> Response { let w = width(ui.painter(), name, finish::medium(13.0)) + if look == Look::Plain { 16.0 } else { 26.0 }; self.button(ui, Rect::from_min_size(at - vec2(if to_left { w } else { 0.0 }, 0.0), vec2(w, h)), name, look) }
@@ -214,7 +214,7 @@ impl Ui {
         if let Some(a) = answer { self.question = None; if a { self.run(ctx, run) } ctx.request_repaint(); }
     }
 }
-#[derive(Clone, Copy, PartialEq)] enum Look { Plain, Edge, Full }
+#[derive(Clone, Copy, PartialEq)] enum Look { Plain, Edge, Red, Full }
 
 // ---- small drawing helpers
 
@@ -252,6 +252,8 @@ fn reveal(f: &str) { match Os::HERE {
         let shown = std::process::Command::new("gdbus").args(["call", "--session", "--dest", "org.freedesktop.FileManager1", "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems", &format!("['{uri}']"), ""]).output().is_ok_and(|o| o.status.success());
         if !shown { if let Some(d) = std::path::Path::new(f).parent() { start("xdg-open", &[&d.to_string_lossy()]); } } }
 } }
+/// From a notice that says what is in use.
+pub fn open_access(uses: &str) { if let Some(s) = Sense4::ALL.into_iter().find(|s| s.is(uses)) { access(s) } }
 fn access(s: Sense4) { match Os::HERE {
     Os::Windows => { start("explorer", &[["ms-settings:privacy-microphone", "ms-settings:privacy-webcam", "ms-settings:privacy-graphicscapturewithoutborder", "ms-settings:privacy"][s as usize]]); }
     Os::Mac => {} Os::Linux => { let _ = start("gnome-control-center", &["privacy"]) || start("systemsettings", &["kcm_app-permissions"]); }

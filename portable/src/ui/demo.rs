@@ -1,10 +1,10 @@
 //! An invented computer with 64 GB, to look at the windows without touching a real one. Only in builds with the `pictures` feature, and in tests.
 use super::finish::{offset, Os};
-use crate::{rubric::{Rubric, Step, Trial}, state::*};
+use crate::{feedback::{self, Ask, Shown}, notices::{Notice, Sort}, rubric::{Rubric, Step, Trial}, state::*};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Scene { Calm, Strain, Paused, Alarm }
-pub struct Demo { pub view: Mutex<Arc<View>>, pub set: Mutex<Settings>, pub did: Mutex<Vec<String>>, os: Os }
+pub struct Demo { pub view: Mutex<Arc<View>>, pub set: Mutex<Settings>, pub did: Mutex<Vec<String>>, pub notes: Mutex<Vec<Notice>>, pub said: Mutex<Vec<(u64, String)>>, pub shown: Mutex<Arc<Shown>>, os: Os }
 /// 8:41 in the morning of December 27, 2026, wherever this runs.
 pub fn when() -> u64 { let t = 1_798_360_860i64; (t - offset(t as u64)) as u64 }
 fn reading(per: u8, x: f64, i: usize) -> (u64, u64, u64) { // processor, graphics, memory; shaped like the drawings
@@ -48,7 +48,30 @@ impl Demo {
             privacy: Some(match scene { Scene::Calm => vec![using("ChatGPT", "microphone", true)], Scene::Strain => vec![using("Claude", "screen", true), using("Music", "microphone", false)], Scene::Paused => vec![], Scene::Alarm => vec![using("Music", "microphone", false)] }),
             today: vec![used("ChatGPT", "microphone", true, 4), used("Claude", "screen", true, 2)], agents, history: Arc::new(hist),
             reports: Arc::new(vec![report("Photos crashed twice", format!("Only Photos was affected, not your {kind}. An update for it may help."), "Photos", 2, 17 * 3600 + 29 * 60, false, "photos.report"), report("Notes crashed", format!("Only Notes was affected, not your {kind}. An update for it may help."), "Notes", 1, 17 * 3600 + 31 * 60, false, "notes.report")]), ..Default::default() };
-        Arc::new(Demo { view: Mutex::new(Arc::new(view)), set: Mutex::new(Settings { welcomed: true, grouped: false, open_at_login: true, protected: vec!["Blender".into(), "Audacity".into()], ..Default::default() }), did: Mutex::new(vec![]), os })
+        Arc::new(Demo { view: Mutex::new(Arc::new(view)), set: Mutex::new(Settings { welcomed: true, grouped: false, open_at_login: true, protected: vec!["Blender".into(), "Audacity".into()], ..Default::default() }), did: Mutex::new(vec![]), notes: Mutex::default(), said: Mutex::default(), shown: Mutex::default(), os })
+    }
+    /// What the guard would show, newest first, so many minutes old. The words are the guard's own.
+    pub fn say(&self, l: &[(&str, u64)]) {
+        let pc = self.os.computer(); let t = crate::now(); let music = Some("music".to_string()); let mut v: Vec<Notice> = l.iter().map(|(k, ago)| { let mut n = match *k {
+            "paused" => Notice::new(Sort::Paused, *k, "Music is paused", "Your computer was almost out of memory, and Music was using 12.6 GB. Its windows stay as they were, but calls and downloads may drop.").app("Music", music.clone()).buttons(&[("quit", "Quit it\u{2026}"), ("resume", "Resume"), ("keep", "Keep paused")], "keep", "keep"),
+            "critical" => Notice::new(Sort::Critical, *k, "Your computer is almost out of memory", "Nothing could be paused safely. Save your work and quit something now."),
+            "held" => Notice::new(Sort::Held, *k, "Claude paused Music", "It says: \u{201c}Your build needs the memory for about ten minutes.\u{201d} It lets go when it finishes.").app("Music", music.clone()).buttons(&[("resume", "Resume"), ("ok", "OK")], "ok", "ok"),
+            "asks" => Notice::new(Sort::Asks, *k, "Claude wants to pause Music", "It says: \u{201c}Your build needs the memory for about ten minutes.\u{201d}").app("Music", music.clone()).buttons(&[("yes", "Pause"), ("no", "Don\u{2019}t allow")], "no", "no"),
+            "fast" => Notice::new(Sort::Fast, "memory", "Music is filling up memory fast", "At this rate it runs out in about 2 minutes. Save your work, then stop what Music is doing.").app("Music", music.clone()).buttons(&[("pause", "Pause it"), ("ok", "OK")], "ok", "ok"),
+            "safe" => Notice::new(Sort::Safe, *k, "It's safe to resume Music", "Memory is back to normal.").app("Music", music.clone()).buttons(&[("later", "Not yet"), ("resume", "Resume")], "resume", "later"),
+            "privacy" => Notice::new(Sort::Privacy, *k, "Claude is using your screen", "It's an AI app. This is the first time TheGuard has seen it do this.").buttons(&[("see", "Check access"), ("ok", "OK")], "ok", "ok"),
+            "crash" => Notice::new(Sort::Crash, *k, format!("Your {pc} crashed and restarted"), "The system itself failed, not one app.").buttons(&[("see", "See what happened"), ("ok", "OK")], "ok", "ok"),
+            "report" => Notice::new(Sort::Report, *k, "Claude wants to report a problem", "It wrote: \u{201c}Pausing Music drops the sound for good.\u{201d} You can read it all and change it before anything is sent.").buttons(&[("read", "Read it"), ("no", "Don\u{2019}t send")], "no", "no"),
+            "reply" => Notice::new(Sort::Reply, *k, "Fixed, thanks to you", "You wrote \u{201c}Menu opens slowly\u{201d}. It\u{2019}s in version 99.1.").buttons(&[("see", "See the reply"), ("ok", "OK")], "ok", "ok"),
+            _ => Notice::new(Sort::Update, *k, "Version 99.1 is available", "TheGuard never installs anything by itself.").buttons(&[("later", "Not now"), ("see", "See what\u{2019}s new")], "see", "later") }; n.at = t - ago * 60; n }).collect(); let t = when();
+        let m = v.len() as u64; for (i, n) in v.iter_mut().enumerate() { n.id = m - i as u64 + 100; n.seq = n.id } *self.notes.lock().unwrap() = v;
+        *self.said.lock().unwrap() = [(5, "Claude Code took its turn"), (10, "Aider was asked to use less"), (19, "Codex paused Music"), (29, "Copilot started a helper on its own"), (51, "Claude is using your screen")].map(|(m, s)| (t - m * 60, s.to_string())).to_vec();
+    }
+    /// A few reports, each at another point of its way.
+    pub fn reports(&self) {
+        let t = when(); let r = |code: &str, title: &str, status, number: Option<u64>, agent: Option<&str>, latest: Option<&str>| { let mut r = feedback::Report { title: title.into(), made: t, status, number, replies: latest.iter().count() as u64, ..Default::default() }; r.note.code = code.into(); r.note.text = title.into(); r.note.agent = agent.map(Into::into); r.latest = latest.map(|l| (1, l.into())); r }; use feedback::Status::*;
+        let issue = |n, s: &str| feedback::Issue { number: n, title: s.into(), open: true, ..Default::default() }; let mut book = feedback::Book { reports: vec![r("tg-22222223", "Pausing Music drops the sound for good", Asked, None, Some("Claude"), None), r("tg-22222224", "The menu opens slowly on a second display", InProgress, Some(41), None, Some("Found it. The menu measured the wrong screen.")), r("tg-22222225", "Show the last hour for every app", Done { version: Some("99.1".into()) }, Some(38), None, None)], ..Default::default() }; book.looked = t - 60;
+        *self.shown.lock().unwrap() = Arc::new(Shown { book, issues: vec![issue(41, "The menu opens slowly on a second display"), issue(44, "Add a Danish translation")], looking: feedback::Looking::Idle });
     }
     fn note(&self, s: String) -> Done { self.did.lock().unwrap().push(s); Done { ok: true, message: String::new() } }
     pub fn edit(&self, f: impl FnOnce(&mut View)) { let mut v = self.view.lock().unwrap(); let mut n = (**v).clone(); f(&mut n); n.time += 1; *v = Arc::new(n); }
@@ -70,6 +93,12 @@ impl Act for Demo {
     fn set(&self, s: Settings) -> Done { *self.set.lock().unwrap() = s; self.note("set".into()) }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let n = (to.saturating_sub(from) / 60).max(1); (0..n).step_by(6).map(|i| { let (c, g, m) = reading(2, i as f64 / n as f64, i as usize); Sample { t: from + i * 60, m, p: 1, c, g, a: Some(self.view().apps.iter().take(10).map(|a| (a.name.clone(), a.memory_mb * m / 28)).collect()), ..Default::default() } }).collect() }
     fn report_text(&self, f: &str) -> Option<String> { Some(format!("{{\"file\":\"{f}\",\"signal\":\"SIGSEGV\"}}\n[The rest of the report the system wrote]")) }
+    fn notices(&self) -> Vec<Notice> { self.notes.lock().unwrap().clone() }
+    fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }
+    fn earlier(&self) -> Vec<(u64, String)> { self.said.lock().unwrap().clone() }
+    fn hear(&self, w: &str) { self.note(format!("hear {w}")); }
+    fn feedback(&self) -> Arc<Shown> { self.shown.lock().unwrap().clone() }
+    fn report(&self, a: Ask) -> Done { if let Ask::Decline(c) = &a { let mut s = self.shown.lock().unwrap(); Arc::make_mut(&mut s).book.decline(c, when()) } self.note(match a { Ask::Look(_) => return Done { ok: true, message: String::new() }, Ask::Send(n) => format!("send {}", feedback::address(&n)), a => format!("{a:?}") }) }
     fn helpers(&self) -> Vec<&'static str> { vec!["Claude Code", "Codex"] }
     fn ask_helper(&self, n: &str) { self.note(format!("ask {n}")); }
     fn open_new_version(&self) { self.note("version".into()); }

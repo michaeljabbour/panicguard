@@ -3,7 +3,7 @@ use super::{finish::{light, medium, regular, size}, lines::{self, Felt, Line}, *
 
 #[derive(Default)] pub struct State { pub section: usize, pub choosing: bool, pub copied: bool }
 pub const SECTIONS: [&str; 6] = ["General", "Emergencies", "Never pause", "Watching", "AI agents", "Sound and movement"];
-enum Part { Toggle(bool), Pick(Vec<(&'static str, Option<Color32>)>, Option<usize>), Button(&'static str), Slide(f64), Words }
+enum Part { Toggle(bool), Pick(Vec<(&'static str, Option<Color32>)>, Option<usize>), Button(&'static str), Buttons(&'static [&'static str]), Slide(f64), Words }
 
 impl Ui {
     pub fn settings_view(&mut self, ui: &mut Egui, r: Rect) {
@@ -27,18 +27,25 @@ impl Ui {
                 let l = [0u64, 10, 15, 20]; let auto = crate::turns::keep_free(self.v.now.total_mb); if let Some(i) = self.part(ui, &mut y, x, right, "Always keep free", &format!("No agent can use this memory. Automatic is {} here.", size(auto)), Part::Pick(vec![("Automatic", None), ("10%", None), ("15%", None), ("20%", None)], l.iter().position(|x| *x == s.keep_free))) { s.keep_free = l[i as usize] }
                 let l = ["bid", "asked"]; if let Some(i) = self.part(ui, &mut y, x, right, "Who goes first", "", Part::Pick(vec![("Highest bid", None), ("First to ask", None)], index(&s.turn_order, &l))) { s.turn_order = l[i as usize].into() }
                 if self.part(ui, &mut y, x, right, "Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.", Part::Button(if self.settings.copied { "Copied" } else { "Copy the prompt" })).is_some() { ctx.copy_text(self.act.prompt().into()); self.settings.copied = true } }
-            _ => { if self.part(ui, &mut y, x, right, "Play sounds", "", Part::Toggle(s.sounds)).is_some() { s.sounds ^= true } if s.sounds { if let Some(v) = self.part(ui, &mut y, x, right, "Volume", "", Part::Slide(s.volume * 100.0)) { s.volume = v / 100.0 } }
-                if self.part(ui, &mut y, x, right, "Say emergencies out loud", "Anyone nearby will hear the name of the app.", Part::Toggle(s.speak)).is_some() { s.speak ^= true } if let Some(i) = self.part(ui, &mut y, x, right, "Lines move", if self.still { "Your system asks for less movement, so nothing moves for now." } else { "" }, Part::Pick(vec![("Always", None), ("When touched", None)], Some(!s.movement as usize))) { s.movement = i == 0.0 } }
+            _ => { if self.part(ui, &mut y, x, right, "Play sounds", if self.v.silent { "Nothing on this computer can play one. TheGuard uses pw-play, paplay or aplay." } else { "" }, Part::Toggle(s.sounds)).is_some() { s.sounds ^= true }
+                if s.sounds || s.speak { if let Some(v) = self.part(ui, &mut y, x, right, "Volume", "", Part::Slide(s.volume * 100.0)) { s.volume = v / 100.0 } }
+                if let Some(i) = self.part(ui, &mut y, x, right, "Listen", "", Part::Buttons(&["Question", "Emergency", "All clear"])) { self.act.hear(["question", "emergency", "all-clear"][i as usize]); self.touch_sample(sec, [3.5, 9.0, 6.0][i as usize]) }
+                if self.part(ui, &mut y, x, right, "Say emergencies out loud", "A recorded voice. It never says the name of an app.", Part::Toggle(s.speak)).is_some() { s.speak ^= true }
+                // Choosing the one already chosen plays it again.
+                if let Some(i) = self.part(ui, &mut y, x, right, "Voice", "Choose one to hear it.", Part::Pick(vec![("Marshall", None), ("Kimberly", None), ("Chris", None)], Some(crate::sound::voice(&s.voice)))) { let v = crate::sound::VOICES[i as usize]; s.voice = v.into(); self.act.hear(v); self.touch_sample(sec, 5.0) }
+                if let Some(i) = self.part(ui, &mut y, x, right, "Lines move", if self.still { "Your system asks for less movement, so nothing moves for now." } else { "" }, Part::Pick(vec![("Always", None), ("When touched", None)], Some(!s.movement as usize))) { s.movement = i == 0.0 } }
         }
         if s != old { let d = self.act.set(s); self.say(d); ctx.request_repaint() }
     }
     /// One setting: its name, a sentence if it needs one, and what to change it with. Returns the new choice, or anything at all when it was clicked.
     fn part(&mut self, ui: &mut Egui, y: &mut f32, x: f32, right: f32, name: &str, note: &str, part: Part) -> Option<f64> {
-        let (c, p) = (self.c, ui.painter().clone()); let wide = match &part { Part::Pick(l, _) => l.iter().map(|n| width(&p, n.0, medium(13.0)) + 25.0 + if n.1.is_some() { 19.0 } else { 0.0 }).sum::<f32>() + 6.0, Part::Slide(_) => 180.0, Part::Button(_) => 130.0, Part::Words => 0.0, Part::Toggle(_) => 44.0 }; let w = right - x - wide - 32.0;
+        let (c, p) = (self.c, ui.painter().clone()); let wide = match &part { Part::Pick(l, _) => l.iter().map(|n| width(&p, n.0, medium(13.0)) + 25.0 + if n.1.is_some() { 19.0 } else { 0.0 }).sum::<f32>() + 6.0, Part::Slide(_) => 180.0, Part::Button(_) => 130.0, Part::Buttons(l) => l.iter().map(|n| width(&p, n, medium(13.0)) + 30.0).sum::<f32>(), Part::Words => 0.0, Part::Toggle(_) => 44.0 }; let w = right - x - wide - 32.0;
         let g = p.layout(note.into(), regular(13.0), c.quiet, w); let nh = if note.is_empty() { 0.0 } else { g.size().y }; let h = (20.0 + nh + 10.0).max(60.0); let top = *y + (h - 20.0 - nh) / 2.0; fit(&p, x, top + 10.0, name, medium(14.5), c.ink, w); if !note.is_empty() { p.galley(pos2(x, top + 20.0), g, c.quiet); } let mid = *y + h / 2.0; *y += h;
         match part { Part::Toggle(on) => self.toggle(ui, Rect::from_min_size(pos2(right - 44.0, mid - 13.0), vec2(44.0, 26.0)), Rect::from_min_size(pos2(right - 50.0, mid - 17.0), vec2(56.0, 34.0)), on, name).then_some(1.0), Part::Pick(l, on) => self.pick(ui, pos2(right, mid - 17.0), name, &l, on).map(|i| i as f64), Part::Button(b) => { let s = width(&p, b, medium(13.0)) + 24.0; let r = Rect::from_min_size(pos2(right - s, mid - 15.0), vec2(s, 30.0)); p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); let q = self.hit(ui, r, (name, b), &format!("{b}: {name}"), Role::Button, None, true); p.text(r.center(), Align2::CENTER_CENTER, b, medium(13.0), c.ink); q.clicked().then_some(1.0) }
+            Part::Buttons(l) => { let (mut x, mut out) = (right, None); for (i, b) in l.iter().enumerate().rev() { let s = width(&p, b, medium(13.0)) + 24.0; let r = Rect::from_min_size(pos2(x - s, mid - 15.0), vec2(s, 30.0)); p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); if self.hit(ui, r, (name, *b), &format!("{b}: {name}"), Role::Button, None, true).clicked() { out = Some(i as f64) } p.text(r.center(), Align2::CENTER_CENTER, *b, medium(13.0), c.ink); x -= s + 6.0 } out }
             Part::Slide(v) => self.slider(ui, Rect::from_min_size(pos2(right - 180.0, mid - 10.0), vec2(180.0, 20.0)), name, v, (10.0, 100.0), 1.0), Part::Words => None }
     }
+    fn touch_sample(&mut self, sec: usize, pull: f32) { if !self.still { self.field.pluck(lines::id("sample") ^ (sec as u64 * 16 + 1), 0.4, pull) } }
     /// The line above each section, which shows what its settings do.
     fn sample(&mut self, o: Pos2, w: f32, sec: usize) {
         let (c, s) = (self.c, self.set.clone()); let sw = |v: f32| if s.movement { v } else { 0.0 }; let mut n = 0; let mut add = |l: Line| { n += 1; self.lines.push(Line { id: lines::id("sample") ^ (sec as u64 * 16 + n), ..l }) }; let at = |x: f32, y: f32| o + vec2(x, y); let base = Line { a: at(0.0, 37.0), b: at(w, 37.0), color: c.strong, ..Default::default() };

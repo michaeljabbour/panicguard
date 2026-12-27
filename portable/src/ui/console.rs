@@ -46,7 +46,8 @@ impl Ui {
 
     pub fn console(&mut self, ui: &mut Egui, first: Tab) {
         let ctx = ui.ctx().clone(); let all = ui.max_rect(); let c = self.c; let p = ui.painter().clone(); let tab = *self.console.tab.get_or_insert(first);
-        if self.menu.is_none() && self.question.is_none() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) { if self.console.at.is_some() { self.console.at = None; self.console.playing = None } else { self.console.follow = None } }
+        self.feedback_panel(ui, all); if let Some(w) = self.tell.take() { self.open_feedback(&w); ctx.request_repaint() }
+        if self.menu.is_none() && self.question.is_none() && !self.feedback.open && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) { if self.console.at.is_some() { self.console.at = None; self.console.playing = None } else { self.console.follow = None } }
         self.record(); if let Some((began, from)) = self.console.playing { let (a, b) = self.span(); let t = from + ((self.now - began) / 10.0 * (b - a) as f64) as u64; if t >= b { self.console.at = None; self.console.playing = None } else { self.console.at = Some(t); ctx.request_repaint_after_secs(0.05) } }
 
         // the top: how it is, the four tabs, and someone to ask
@@ -57,7 +58,8 @@ impl Ui {
         let tabs = [(Tab::Now, "Now"), (Tab::Agents, "Agents"), (Tab::Reports, "Reports"), (Tab::Settings, "Settings")]; let ws: Vec<f32> = tabs.iter().map(|t| width(&p, t.1, medium(13.0)) + 28.0).collect(); let mut x = all.center().x - (ws.iter().sum::<f32>() + 6.0) / 2.0;
         for (i, (t, name)) in tabs.into_iter().enumerate() { let r = Rect::from_min_size(pos2(x, mid - 15.0), vec2(ws[i], 30.0)); let on = t == tab; if on { p.rect_filled(r, 8.0, c.wash); } if self.hit(ui, r, ("tab", name), name, Role::Tab, Some(on), !on).clicked() { self.console.tab = Some(t); self.console.playing = None; self.console.snapped = None } p.text(r.center(), Align2::CENTER_CENTER, name, medium(13.0), if on { c.ink } else { c.quiet }); x += ws[i] + 2.0 }
         let mut right = all.right() - 20.0; if ours { right = self.buttons(ui, pos2(all.right() - 12.0, mid)) - 12.0 }
-        if self.helper().is_some() { let b = self.sized(ui, pos2(right, mid - 15.0), true, 30.0, &self.ask_name(), Look::Edge); if b.clicked() { self.run(&ctx, Do::Ask) } self.right(&b, |s| s.ask_items()); }
+        if self.helper().is_some() { let b = self.sized(ui, pos2(right, mid - 15.0), true, 30.0, &self.ask_name(), Look::Edge); if b.clicked() { self.run(&ctx, Do::Ask) } self.right(&b, |s| s.ask_items()); right = b.rect.left() - 8.0 }
+        if self.sized(ui, pos2(right, mid - 15.0), true, 30.0, "Feedback", if self.feedback.open { Look::Full } else { Look::Edge }).clicked() { if self.feedback.open { self.feedback.close() } else { self.open_feedback("") } }
         let mut body = Rect::from_min_max(pos2(all.left(), all.top() + 56.0), all.max);
         if let Some(n) = self.v.notice.clone() { let r = Rect::from_min_size(body.min, vec2(body.width(), 44.0)); body.min.y = r.bottom(); p.rect_filled(r, 0.0, c.deep); let a = self.sized(ui, pos2(r.right() - 20.0, r.top() + 7.0), true, 30.0, "Keep the change", Look::Edge); let b = self.sized(ui, pos2(a.rect.left() - 8.0, r.top() + 7.0), true, 30.0, "Put it back", Look::Full); if a.clicked() || b.clicked() { self.run(&ctx, Do::Outside(a.clicked())) } fit(&p, r.left() + 24.0, r.center().y, &n, regular(13.0), c.ink, b.rect.left() - r.left() - 40.0); }
         match self.console.tab.unwrap_or(tab) { Tab::Now => self.now_view(ui, body), Tab::Agents => self.agents_view(ui, body), Tab::Reports => self.reports_view(ui, body), Tab::Settings => self.settings_view(ui, body) }
