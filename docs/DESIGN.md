@@ -17,6 +17,16 @@ The person reading an alert is in the middle of something else, on a Mac that ha
 
 Thickness is memory. Movement is work. Felt holds a line still, and is the only green. A bead is watching or listening. Two or more strands twisted together are a kind of app. Strain is amber with a triangle and danger is ember with a dot, so neither depends on color. There are four finishes: black, stone, navy and rust. When memory runs out, the whole menu turns ember, and that's the only time it does. With Reduce Motion every line is straight and still, and the numbers say who is working.
 
+## Notices
+
+One is open and the rest wait as lines, three at most and then a count. Emergencies come first, then questions, then news, and nothing covers an emergency. When the same thing happens again its notice is updated, without a second sound. Only news leaves by itself, and its line shows how long it has left. Nothing slides in under a pointer that is about to click, except an emergency.
+
+A notice's line says what kind it is: held by felt, moving while something still goes on, broken by a crash, or with a bead when someone is watching.
+
+## Feedback
+
+The person sends it, and sees every word first. It is written in the app because that's where the problem is, and sent on GitHub because that's where the answer will be. An agent can write one but never send one, and the report says who wrote it. A person hears about it again only when there's a reply or an ending.
+
 ## Sound
 
 Six recordings of plucked strings and felt, all in D, told apart by rhythm as well as pitch:
@@ -49,11 +59,7 @@ Every alert is announced to VoiceOver. Meaning is never carried by colour, sound
 
 ## Costing nothing
 
-A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. Nothing moves behind the lock screen. A test opens and closes the real one and fails if anything is left running.
-
-## Layout
-
-`TheGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`, `Keep` (how much is kept), `Moments` (what the console shows, and what each part of it does). `--check-console` drives the real console in a window too faint to see. `TheGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
+A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. Nothing moves behind the lock screen. A check opens and closes the real one and fails if anything is left running. [How it's built](ARCHITECTURE.md) has the rest.
 
 ## Not yet known
 

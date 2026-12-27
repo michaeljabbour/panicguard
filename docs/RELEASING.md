@@ -3,11 +3,18 @@
 Push a tag. Everything is tested, signed and notarised, and a **draft** release waits for you to look it over. If any part fails, there is no draft.
 
 ```sh
-# Set the same number in portable/Cargo.toml and scripts/build-app.sh, commit, then:
+# Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
+# Date it in CHANGELOG.md, commit, then:
 git tag v0.5.0 && git push origin v0.5.0
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
+
+## Before the first one
+
+- The feedback forms in `.github/ISSUE_TEMPLATE/` must be on `main`, or Continue on GitHub opens an empty page.
+- Turn on Private vulnerability reporting in the repository's security settings, so the link in [SECURITY.md](../SECURITY.md) works.
+- Make two labels, `seen` and `in progress`. TheGuard shows both to the person who sent the report. A milestone such as `0.6` tells them which version has the fix.
 
 ## Set up once
 

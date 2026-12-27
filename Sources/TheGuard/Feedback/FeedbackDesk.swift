@@ -34,7 +34,7 @@ import TheGuardCore
     // MARK: writing
 
     var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var systemLine: String { Feedback.system(version: Watch.version) }
+    var systemLine: String { demo ? "TheGuard 0.5.0, macOS 15.2, 16 GB" : Feedback.system(version: Watch.version) }
     /// Exactly what goes, as it fits. The page is made from this and so is the preview.
     var note: FeedbackNote {
         FeedbackNote(kind: kind, text: text, system: system ? systemLine : nil, hour: past, agent: reading.flatMap { book[$0]?.note.agent }, code: reading ?? code).fitted

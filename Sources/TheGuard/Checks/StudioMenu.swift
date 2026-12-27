@@ -62,7 +62,7 @@ import TheGuardCore
     /// Reports in every state, from people who don't exist.
     static func feedback(reading: Bool = false, _ change: (FeedbackDesk) -> Void) -> some View {
         let d = FeedbackDesk(Watch(demo: true)), agent = Studio.report("Pausing Music drops AirPlay, and it doesn\u{2019}t come back.", agent: "Claude", code: 9)
-        var b = FeedbackBook(), slow = GitHubIssue(number: 41, title: "Menu opens slowly on my second display"), air = GitHubIssue(number: 40, title: "Pausing Music drops AirPlay"), fan = GitHubIssue(number: 12, title: "Show fan speed"); slow.labels = ["in progress"]; air.labels = ["seen"]; fan.open = false; fan.milestone = "0.0.1"
+        var b = FeedbackBook(), slow = GitHubIssue(number: 41, title: "Menu opens slowly on my second display"), air = GitHubIssue(number: 40, title: "Pausing Music drops AirPlay"), fan = GitHubIssue(number: 12, title: "Show fan speed"); slow.labels = ["in progress"]; air.labels = ["seen"]; fan.open = false; fan.milestone = "0.5.0"
         for (i, (x, r)) in [(fan, GitHubReplies()), (air, GitHubReplies()), (slow, GitHubReplies(count: 1, latest: "Found it. The menu was measuring the wrong screen.", latestID: 1))].enumerated() { let n = Studio.report(x.title, .waiting, agent: x.number == 40 ? "Claude" : nil, code: UInt64(i + 20)); b.add(n); _ = b.learned(n.id, x, r) }
         if reading { b.add(agent) }
         d.pretend(b, issues: [GitHubIssue(number: 5, title: "Menu opens slowly on a second display")], reading: reading ? agent.id : nil); if reading { d.text = agent.note.text }; change(d)
