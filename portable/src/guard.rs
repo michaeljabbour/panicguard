@@ -168,7 +168,9 @@ impl Guard {
 
     /// Looks at every agent and what it started, judges, and holds or lets go.
     fn turn(self: &Arc<Self>) {
-        let said = ANSWER.lock().unwrap().take(); if let Some(keep) = said { self.outside(keep); }
+        let said = ANSWER.lock().unwrap().take(); if let Some(keep) = said { self.outside(keep); } self.seals();
+        // Someone let it go without going through here, from the command line. That's the person too.
+        if !self.core().paused.is_empty() { let h: HashSet<String> = crate::held().into_values().map(|k| k.1).collect(); let v: Vec<String> = self.core().paused.keys().filter(|a| !h.contains(*a)).cloned().collect(); for a in v { self.undo(&a) } }
         let table = family::table(); let news = { let mut c = self.core(); let c = &mut *c; let t = now(); let sizes = c.look(table.as_deref()); let m = strain(); c.book.measure(&c.rules, &sizes, Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }, !c.outside.is_empty(), t) };
         let held = self.enact(); for n in news.into_iter().filter(|n| held.contains(n)) { let why = self.core().book.agents.values().find(|a| a.name == n).and_then(|a| a.holds.keys().find_map(|w| if let Why::Signal(s) = w { Some(claims::title(&n, s)) } else { None })).unwrap_or_default(); let k = self.core().book.agents.iter().find(|a| a.1.name == n).map(|a| *a.0);
             self.offer(format!("{n}'s work is on hold"), format!("{why}. TheGuard measured this itself."), "Let It Carry On", "Keep Holding", move |g| if let Some(k) = k { g.core().book.let_go(k, now()); g.enact(); }) }
@@ -230,7 +232,7 @@ impl Guard {
             let h = crate::held(); let Some(h) = h.values().find(|v| v.1.eq_ignore_ascii_case(app)) else { return no(format!("{app} isn't paused.")) }; let name = h.1.clone();
             let own = { let c = self.core(); c.paused.get(&name).is_some_and(|p| p.key == k || p.program == program && !c.fam.alive(p.key)) } || h.2 == mark && !self.core().paused.contains_key(&name);
             if !own { return no(match h.2.as_str() { "guard" => format!("{name} was paused because memory ran out. Only the person can resume it."), x if x.starts_with("hold:") => "TheGuard is holding that work. Do what `renew` says.".into(), "" => format!("The person paused {name}. Only they can resume it."), _ => format!("Another agent paused {name}.") }) }
-            let r = if mode == "ask" { crate::ask(false, q, &who, &mark) } else { change(false, &name, &mark) }; if r["ok"] == true { let mut c = self.core(); c.paused.remove(&name); c.book.note(t, format!("{who} let {name} go.")); drop(c); if mode != "ask" { self.tell(&format!("{name} is running again"), &format!("{who} is done with it.")) } } return r
+            let mine = self.core().paused.remove(&name); let r = if mode == "ask" { crate::ask(false, q, &who, &mark) } else { change(false, &name, &mark) }; if r["ok"] != true { if let Some(p) = mine { self.core().paused.insert(name, p); } return r } { let mut c = self.core(); c.book.note(t, format!("{who} let {name} go.")); drop(c); if mode != "ask" { self.tell(&format!("{name} is running again"), &format!("{who} is done with it.")) } } return r
         }
         let l = crate::look(false); let x = match crate::find(&l, app) { Ok(x) => x, Err(r) => return r }; let name = x.name.clone(); let these = crate::exactly(&l, x); let pids: Vec<u32> = these.iter().map(|p| p.0.as_u32()).collect(); if let Some(w) = crate::why_not(x) { return no(w.into()) }
         if crate::held().values().any(|v| v.1.eq_ignore_ascii_case(&name)) { return no(format!("{name} is already paused.")) }

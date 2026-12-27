@@ -120,7 +120,10 @@ fn ancestors() -> &'static HashSet<Pid> {
 
 /// Memory only, and fast: this is all that runs when there is hardly any left.
 #[derive(Clone, Copy, Debug)] pub struct Strain { pub total: u64, pub free: u64, pub used: u64, pub pressure: &'static str }      // MB, MB, percent
-pub fn strain() -> Strain { let mut s = System::new(); s.refresh_memory(); measure(&s) }
+pub fn strain() -> Strain {
+    // Tests can pretend, because using up the memory for real would take the computer with it.
+    #[cfg(feature = "unattended")] if let Some(t) = std::env::var_os("TG_STRAIN").and_then(|f| fs::read_to_string(f).ok()) { let free: u64 = t.trim().parse().unwrap_or(8_000); let used = 100 - free * 100 / 16_384; return Strain { total: 16_384, free, used, pressure: by_room(used, 100, margin(16_384).0) } }
+    let mut s = System::new(); s.refresh_memory(); measure(&s) }
 fn measure(s: &System) -> Strain {
     // Inside a container the limit is the container's, not the machine's.
     let (total, free) = s.cgroup_limits().filter(|c| c.total_memory > 0 && c.total_memory < s.total_memory()).map(|c| (c.total_memory, c.free_memory)).unwrap_or((s.total_memory().max(1), s.available_memory()));
@@ -390,6 +393,9 @@ fn main() {
     }
     #[cfg(feature = "pictures")] if let Some(d) = after("--snapshot") { if !ui::shot::save(d) { std::process::exit(1) } return }
     if let Some(i) = a.iter().position(|x| x == "--play") { drill::play(&a[i + 1..]) }
+    else if let Some(s) = after("--set").filter(|_| cfg!(feature = "unattended")) {      // for tests. Released, only a window can change a setting
+        let mut k = keep::Keep::open(state_file().parent().unwrap().into()); let mut v = json!(keep::settings()); for (n, x) in serde_json::from_str::<Value>(s).unwrap().as_object().unwrap() { v[n] = x.clone() } assert!(k.write("settings.last.json", v.to_string().as_bytes()) && k.write("settings.json", v.to_string().as_bytes()));
+    }
     else if a.iter().any(|x| x == "--drill") { std::process::exit(drill::run()) }
     else if a.iter().any(|x| x == "--forget") { guard::forget() }
     else if a.iter().any(|x| x == "--mcp") {

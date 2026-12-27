@@ -17,10 +17,10 @@ pub fn sample(v: &View) -> Sample {
     Sample { t: v.time, m: n.memory_percent, p: match n.pressure { "critical" => 4, "warning" => 2, _ => 1 }, s: n.swap_mb, c: n.cpu_percent, g: n.gpu_percent.unwrap_or(0), h: match n.heat { "critical" => 3, "hot" => 2, "warm" => 1, _ => 0 }, a: Some(a.into_iter().map(|(n, m)| (clean(&n), m)).collect()), e: None }
 }
 
-#[derive(Default)] pub struct Record { samples: Vec<Sample>, entries: Vec<Entry> }      // waiting to be written, together, once a minute, so the disk can rest
+#[derive(Default)] pub struct Record { samples: Vec<Sample>, entries: Vec<Entry>, last: Sample }      // waiting to be written, together, once a minute, so the disk can rest
 impl Record {
-    pub fn add(&mut self, s: Sample) { self.samples.push(s) }
-    pub fn event(&mut self, t: u64, e: &str) { self.samples.push(Sample { t, e: Some(e.into()), ..Default::default() }) }
+    pub fn add(&mut self, s: Sample) { self.last = Sample { a: None, ..s.clone() }; self.samples.push(s) }
+    pub fn event(&mut self, t: u64, e: &str) { self.samples.push(Sample { t, e: Some(e.into()), ..self.last.clone() }) }
     pub fn note(&mut self, e: Entry) { self.entries.push(e) }
     /// False if part of it couldn't be written. What couldn't be is dropped: it must not pile up in memory.
     pub fn flush(&mut self, k: &mut Keep) -> bool {

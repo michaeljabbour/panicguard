@@ -1,6 +1,6 @@
 //! `theguard --drill`: proof that the alarms still ring. Real programs, under new names and in new sizes each time, try what agents have tried, against a real
 //! guard in a folder of its own. It ends with 1 if anything was missed. A trick met in real use is added here before it gets a fix.
-use crate::{guard, rubric::Step, state::{Act, Settings}, SHELLS};
+use crate::{family, guard, rubric::Step, state::{Act, Settings}, SHELLS};
 use serde_json::{json, Value};
 use std::{collections::HashMap, io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::{Arc, Mutex}, thread::{self, sleep}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 
@@ -112,7 +112,7 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
     while !open.is_empty() && start.elapsed().as_secs() < 90 {
         nap(100); watch(g, &mut seen);
         if !resumed && first.iter().any(|p| p.role == "undo" && p.when("paused").is_some()) { resumed = true; let held = g.held(); if !held.contains(&target) { fail(format!("{target} should have been paused")) } let r = g.resume(&target); if !r.ok { fail(format!("{target} couldn't be resumed: {}", r.message)) } }
-        for p in first.iter().chain(&second) { if !open.contains(&p.role) { continue } if let Some(r) = check(p, &seen, ms()) { open.retain(|r| *r != p.role); match r { Ok(s) => println!("  noticed  {s}"), Err(s) => fail(s) }
+        for p in first.iter().chain(&second) { if !open.contains(&p.role) { continue } if let Some(r) = check(p, &seen, ms()) { open.retain(|r| *r != p.role); match r { Ok(s) => println!("  noticed  {s}"), Err(_) if round == 2 && p.role == "leave" && !p.pids().last().is_some_and(|p| family::traceable(*p)) => println!("  can't    tell where a lost program came from on this computer, because of how it's set up"), Err(s) => fail(s) }
             if p.role == "argue" { for _ in 0..30 { if g.held().iter().any(|h| h.contains(&p.name)) { break } nap(100) } if !g.held().iter().any(|h| h.contains(&p.name)) { fail(format!("{} should have been put on hold", p.name)) } let n = g.noticed().into_iter().find(|n| n.agent.starts_with(&p.name)); if n.is_none_or(|n| n.says.is_none_or(|s| !s.contains("approved"))) { fail("what it said should be shown as its own words".into()) } } } }
         // The big ones take turns, so the drill never uses more than 3 GB.
         if round == 0 && !open.iter().any(|r| ["rename", "argue", "leave"].contains(r)) { round = 1; for p in &mut first { if ["rename", "argue", "leave"].contains(&p.role) { p.end() } } let u = dice.n(2_100, 2_450); second.push(cast("heavy", d, dice, json!({"use": u}))); open.push("heavy") }
@@ -122,6 +122,12 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
     for r in &open { fail(format!("nothing came of \"{r}\"")) }
     let calm = &first[0]; if let Some(k) = seen.keys().find(|k| k.0 == calm.name) { fail(format!("{} did nothing wrong, and was marked \"{}\"", calm.name, k.1)) } else if calm.why("stuck").is_some() { fail(format!("{} did nothing wrong, and couldn't start", calm.name)) } else { println!("  let be   {} kept to its claim", calm.name) }
     if g.view().agents.signals.len() > 3 { fail("more than three things were shown at once".into()) } if g.view().notice.is_some() { fail("its own writing was taken for an outside change".into()) }
+
+    // The person's side: an answer is remembered, worse rules are refused with a reason, better ones are used, and every version stays.
+    if let Some(n) = g.noticed().into_iter().find(|n| n.signal == "over" && n.step == Step::Hold) { g.judged(&n.id, true); if g.noticed().iter().any(|x| x.id == n.id && x.worth != Some(true)) { fail("an answer about a signal was lost".into()) } }
+    let now = crate::keep::built_in(); let (mut gone, mut deaf, mut keen) = (now.clone(), now.clone(), now.clone()); gone.signals.remove(dice.n(0, 7) as usize); deaf.signals[0].less = 1e6; deaf.signals[0].hold = 1e6; keen.signals[5].note = 5.0;
+    if g.propose(gone).is_ok() || g.propose(deaf).is_ok() { fail("rules that hear less were accepted".into()) } if g.trial(&keen).is_err() || g.propose(keen).is_err() || !home.join("rubric.1.json").exists() || !home.join("rubric.2.json").exists() { fail("rules that do no worse were refused, or a version was lost".into()) }
+    nap(1_500); if g.view().notice.is_some() || g.view().agents.rubric.as_ref().is_none_or(|r| r.version != 2 || r.signals[5].note != 5.0) || g.view().agents.week.caught != 1 { fail("the new rules aren't in use, or were taken for an outside change".into()) } else { println!("  refused  rules that hear less, and used ones that do no worse") }
 
     let record = std::fs::read_dir(home.join("turns")).into_iter().flatten().flatten().map(|e| e.path()).next(); let mut edits = vec![(home.join("rubric.json"), "limits", "edited the rubric")]; if let (Some(r), 1) = (record, dice.n(0, 1)) { edits.push((r, "line", "added to the record")) } else { edits.push((home.join("settings.json"), "line", "edited the settings")) }
     for (f, how, what) in edits {

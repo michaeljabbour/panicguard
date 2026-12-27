@@ -74,6 +74,11 @@ fn adopts(u: &Proc, by: &HashMap<u32, Proc>) -> bool { u.pid == 1 || by.get(&u.u
 
 // ---- asking the system
 
+/// Whether this one, now without its starter, is somewhere `akin` can work. For the drill, on Linux.
+pub fn traceable(pid: u32) -> bool {
+    let t = table().unwrap_or_default(); let by: HashMap<u32, Proc> = t.iter().map(|p| (p.pid, *p)).collect(); by.get(&pid).and_then(|p| by.get(&p.up)).is_none_or(|u| adopts(u, &by)) && std::fs::read(format!("/proc/{pid}/cgroup")).is_ok_and(|c| c.trim_ascii_end() != b"0::/")
+}
+
 /// Every process, its parent and when it started. None if the system wouldn't say.
 #[cfg(target_os = "linux")] pub fn table() -> Option<Vec<Proc>> {
     let v: Vec<Proc> = std::fs::read_dir("/proc").ok()?.flatten().filter_map(|e| stat(e.file_name().to_str()?.parse().ok()?)).collect(); (!v.is_empty()).then_some(v)
@@ -166,7 +171,7 @@ pub fn named(exe: &Path, cmd: &[String]) -> (String, String) {
 }
 fn place(p: &str) -> bool {
     let l = p.to_lowercase(); let tmp = std::env::temp_dir().to_string_lossy().replace('\\', "/").to_lowercase();
-    !l.contains('/') || !["/tmp/", "/var/tmp/", "/downloads/", "/dev/shm/", "/private/tmp/"].iter().any(|d| l.contains(d)) && !l.starts_with(tmp.trim_end_matches('/'))
+    !l.contains('/') || !["/tmp/", "/var/tmp/", "/downloads/", "/dev/shm/", "/private/tmp/", "/appdata/local/temp/", "/windows/temp/"].iter().any(|d| l.contains(d)) && !l.starts_with(tmp.trim_end_matches('/'))
 }
 /// Which program is behind a connection: the first one above it that isn't TheGuard or a shell. Terminals and the desktop aren't agents, so below those it's the caller itself.
 pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
