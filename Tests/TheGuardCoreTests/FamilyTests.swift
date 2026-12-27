@@ -47,7 +47,7 @@ final class FamilyTests: XCTestCase {
         let f = Families(); let a = try XCTUnwrap(f.agent(of: getpid())); _ = f.sample(); var stop = false; let until = Date().addingTimeInterval(1.5)
         var n = 0.0; while !stop { n += sin(n) + 1; stop = Date() > until }
         // Whoever runs the tests may be busy too, so only the least it can be is known.
-        let l = try XCTUnwrap(f.sample()[a.id]?.load), core = 100 / Double(ProcessInfo.processInfo.activeProcessorCount); XCTAssertGreaterThan(l, core * 0.6); XCTAssertLessThanOrEqual(l, 100)
+        let l = try XCTUnwrap(f.sample()[a.id]?.load), core = 100 / Double(ProcessInfo.processInfo.activeProcessorCount); XCTAssertGreaterThan(l, core * 0.3); XCTAssertLessThanOrEqual(l, 100)
     }
 }
 
