@@ -10,14 +10,14 @@ struct AgentAsk: Equatable, Sendable {
 }
 
 struct AlertItem: Identifiable {
-    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access), agentPaused(PausedApp) }
+    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access), agentPaused(PausedApp), quit(PausedApp) }
     let id = UUID()
     var kind: Kind
     var message: Message
     var iconPath: String?
     var confirming = false
     /// Warnings tidy themselves away. Anything that needs a decision stays until it gets one.
-    var fades: Bool { switch kind { case .warning, .good, .privacy: return true; default: return false } }
+    var fades: Bool { switch kind { case .warning, .good, .privacy, .agentPaused: return true; default: return false } }
     var tone: Tone { switch kind { case .critical, .paused: return .critical; case .good: return .resolved; default: return .notice } }
 }
 
@@ -29,14 +29,13 @@ struct AlertItem: Identifiable {
     @Published var apps: [AppLoad] = []
     @Published var access: [Access] = []            // who is watching or listening now
     @Published var privacyWorks = false
-    @Published var recent: [Reading] = []           // the last minute, while the live view is open
     var totalMB: Int { demo ? 16_384 : Int(ProcessInfo.processInfo.physicalMemory >> 20) }
     private var privacy: PrivacyWatch?
     private var learned: [String] = []
     private(set) var using: [Access] = []
     private var fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { recent = []; if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
     @Published var today = DayLog()
     @Published var agents = AgentsState()
     var turns: TurnTaking?                          // set in start(), so demos have none
@@ -59,7 +58,7 @@ struct AlertItem: Identifiable {
 
     let demo: Bool
     let folder: URL
-    var openConsole: () -> Void = {}
+    var openConsole: () -> Void = {}, openReports: () -> Void = {}
     private(set) var pauser: Pauser?
     var policy = Policy()
     /// Whether anyone can see the numbers. Read from the sensors' queue.
@@ -171,7 +170,6 @@ struct AlertItem: Identifiable {
         latest = r
         if watched { reading = r }
         if r.time.timeIntervalSince(looked) > (watched ? 5 : 30) { look(); let d = today.day; today.roll(r.time); if today.day != d { saveToday() } }
-        if liveOpen { recent.append(r); recent.removeAll { r.time.timeIntervalSince($0.time) > 66 } }
         let l = policy.level(r); if l != level { level = l }
         record(r); pace()
         for v in visits.finished(r.time, active: Set(using.map(\.id))) where v.access.uses != .location { note(Words.used(v)) }
@@ -238,7 +236,7 @@ struct AlertItem: Identifiable {
 
     func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil) {
         let a = AlertItem(kind: k, message: m, iconPath: icon)
-        if a.fades { alerts.removeAll { $0.fades } }
+        if a.fades { alerts.removeAll { if case .agentPaused = $0.kind { return false }; return $0.fades } }      // what an agent did to an app is never hidden by lesser news
         alerts.append(a)
         if alerts.count > 4, let i = alerts.firstIndex(where: { if case .paused = $0.kind { return false }; if case .ask = $0.kind { return false }; return true }) { alerts.remove(at: i) }     // never drop a question
         note(m.title)
@@ -316,12 +314,13 @@ struct AlertItem: Identifiable {
     }
     private func saveToday() { keep(privacyWorks ? try? JSONEncoder().encode(today) : nil, "today.json") }
     /// Who follows the keyboard and mouse. Asked every half minute, or at once when someone is looking.
-    private var looked = Date.distantPast, following: [Access] = []
+    private var looked = Date.distantPast, following: [Access] = [], lookedOnce = false
     private func look() {
         guard !demo else { return }; looked = Date()
         work.async { let a = Keyboard.apps(Keyboard.followers(), path: Processes.path); Task { @MainActor in
             guard a != self.following else { return }
             for x in a where !self.met.contains(x.id) { self.met.insert(x.id); self.note("\(x.app) can follow your keyboard and mouse") }        // written down, not announced
+            if self.lookedOnce { for x in a where self.always(.keyboard) && !self.following.contains(x) { self.show(.privacy(x), Words.access(x, first: false)) } }; self.lookedOnce = true
             self.following = a; self.keep(try? JSONEncoder().encode(self.met), "met.json"); self.display()
         } }
     }
@@ -334,7 +333,7 @@ struct AlertItem: Identifiable {
     private func tell(_ x: Access) {
         let first = !met.contains(x.id), mode = Prefs.privacy
         met.insert(x.id); keep(try? JSONEncoder().encode(met), "met.json")
-        guard mode != "never", first || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
+        guard always(x.uses) || mode != "never", first || always(x.uses) && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
         if let s = snoozedUntil, s > Date(), !first { return }
         told[x.id] = Date()
         show(.privacy(x), Words.access(x, first: first), icon: NSWorkspace.shared.runningApplications.first { $0.bundleURL.map { Processes.name($0.path + "/") } == x.app }?.bundleURL?.path)
@@ -373,7 +372,7 @@ struct AlertItem: Identifiable {
         return Reply(true, "paused", "\(a.name) is paused.")
     }
     func toggle(_ a: AppLoad) {
-        guard !demo else { return }
+        guard !demo else { return pretend(a) }
         if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if !r.ok { note(r.message) } }
         mark(); lastUsage = .distantPast; refreshUsage()
     }

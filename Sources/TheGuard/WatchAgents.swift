@@ -95,7 +95,7 @@ extension Watch {
     /// An agent paused something. The person hears about it at once, unless they were just asked.
     func agentPaused(_ p: PausedApp, by a: AgentID, _ reason: String) {
         guard let t = turns else { return }; t.desk.paused(p, by: a, why: reason, now: Desk.uptime()); publish(); guard Prefs.agentsPause == "tell" else { return }
-        show(.agentPaused(p), Message("\(a.name) paused \(p.name)", (reason.isEmpty ? "It didn’t say why." : "It says: “\(reason)”") + (t.desk.hasClaim(a) ? " It lets go when it finishes." : "")), icon: p.bundlePath)
+        show(.agentPaused(p), Words.agentPaused(a.name, p.name, reason: reason), icon: p.bundlePath)
     }
 
     // MARK: the person's last word

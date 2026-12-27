@@ -3,11 +3,6 @@ import Combine
 import TheGuardCore
 import SwiftUI
 
-extension Level {
-    var color: Color { switch self { case .calm: return .green; case .warning: return .orange; case .critical: return .red } }
-    var symbol: String { switch self { case .calm: return "checkmark.shield.fill"; case .warning: return "exclamationmark.shield.fill"; case .critical: return "exclamationmark.octagon.fill" } }
-}
-
 /// Small copies, kept. The originals run to a megapixel each, and were most of what an open menu held in memory.
 @MainActor private var icons: [String: NSImage] = [:]
 @MainActor func forgetIcons() { icons = [:] }
@@ -37,16 +32,17 @@ struct Seen: NSViewRepresentable {
     func updateNSView(_ v: V, context: Context) { v.change = change }
 }
 
+/// The buttons on cards. The prominent one is always the safe choice.
 struct PlainButton: ButtonStyle {
     var prominent = false, danger = false
     @Environment(\.isFocused) private var focused
+    @Environment(\.palette) private var p
     func makeBody(configuration c: Configuration) -> some View {
-        c.label.font(.system(size: 13, weight: .medium)).lineLimit(1).fixedSize()
-            .padding(.horizontal, 13).frame(minHeight: 30)
-            .foregroundStyle(prominent ? Color(nsColor: .windowBackgroundColor) : danger ? Color.red : Color.primary)
-            .background(prominent ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.primary.opacity(0.09)), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0))
-            .opacity(c.isPressed ? 0.65 : 1).contentShape(Capsule())
+        c.label.font(.system(size: 13, weight: prominent ? .semibold : .medium)).lineLimit(1).padding(.horizontal, 14).frame(minWidth: 28).frame(height: 32)
+            .foregroundStyle(prominent ? p.ground : danger ? p.veryHeavy : p.ink).background(prominent ? p.ink : .clear, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(p.edge, lineWidth: prominent ? 0 : 1))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(p.ink, lineWidth: focused ? 2 : 0).padding(-3))
+            .opacity(c.isPressed ? 0.65 : 1).contentShape(Rectangle())
     }
 }
 
@@ -58,30 +54,25 @@ struct Escape: ViewModifier { let on: Bool; func body(content: Content) -> some 
 struct AlertCard: View {
     @ObservedObject var watch: Watch
     let item: AlertItem
-    var opaque = false
+    var opaque = false                    // a picture: no clocks
     @State var confirming = false
     @State private var hovering = false
     @State private var left = 14.0
+    @State private var lines = LineModel()
+    @State private var lively = true
     @Environment(\.accessibilityReduceMotion) private var still
 
     /// "Safe to resume" is a question while something is still paused, so it stays.
     private var waiting: Bool { if case .good = item.kind { return !watch.paused.isEmpty }; return false }
     private var first: Bool { watch.alerts.first?.id == item.id }
-    private var app: PausedApp? { switch item.kind { case .paused(let a), .agentPaused(let a): return a; default: return nil } }
-    private var byAgent: Bool { if case .agentPaused = item.kind { return true }; return false }
-    private var badge: (String, Color) {
-        switch item.kind {
-        case .paused, .agentPaused: return ("pause.fill", .orange)
-        case .critical: return ("exclamationmark", .red)
-        case .warning: return ("exclamationmark", .orange)
-        case .good: return ("checkmark", .green)
-        case .crash: return ("arrow.counterclockwise", .indigo)
-        case .capture: return ("record.circle", .orange)
-        case .privacy(let a): return (a.uses.symbol, a.uses.color)
-        case .ask(let r): return (r.verb == "pause" ? "pause.fill" : "play.fill", .blue)
-        }
-    }
+    private var app: PausedApp? { if case .paused(let a) = item.kind { return a }; return nil }
+    private var leaving: PausedApp? { if case .quit(let a) = item.kind { return a }; return nil }
+    /// Only while the computer itself is in trouble.
+    private var urgent: Bool { switch item.kind { case .paused, .critical: return true; default: return false } }
     private var text: (String, String) {
+        if let a = leaving {
+            return watch.stubborn.contains(a.id) ? ("\(a.name) hasn't quit yet", "It may be asking you to save. Look for its window.") : watch.quitting.contains(a.id) ? ("Quitting \(a.name)", "If it asks you to save, go ahead.") : (item.message.title, item.message.body)
+        }
         guard let a = app else { return (item.message.title, item.message.body) }
         if watch.stubborn.contains(a.id) { return ("\(a.name) hasn't quit yet", "It may be asking you to save. Look for its window before you force it.") }
         if watch.quitting.contains(a.id) { return ("Quitting \(a.name)", "If it asks you to save, go ahead.") }
@@ -92,27 +83,27 @@ struct AlertCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                icon
+                if let i = appIcon(item.iconPath) { Image(nsImage: i).resizable().frame(width: 32, height: 32).padding(.top, 2).accessibilityHidden(true) }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(text.0).font(.system(size: 15, weight: .semibold))
-                    Text(text.1).font(.system(size: 13)).foregroundStyle(.primary.opacity(0.78)).lineSpacing(1.5)
+                    Text(text.0).font(.system(size: 16, weight: .medium))
+                    Quiet(text: text.1)
                 }
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-            }
+                .accessibilityElement(children: .combine).accessibilityActions { ForEach(Offers.alert(watch).reversed()) { a in Button(a.title) { a.run() } } }
+            }.padding(.horizontal, 20).padding(.top, 18)
+            CardLine(item: item, model: lines, paused: !watch.paused.isEmpty, moving: lively && !opaque).frame(height: 42)
             HStack(spacing: 8) {
-                if watch.demo { Text("Example").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary) }
-                else if first && !item.fades { Text("⌃⌥⌘G for keyboard").font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).accessibilityHidden(true) }
+                Quiet(text: watch.demo ? "Example" : first && !item.fades ? "\u{2303}\u{2325}\u{2318}G" : "", size: 11.5).help("Moves the keyboard to this card").accessibilityHidden(true)
                 Spacer(minLength: 0); buttons
-            }
+            }.padding(.leading, 20).padding(.trailing, 16).padding(.bottom, 16)
         }
-        .padding(18).frame(width: 390)
-        .background { if opaque { RoundedRectangle(cornerRadius: 22).fill(Color(nsColor: .windowBackgroundColor)) } else { RoundedRectangle(cornerRadius: 22).fill(.regularMaterial) } }
-        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Color.primary.opacity(0.12)))
+        .frame(width: 390).finished(critical: urgent).clipShape(RoundedRectangle(cornerRadius: 14))
+        .offers { Offers.alert(watch) }
         .onAppear { if item.confirming { confirming = true } }
         .onHover { hovering = $0 }
+        .task { try? await Task.sleep(for: .seconds(12)); lively = false }      // a card left open shouldn't go on drawing
         .task {      // only cards that fade need a clock
             if case .ask = item.kind, !opaque {      // an old request may no longer make sense
                 try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { watch.dismiss(item.id) }
@@ -125,61 +116,80 @@ struct AlertCard: View {
         .animation(still ? nil : .snappy(duration: 0.2), value: confirming)
     }
 
-    private var icon: some View {
-        let (symbol, color) = badge
-        return Group {
-            if let i = appIcon(item.iconPath) {
-                Image(nsImage: i).resizable().frame(width: 52, height: 52)
-                    .saturation(app == nil ? 1 : 0.15)
-                    .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: symbol).font(.system(size: 11, weight: .heavy)).foregroundStyle(.white)
-                            .frame(width: 22, height: 22).background(color, in: Circle()).offset(x: 4, y: 3)
-                    }
-            } else {
-                Image(systemName: symbol).font(.system(size: 22, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 48, height: 48).background(color.gradient, in: Circle())
-            }
-        }.accessibilityHidden(true)
-    }
-
     @ViewBuilder private var buttons: some View {
-        if let a = app {
+        if let a = leaving {
+            if watch.stubborn.contains(a.id) { ok }
+            else if watch.quitting.contains(a.id) { ProgressView().controlSize(.small) }
+            else {
+                Button("Quit \(a.name)") { watch.quitPolitely(item.id, a) }.buttonStyle(PlainButton(danger: true))
+                Button("Cancel") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            }
+        } else if let a = app {
             if watch.stubborn.contains(a.id) {
-                Button("Force Quit") { watch.forceQuit(a) }.buttonStyle(PlainButton(danger: true))
-                Button("Leave It Open") { watch.quitting.remove(a.id); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+                Button("Force quit") { watch.forceQuit(a) }.buttonStyle(PlainButton(danger: true))
+                Button("Leave it open") { watch.quitting.remove(a.id); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
             } else if watch.quitting.contains(a.id) {
                 ProgressView().controlSize(.small)
             } else if confirming {
                 Button("Quit \(a.name)") { watch.quit(a) }.buttonStyle(PlainButton(danger: true))
                 Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
             } else {
-                if !byAgent { Button("Quit…") { confirming = true }.buttonStyle(PlainButton()) }
+                Button("Quit it\u{2026}") { confirming = true }.buttonStyle(PlainButton())
                 Button("Resume") { watch.resume(a) }.buttonStyle(PlainButton())
-                Button(byAgent ? "OK" : "Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+                Button("Keep paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
                     .accessibilityHint("You can resume it later from the menu bar")
             }
+        } else if case .agentPaused(let a) = item.kind {
+            Button("Resume") { watch.dismiss(item.id); watch.resume(a) }.buttonStyle(PlainButton())
+            ok
         } else if case .crash = item.kind {
-            Button("See Details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            Button("See details") { watch.dismiss(item.id); watch.openReports() }.buttonStyle(PlainButton())
+            ok
         } else if case .privacy(let a) = item.kind {
-            Button("Open Settings") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            Button("Check access") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            ok
         } else if case .ask(let r) = item.kind {
             Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(item.id, r, true) }.buttonStyle(PlainButton())
-            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            Button("Don\u{2019}t allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         } else if case .capture = item.kind {
-            Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
+            Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
-            Button("Snooze for an Hour") { watch.snoozedUntil = Date().addingTimeInterval(3600); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            Button("Snooze for an hour") { watch.snooze(true); watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            ok
         } else if case .good = item.kind, !watch.paused.isEmpty {
-            Button("Not Yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
-            Button(watch.paused.count == 1 ? "Resume \(watch.paused[0].name)" : "Resume All") {
+            Button("Not yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
+            Button(watch.paused.count == 1 ? "Resume" : "Resume all") {
                 watch.paused.forEach(watch.resume); watch.dismiss(item.id)
-            }.buttonStyle(PlainButton(prominent: true))
-        } else {
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
+            }.buttonStyle(PlainButton(prominent: true)).accessibilityLabel(watch.paused.count == 1 ? "Resume \(watch.paused[0].name)" : "Resume all")
+        } else { ok }
+    }
+    private var ok: some View { Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first)) }
+}
+private struct Quiet: View {
+    let text: String; var size = 13.5
+    @Environment(\.palette) private var p
+    var body: some View { Text(text).font(.system(size: size)).foregroundStyle(p.quiet).lineSpacing(2) }
+}
+/// The card's one line says what kind of news it is: held by felt, still running, watched, or broken by a crash.
+private struct CardLine: View {
+    let item: AlertItem, model: LineModel, paused: Bool, moving: Bool
+    @Environment(\.palette) private var p
+    var body: some View { LineField(lines: specs, model: model, visible: moving) }
+    private var specs: [LineSpec] {
+        func l(_ w: Double, _ swing: Double, _ c: Color, felt: Bool = false, bead: Bool = false, _ a: Double = 20, _ b: Double = 370, drop: Double = 0) -> LineSpec {
+            LineSpec(id: "\(a)", from: CGPoint(x: a, y: a > 20 ? 21 + drop : 21), to: CGPoint(x: b, y: a > 20 ? 21 : 21 + drop), width: w, color: c, swing: swing, felt: felt, feltAt: 0.86, feltColor: p.felt, feltSize: CGSize(width: 36, height: 15), bead: bead, beadColor: p.ink)
+        }
+        switch item.kind {
+        case .paused: return [l(7, 3.6, p.veryHeavy, felt: true)]
+        case .critical: return [l(7, 3.6, p.veryHeavy)]
+        case .warning: return [l(5, 2.6, p.heavy)]
+        case .good: return [l(5, 2.4, p.strong, felt: paused)]
+        case .agentPaused: return [l(4, 2.6, p.strong, felt: true)]
+        case .ask: return [l(4, 2.6, p.strong)]
+        case .privacy, .capture: return [l(1.6, 1.4, p.strong, bead: true)]
+        case .crash: return [l(1.6, 0, p.strong, 20, 180, drop: 9), l(1.6, 0, p.strong, 214, 370, drop: -9)]
+        default: return [l(1.2, 0.8, p.strong)]
         }
     }
 }
@@ -219,6 +229,7 @@ final class CardWindow: NSPanel { override var canBecomeKey: Bool { true } }
             if a.isEmpty { self.panel.orderOut(nil) } else { self.place(); self.panel.orderFrontRegardless() }
         }
     }
+    var showing: Bool { panel.isVisible }
     func focus() { if panel.isVisible { panel.makeKeyAndOrderFront(nil) } else { NSSound.beep() } }
     private func place() {
         guard let s = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
