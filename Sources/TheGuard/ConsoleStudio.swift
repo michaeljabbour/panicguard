@@ -27,8 +27,14 @@ import TheGuardCore
         for i in 0...n {
             let x = Double(i) / Double(n), t = from.addingTimeInterval(x * long), xi = Double(i); if period != .hour, (300..<360).contains(i) { continue }        // asleep
             func up(_ a: Double, _ w: Double) -> Double { min(1, max(0, (x - a) / w)) }
-            let gb: [Double] = apps.enumerated().map { k, a in (k == 0 ? a.2 * up(0.575, 0.05) : k == 1 ? 0.3 + 2.6 * up(0.78, 0.04) : k == 2 ? 0.6 + 1.6 * up(0.8, 0.03) : k == 5 ? 1.3 + 1.9 * (1 - up(0.24, 0.06)) : a.2) * strain }
-            let r = Reading(time: t, freePercent: 71, cpu: min(100, 38 + 12 * abs(sin(xi * 1.7)) + 40 * exp(-pow((x - 0.21) / 0.04, 2)) + (x > 0.58 ? 12 : 0) + 34 * exp(-pow((x - 0.98) / 0.006, 2))), gpu: x < 0.58 ? 6 + 6 * abs(sin(xi * 2.3)) + 60 * exp(-pow((x - 0.33) / 0.006, 2)) : 52 + 9 * abs(sin(xi * 1.3)), usedBytes: UInt64((gb.reduce(0, +) + 0.65) * 1_073_741_824), totalBytes: 64 << 30)
+            func held(_ k: Int, _ usual: Double) -> Double {
+                switch k { case 0: return usual * up(0.575, 0.05); case 1: return 0.3 + 2.6 * up(0.78, 0.04); case 2: return 0.6 + 1.6 * up(0.8, 0.03); case 5: return 1.3 + 1.9 * (1 - up(0.24, 0.06)); default: return usual }
+            }
+            func hump(_ at: Double, _ w: Double) -> Double { let d = (x - at) / w; return exp(-d * d) }
+            var gb: [Double] = []; for (k, a) in apps.enumerated() { gb.append(held(k, a.2) * strain) }
+            let work: Double = 38.0 + 12.0 * abs(sin(xi * 1.7)) + 40.0 * hump(0.21, 0.04), late: Double = (x > 0.58 ? 12.0 : 0.0) + 34.0 * hump(0.98, 0.006)
+            let calm: Double = 6.0 + 6.0 * abs(sin(xi * 2.3)) + 60.0 * hump(0.33, 0.006), drawing: Double = 52.0 + 9.0 * abs(sin(xi * 1.3)), sum: Double = gb.reduce(0.65, +) * 1_073_741_824.0
+            let r = Reading(time: t, freePercent: 71, cpu: min(100.0, work + late), gpu: x < 0.58 ? calm : drawing, usedBytes: UInt64(sum), totalBytes: 64 << 30)
             v.append(Sample(r, apps: zip(apps, gb).filter { $1 > 0.03 }.map { Usage(name: $0.0, bundlePath: nil, memory: UInt64($1 * 1_073_741_824)) }))
         }
         m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true; return m

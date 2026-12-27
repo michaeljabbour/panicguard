@@ -18,11 +18,14 @@ struct AgentRubric: View {
             Text("The limits haven’t been read yet. They appear here as soon as they are.").font(.system(size: 15)).padding(.horizontal, 40).padding(.top, 36)
         }
     }
+    private func shown(_ t: String, on: Bool, _ moved: Bool, _ back: Color, _ high: CGFloat) -> some View {
+        let box = RoundedRectangle(cornerRadius: 8), weight: Font.Weight = on ? .semibold : .regular, edge: CGFloat = on && grid ? 2 : 0
+        return Text(t).font(.system(size: 15, weight: weight)).underline(moved).monospacedDigit().lineLimit(1).frame(width: 78, height: high).background(back, in: box).overlay(box.strokeBorder(p.ink, lineWidth: edge))
+    }
     private func figure(_ g: RubricSignal, _ l: AgentWords.Limit, _ now: Rubric, _ new: Rubric, on: Bool, _ row: CGFloat, _ col: CGFloat) -> some View {
         let c = Cell(id: g.id, limit: l), x = g[keyPath: l.path], moved = now.signals.first { $0.id == g.id }.map { $0[keyPath: l.path] != x } ?? true
         let back: Color = on ? p.wash : hover == c ? p.wash.opacity(0.5) : .clear, traits: AccessibilityTraits = on ? [.isButton, .isSelected] : .isButton
-        return Text(AgentWords.limit(g, x)).font(.system(size: 15, weight: on ? .semibold : .regular)).underline(moved).monospacedDigit().lineLimit(1).frame(width: 78, height: min(32, row - 4))
-            .background(back, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.ink, lineWidth: on && grid ? 2 : 0))
+        return shown(AgentWords.limit(g, x), on: on, moved, back, min(32, row - 4))
             .frame(width: col, height: row).contentShape(Rectangle()).onTapGesture { cell = c }.onHover { hover = $0 ? c : hover == c ? nil : hover }
             .accessibilityElement(children: .ignore).accessibilityLabel("\(AgentWords.plain(g.asks)) \(l.title)").accessibilityValue(AgentWords.limit(g, x)).accessibilityAddTraits(traits)
             .accessibilityAction { cell = c }.accessibilityAdjustableAction { d in cell = c; nudge(new, g, l, d == .increment ? 1 : -1) }

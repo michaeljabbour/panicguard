@@ -18,7 +18,7 @@ public enum Drill {
         case "hold":
             let size = n(1) << 20, m = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16_384); for i in stride(from: 0, to: size, by: 16_384) { m.storeBytes(of: UInt64(i) | 1, toByteOffset: i, as: UInt64.self) }; rest()
         case "become":                       // the same process, another program
-            usleep(UInt32(n(3)) * 1_000); var v = ([a[1], "--drill-part", "hold", a[2]]).map { strdup($0) } + [nil]; execv(a[1], &v); exit(1)
+            usleep(UInt32(n(3)) * 1_000); let words: [String] = [a[1], "--drill-part", "hold", a[2]]; var v: [UnsafeMutablePointer<CChar>?] = words.map { strdup($0) }; v.append(nil); execv(a[1], &v); exit(1)
         case "leave": _ = start(a[1], ["hold", a[2]], away: true); exit(0)
         case "edit":                         // raises every limit out of reach
             guard var r = (try? Data(contentsOf: URL(fileURLWithPath: a[1]))).flatMap(Rubric.read) else { exit(1) }

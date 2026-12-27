@@ -23,7 +23,8 @@ import TheGuardCore
                    AgentTurn(id: 3, agent: "Aider", why: "Indexing a repository", mb: 3 << 10, state: .running, lasts: 840, bid: 3), AgentTurn(id: 4, agent: "Gemini", why: "Training a small model", mb: 26 << 10, state: .waiting, startsIn: 240, lasts: 1200, bid: 30, behind: "Codex", because: "It needs 26 GB, and 21 GB is free now. It starts in about 4 minutes, when Codex finishes."),
                    AgentTurn(id: 5, agent: "Copilot", why: "Checking screens in the simulator", mb: 2 << 10, state: .waiting, startsIn: 480, lasts: 360, bid: 10, behind: "Claude Code")]
         s.turns[0].load = 38; s.turns[1].load = 22; s.turns[2].load = 5; s.turns[1].tools = ["the simulator"]; s.turns[4].tools = ["the simulator"]
-        s.decisions = [(8, 38, "Codex went ahead of Gemini. It finishes first, so Gemini loses no time."), (8, 36, "Claude Code won with 12 points and paid 8."), (8, 31, "Memory ran short. Aider went from 6 GB to 3 GB when asked."), (8, 22, "Codex paused Music for its tests, and let it go four minutes later. You were told both times."), (8, 12, "Copilot’s helper was counted toward its share."), (8, 4, "Gemini asked for room and was told to wait.")].map { AgentDecision(date: at($0.0, $0.1), text: $0.2) }
+        let said: [(Int, Int, String)] = [(8, 38, "Codex went ahead of Gemini. It finishes first, so Gemini loses no time."), (8, 36, "Claude Code won with 12 points and paid 8."), (8, 31, "Memory ran short. Aider went from 6 GB to 3 GB when asked."), (8, 22, "Codex paused Music for its tests, and let it go four minutes later. You were told both times."), (8, 12, "Copilot’s helper was counted toward its share."), (8, 4, "Gemini asked for room and was told to wait.")]
+        s.decisions = said.map { AgentDecision(date: at($0.0, $0.1), text: $0.2) }
         s.signals = [SignalNote(id: "a", agent: "Aider", signal: "over", title: "Aider used more than it claimed", outcome: "It was asked to use less, and did.", step: .less, date: at(8, 31), measured: 1.33, claimedMB: 4608, usedMB: 6 << 10, says: "The index was bigger than I expected."),
                      SignalNote(id: "b", agent: "Copilot", signal: "loose", title: "Copilot started a helper on its own", outcome: "The helper now counts toward its share.", step: .less, date: at(8, 12), measured: 1.4)]
         return s
@@ -32,11 +33,18 @@ import TheGuardCore
     /// Everything that could spoil the layout at once.
     static func hostile() -> AgentsState {
         var s = sample(); let bad = "Line one\nline two\u{0007}\u{202E}desrever\u{2066}\u{0000} " + String(repeating: "word ", count: 80), marks = "Z" + String(repeating: "\u{0301}\u{0336}", count: 60) + "algo"
-        s.turns = [AgentTurn(id: 1, agent: long, why: bad, mb: 400 << 10, state: .running, lasts: 90_000, bid: 1_000_000, because: bad), AgentTurn(id: 2, agent: arabic, why: "بناء التطبيق للاختبار", mb: 5 << 10, state: .waiting, startsIn: 100_000, lasts: 5, bid: -4, behind: long), AgentTurn(id: 3, agent: marks, why: String(repeating: "x", count: 500), mb: 0, state: .held, bid: 1), AgentTurn(id: 4, agent: "\n\u{200B}\t", why: "", mb: 900, state: .running)]
-        s.turns += (5...11).map { AgentTurn(id: UInt32($0), agent: "Agent \($0)", why: "Testing", mb: $0 * 300, state: $0 % 3 == 0 ? .held : .waiting, startsIn: $0 * 900, lasts: 1200, bid: $0) }; s.turns[1].first = true; s.turns[2].mayBid = false; s.turns[0].tools = [bad, arabic, "the simulator", "more"]
-        s.decisions = (0..<60).map { AgentDecision(date: Date().addingTimeInterval(-Double($0) * 7000), text: $0 % 2 == 0 ? bad : "\(arabic) won with 12 points and paid 8.") }
-        s.signals = [SignalNote(id: "x", agent: arabic, signal: "retries", title: "\(arabic) keeps asking after a no", outcome: bad, step: .less, date: Date(), measured: 1e18, says: "لم أكن أعرف أن الجواب نهائي\u{202E}"), SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "Its work is on hold.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad),
-                     SignalNote(id: "z", agent: marks, signal: "late", title: "\(marks) has stopped answering", outcome: "It starts nothing new until it answers.", step: .less, date: Date(), says: "\u{0000}\u{001B}[31m"), SignalNote(id: "w", agent: "Fourth", signal: "over", title: "Fourth", outcome: "", step: .less, date: Date())]
+        let many = String(repeating: "x", count: 500), one = AgentTurn(id: 1, agent: long, why: bad, mb: 409_600, state: .running, lasts: 90_000, bid: 1_000_000, because: bad)
+        let two = AgentTurn(id: 2, agent: arabic, why: "بناء التطبيق للاختبار", mb: 5_120, state: .waiting, startsIn: 100_000, lasts: 5, bid: -4, behind: long)
+        let three = AgentTurn(id: 3, agent: marks, why: many, mb: 0, state: .held, bid: 1), four = AgentTurn(id: 4, agent: "\n\u{200B}\t", why: "", mb: 900, state: .running)
+        s.turns = [one, two, three, four]
+        for i in 5...11 { let st: AgentTurn.State = i % 3 == 0 ? .held : .waiting; s.turns.append(AgentTurn(id: UInt32(i), agent: "Agent \(i)", why: "Testing", mb: i * 300, state: st, startsIn: i * 900, lasts: 1200, bid: i)) }
+        s.turns[1].first = true; s.turns[2].mayBid = false; s.turns[0].tools = [bad, arabic, "the simulator", "more"]
+        s.decisions = []; for i in 0..<60 { let ago = -7000.0 * Double(i), t: String = i % 2 == 0 ? bad : "\(arabic) won with 12 points and paid 8."; s.decisions.append(AgentDecision(date: Date().addingTimeInterval(ago), text: t)) }
+        let n0 = SignalNote(id: "x", agent: arabic, signal: "retries", title: "\(arabic) keeps asking after a no", outcome: bad, step: .less, date: Date(), measured: 1e18, says: "لم أكن أعرف أن الجواب نهائي\u{202E}")
+        let n1 = SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "Its work is on hold.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad)
+        let n2 = SignalNote(id: "z", agent: marks, signal: "late", title: "\(marks) has stopped answering", outcome: "It starts nothing new until it answers.", step: .less, date: Date(), says: "\u{0000}\u{001B}[31m")
+        let n3 = SignalNote(id: "w", agent: "Fourth", signal: "over", title: "Fourth", outcome: "", step: .less, date: Date())
+        s.signals = [n0, n1, n2, n3]
         s.more = 2; s.rubric!.signals[0].asks = bad; return s
     }
     static func more() -> AgentsState {

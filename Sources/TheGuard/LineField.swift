@@ -55,13 +55,21 @@ final class LineModel {
         let dx = l.to.x - l.from.x, dy = l.to.y - l.from.y, len = max(1, hypot(dx, dy))
         let count = l.strands > 1 ? 97 : n, amp = l.strands > 1 ? 1.6 + l.width * 0.5 : 0
         let drift = l.glides ? (e.y ?? l.from.y) - l.from.y : 0
-        return (0..<count).map { i in
-            let f = Double(i) / Double(count - 1), x = f * Double(n - 1), a = min(n - 2, Int(x)), mix = x - Double(a)
-            var o = Double(buffer[a]) * (1 - mix) + Double(buffer[a + 1]) * mix
-            if amp > 0 { o += amp * sin(f * len / 18 + Double(strand) * 2 * .pi / Double(l.strands)) * min(1, min(f, 1 - f) * 20) }
-            if let v = l.trend ?? e.chart, v.count > 1, e.rise > 0 { let y = f * Double(v.count - 1), b = min(v.count - 2, Int(y)), h = v[b] + (v[b + 1] - v[b]) * (y - Double(b)); o = o * (1 - 0.7 * e.rise) - h * l.height * e.rise }
-            return CGPoint(x: l.from.x + dx * f - dy / len * o, y: l.from.y + drift + dy * f + dx / len * o)
+        let from = (x: Double(l.from.x), y: Double(l.from.y) + drift), across = Double(dx), down = Double(dy), long = Double(len), chart = e.rise > 0 ? l.trend ?? e.chart : nil
+        var out: [CGPoint] = []; out.reserveCapacity(count)
+        for i in 0..<count {
+            let f = Double(i) / Double(count - 1); var o = Self.between(f, n) { Double(buffer[$0]) }
+            if amp > 0 { let turn = f * long / 18, own = Double(strand) * 2 * Double.pi / Double(l.strands), ends = min(1.0, min(f, 1 - f) * 20); o += amp * sin(turn + own) * ends }
+            if let v = chart, v.count > 1 { let h = Self.between(f, v.count) { v[$0] }; o = o * (1 - 0.7 * e.rise) - h * l.height * e.rise }
+            let x = from.x + across * f - down / long * o, y = from.y + down * f + across / long * o
+            out.append(CGPoint(x: x, y: y))
         }
+        return out
+    }
+    /// The value a part of the way along, between the two nearest.
+    private static func between(_ f: Double, _ n: Int, _ at: (Int) -> Double) -> Double {
+        let x = f * Double(n - 1), a = min(n - 2, Int(x)), mix = x - Double(a)
+        return at(a) * (1 - mix) + at(a + 1) * mix
     }
 }
 

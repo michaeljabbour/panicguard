@@ -251,7 +251,11 @@ struct Note: Equatable {
         if let w = a.why_not { s.append(w) }
         return s
     }
-    static func high(_ s: [String]) -> Double { s.reduce(0) { $0 + max(1, (($1 as NSString).boundingRect(with: NSSize(width: 278, height: 400), options: .usesLineFragmentOrigin, attributes: [.font: NSFont.systemFont(ofSize: 12)]).height / 14.5).rounded()) * 17 } }
+    static func high(_ s: [String]) -> Double {
+        let box = NSSize(width: 278, height: 400), font: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12)]; var sum = 0.0
+        for t in s { let h = Double((t as NSString).boundingRect(with: box, options: .usesLineFragmentOrigin, attributes: font).height), lines = (h / 14.5).rounded(); sum += max(1.0, lines) * 17.0 }
+        return sum
+    }
 
     // MARK: click
 

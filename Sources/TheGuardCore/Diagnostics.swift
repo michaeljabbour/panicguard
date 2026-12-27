@@ -58,7 +58,8 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
             return nil
         }
         let base = (file as NSString).lastPathComponent
-        let program = field("Command") ?? head["app_name"] as? String ?? head["name"] as? String ?? String(base.prefix { $0 != "_" && $0 != "-" })
+        let named: String? = (head["app_name"] as? String) ?? (head["name"] as? String), start: String = String(base.prefix { $0 != "_" && $0 != "-" })
+        let program: String = field("Command") ?? named ?? start
         let path = field("Path") ?? ""
         var d = Diagnostic(file: file, date: date, kind: .other, name: friendly(program, path), program: program)
         switch head["bug_type"] as? String {

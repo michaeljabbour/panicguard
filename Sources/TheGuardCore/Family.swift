@@ -218,7 +218,9 @@ public final class Families: @unchecked Sendable {
         follow(fresh)
         // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
         let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]
-        if known { for (id, k) in out { loads[id] = min(100, k.reduce(0) { n, x in n + (old[x.id].map { b in Double((spent[x.id] ?? 0) &- min(b, spent[x.id] ?? 0)) } ?? 0) } / max(1, span) / Double(ProcessInfo.processInfo.activeProcessorCount) * 100) } }
+        let cores = Double(ProcessInfo.processInfo.activeProcessorCount)
+        func since(_ x: Kin) -> Double { guard let was = old[x.id], let now = spent[x.id], now > was else { return 0 }; return Double(now - was) }
+        if known { for (id, k) in out { var ticks = 0.0; for x in k { ticks += since(x) }; loads[id] = min(100.0, ticks / max(1.0, span) / cores * 100.0) } }
         if !known || span > Self.second { busy = spent; timed = at } else { loads = loads.isEmpty ? [:] : lastLoads }; lastLoads = loads
         return roots.mapValues { a in
             let k = out[a.id] ?? []; var f = Family(agent: a, kin: k, readable: k.contains { $0.id == a.id && ($0.bytes > 0 || $0.uid != getuid()) } || !live.contains(a.id)); f.load = loads[a.id]; return f
