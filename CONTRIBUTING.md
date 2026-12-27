@@ -4,6 +4,7 @@
 swift test                                          # the rules
 swift run TheGuard --rehearse .scratch/live       # the real alert window, plus a fire drill
 swift run TheGuard --snapshot .scratch/shots      # pictures of every screen, light and dark
+swift run TheGuard --check-menu                      # opens and closes the real menu, and checks it costs nothing after
 cd portable && cargo test --features unattended     # Windows and Linux, on real programs
 ```
 

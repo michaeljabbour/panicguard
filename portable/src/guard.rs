@@ -1,5 +1,5 @@
 //! The part that stays running: looks every few seconds, keeps the menu current, warns, and pauses the biggest app when memory is nearly gone.
-use crate::{change, holdings, desk::{self, Act, Menu}, now, release, reports, snapshot, state_file, strain, suspects};
+use crate::{change, holdings, desk::{self, Act, Menu}, now, release, reports, snapshot, state_file, strain, suspects, today::Today, updates};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, sync::{atomic::{AtomicBool, Ordering::SeqCst}, mpsc::channel}, thread, time::{Duration, Instant}};
 
@@ -68,6 +68,7 @@ pub fn run(only_for: Option<u64>) {
     let agents: Vec<&'static str> = AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect();
     let mut met: HashSet<String> = fs::read(state_file().with_file_name("met.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (mut using, mut policy, begin, mut s) = (HashSet::new(), Policy::default(), Instant::now(), json!({}));
+    let (mut day, mut looked, mut asked, mut version) = (Today::load(), None::<Instant>, None::<Instant>, None::<String>); let (vt, vr) = channel();
     let mut past: Vec<(u64, HashMap<u32, u64>)> = vec![]; let facts = state_file().with_file_name("facts.json"); fs::remove_file(&facts).ok();
     while !STOP.load(SeqCst) {
         // When memory is nearly gone, nothing runs but the check and the rescue: no scans, no other programs.
@@ -79,22 +80,28 @@ pub fn run(only_for: Option<u64>) {
             None => {}
         }
         if p != "critical" {
-            s = snapshot(60); privacy(&s, &mut met, &mut using);
+            // The camera and microphone are asked about every five seconds, which is cheap. Everything else can wait, unless memory is short.
+            let using_now = crate::privacy::now(); let mut fresh = day.see(using_now.as_ref(), crate::privacy::past(), now()); if fresh { day.save() }
+            if looked.is_none_or(|t| t.elapsed().as_secs() >= if p == "normal" { 20 } else { 4 }) { s = snapshot(60); looked = Some(Instant::now()); fresh = true }
+            s["privacy"] = json!(using_now); privacy(&s, &mut met, &mut using);
+            if updates::on() && begin.elapsed().as_secs() > 300 && asked.is_none_or(|t: Instant| t.elapsed().as_secs() > 86_400) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::check())); }
+            if let Ok(v) = vr.try_recv() { version = v; fresh = true }
             if used >= 60 && past.last().is_none_or(|x| now().saturating_sub(x.0) >= 8) { past.push((now(), holdings())) }
             if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
-            if let Some(t) = &mut tray { t.show(Menu::from(&s, agents.clone())) }
+            if fresh { if let Some(t) = &mut tray { let mut m = Menu::from(&s, day.lines(using_now.is_some()), agents.clone()); m.version = version.clone(); m.updates = updates::on(); t.show(m) } }
         }
-        let until = Instant::now() + Duration::from_millis(if p == "normal" { 4000 } else { 1000 });
+        let until = Instant::now() + Duration::from_millis(if p == "normal" { 5000 } else { 1000 });
         while Instant::now() < until && !STOP.load(SeqCst) {
             let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }
             let mut acted = false;
             while let Ok(a) = rx.try_recv() { acted = true; match a {
                 Act::Toggle(n) => { let on = !crate::held().values().any(|v| v.1 == n); let r = change(on, &n); if r["ok"] != true { desk::tell(&format!("{n} wasn't changed"), r["message"].as_str().unwrap_or("")) } }
-                Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Quit => STOP.store(true, SeqCst)
+                Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Update => updates::open(), Act::Updates => { updates::toggle(); if !updates::on() { version = None } asked = None }, Act::Quit => STOP.store(true, SeqCst)
             } }
-            if acted { break }                                                       // show the result now
+            if acted { looked = None; break }                                                       // show the result now
         }
-        if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { println!("watched for {n} seconds, tray: {}", tray.is_some(), n = begin.elapsed().as_secs()); break }
+        if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { let n = begin.elapsed().as_secs(); let me = sysinfo::Pid::from_u32(std::process::id()); let mut y = sysinfo::System::new(); y.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[me]), true, sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory());
+            let (ms, mb) = y.process(me).map_or((0, 0), |x| (x.accumulated_cpu_time(), x.memory() >> 20)); println!("watched for {n} seconds, tray: {}, used {:.2}% of a core and {mb} MB", tray.is_some(), ms as f64 / 10.0 / n.max(1) as f64); break }
     }
     fs::remove_file(&facts).ok(); release(); DONE.store(true, SeqCst);
 }

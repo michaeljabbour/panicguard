@@ -43,5 +43,7 @@ jobs:
           if (Seen) { throw 'still says so after it stopped' }
           Stop-Process $p
       - run: cargo run --release --locked
+      - name: What it costs to leave running
+        run: cargo run --release --locked -- --guard --for 60
       - uses: actions/upload-artifact@v4
         with: { name: "theguard-${{ matrix.os }}", path: "portable/target/release/theguard${{ runner.os == 'Windows' && '.exe' || '' }}" }

@@ -14,7 +14,7 @@ public struct Message: Equatable {
 public enum Words {
     public static func size(_ b: UInt64) -> String {
         let g = Double(b) / 1_073_741_824
-        return g >= 10 ? "\(Int(g.rounded())) GB" : g >= 1 ? String(format: "%.1f GB", g) : "\(max(1, Int(g * 1024))) MB"
+        return g >= 9.95 ? "\(Int(g.rounded())) GB" : g >= 0.95 ? String(format: "%.1f GB", g) : "\(max(1, Int(g * 1024))) MB"
     }
     public static func cores(_ cpu: Double) -> String {
         let c = cpu / 100

@@ -22,13 +22,19 @@ public struct PanicReport: Equatable {
         return PanicReport(file: file, date: date, process: name, summary: why)
     }
 
+    /// When it happened. The file is written after the restart, which can be hours later.
+    public static func time(ofFile f: String) -> Date? {
+        guard f.hasSuffix(".panic"), let t = try? String(contentsOfFile: f, encoding: .utf8), let r = t.range(of: "panicTimeInSecsAndUsecs") else { return nil }
+        return Double(t[r.upperBound...].prefix(60).drop { !$0.isNumber }.prefix { $0.isNumber }).map { Date(timeIntervalSince1970: $0) }
+    }
+
     public static func latest(in dir: String = "/Library/Logs/DiagnosticReports") -> PanicReport? {
         let fm = FileManager.default
         let files = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0.hasSuffix(".panic") && !$0.hasPrefix(".") }
             .map { dir + "/" + $0 }
             .compactMap { p in ((try? fm.attributesOfItem(atPath: p))?[.modificationDate] as? Date).map { (p, $0) } }
         guard let f = files.max(by: { $0.1 < $1.1 }), let t = try? String(contentsOfFile: f.0, encoding: .utf8) else { return nil }
-        return parse(t, file: f.0, date: f.1)
+        return parse(t, file: f.0, date: time(ofFile: f.0) ?? f.1)
     }
 }
 

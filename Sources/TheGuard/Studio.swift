@@ -34,8 +34,10 @@ import SwiftUI
         w.apps = [a("Music", "/System/Applications/Music.app", big ? 9800 : 900, big ? 61 : 6, 3, 0), a("Preview", "/System/Applications/Preview.app", 1400, 9, big ? 55 : 12, 34),
                   a("Mail", "/System/Applications/Mail.app", 700, 4, 2, 0), a("Notes", "/System/Applications/Notes.app", 380, 2, 1, 0),
                   a("Terminal", "/System/Applications/Utilities/Terminal.app", 300, 2, 4, 0, "Pausing it could lock you out or break your Mac.")]
-        w.privacyWorks = true; w.recent = (0..<62).map { i in let x = Double(i); return Reading(time: Date().addingTimeInterval(x - 62), freePercent: 40, cpu: 38 + 22 * sin(x / 6) + 8 * sin(x / 2.3), gpu: 45 + 30 * sin(x / 9 + 1)) }
-        if big { w.access = [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Music", uses: .microphone, ai: false, since: 0)] }
+        w.privacyWorks = true; let t0 = Date()
+        for (n, u, ai, ago, c) in [("Wispr Flow", Sense.microphone, true, 700.0, 9), ("TandemClick", .screen, true, 95, 41), ("Mac screenshot", .screen, false, 4000, 2)] as [(String, Sense, Bool, Double, Int)] { for _ in 0..<c { w.today.began(Access(app: n, uses: u, ai: ai, since: 0), t0.addingTimeInterval(-ago)) } }
+        w.access = ["ChatGPT", "TandemClick", "Wispr Flow"].map { Access(app: $0, uses: .keyboard, ai: true, since: 0) }; w.recent = (0..<62).map { i in let x = Double(i); return Reading(time: Date().addingTimeInterval(x - 62), freePercent: 40, cpu: 38 + 22 * sin(x / 6) + 8 * sin(x / 2.3), gpu: 45 + 30 * sin(x / 9 + 1)) }
+        if big { w.access += [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Music", uses: .microphone, ai: false, since: 0)] }
         if big && !paused { w.open = "Music"; w.trend = (0..<40).map { 2000 + $0 * $0 * 5 }; w.appReports = [] }
         w.events = [Event(text: "Memory is back to normal"), Event(date: Date().addingTimeInterval(-300), text: "Music is filling up memory fast")]
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 14 << 30)] }
@@ -46,12 +48,21 @@ import SwiftUI
         let m = ConsoleModel(folder: nil), now = Date()
         func d(_ k: Diagnostic.Kind, _ n: String, _ ago: Double, _ a: String? = nil) -> Diagnostic { Diagnostic(file: "/example/\(n)-\(ago)", date: now.addingTimeInterval(-ago * 3600), kind: k, name: n, program: n, amount: a, span: 3400) }
         m.reports = [d(.macCrash, "macOS", 1), d(.appCrash, "Blender", 20), d(.appCrash, "Blender", 40), d(.heavyDisk, "Spotlight search", 2, "2.1 GB"), d(.heavyProcessor, "Photos", 5, "90 seconds")]
-        for i in 0..<200 {
-            let x = Double(i), free = i < 120 ? 70 - i / 4 : i < 150 ? max(5, 40 - (i - 120)) : 62
-            let r = Reading(time: now.addingTimeInterval((x - 200) * 18), freePercent: free, cpu: 30 + 25 * sin(x / 9), gpu: 20 + 15 * cos(x / 14))
-            m.samples.append(Sample(r))
+        var v: [Sample] = []
+        for i in 0..<720 {
+            let x = Double(i), t = now.addingTimeInterval((x - 720) * 120); if i > 500 && i < 520 { continue }
+            let free = i > 380 && i < 410 ? 9 : 66 - Int(8 * sin(x / 60)); var r = Reading(time: t, freePercent: free, pressure: free < 12 ? 2 : 1, cpu: i > 560 && i < 610 ? 88 : 28 + 20 * sin(x / 23) + 9 * sin(x / 5), gpu: 24 + 18 * cos(x / 41)); r.swapUsed = 0
+            v.append(Sample(r, apps: [Usage(name: "Blender", bundlePath: nil, memory: UInt64(2 << 30) + UInt64(max(0, i - 520)) * 24 << 20), Usage(name: "Safari", bundlePath: nil, memory: 3 << 30)]))
         }
-        m.loaded = true; m.picked = m.important.first?.id; return m
+        let from = now.addingTimeInterval(-86_400); m.points = ConsoleModel.thin(v, from: from, to: now); m.range = from...now; m.trends = Trend.find(v, crashes: [now.addingTimeInterval(-219 * 120)])
+        m.same = "Both crashes took exactly the same path through macOS, so it's one problem happening again, not several."
+        m.period = .day; m.loaded = true; return m
+    }
+    static func groupShot(_ dir: URL) {
+        Prefs.d.set(true, forKey: "grouped"); Prefs.d.set("ai,creative", forKey: "openGroups"); defer { Prefs.d.removeObject(forKey: "grouped"); Prefs.d.removeObject(forKey: "openGroups") }
+        let w = panelWatch(.calm); func a(_ n: String, _ p: String?, _ mb: Int, _ m: Int, _ why: String? = nil) -> AppLoad { AppLoad(name: n, rag: Loads.rag(memory: m, cpu: 0, gpu: 0), memoryMB: mb, memory: m, cpu: 1, gpu: 0, whyNot: why, path: p) }
+        w.apps += [a("Claude", "/Applications/Claude.app", 1800, 11), a("ChatGPT", "/Applications/ChatGPT.app", 1300, 8), a("Microsoft Defender", "/Applications/Microsoft Defender.app", 1700, 10, "x"), a("Safari", "/Applications/Safari.app", 2100, 13), a("mds_stores", nil, 900, 5, "x"), a("Slack", "/Applications/Slack.app", 600, 4)]
+        NSApp.appearance = NSAppearance(named: .darkAqua); write(MenuPanel(watch: w).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14)).padding(24).background(Color(white: 0.28)).environment(\.colorScheme, .dark), dir.appendingPathComponent("groups.png"))
     }
     static func busyWatch() -> Watch { let w = panelWatch(.calm); w.reading.cpu = 100; w.apps = w.apps.map { var a = $0; if a.name == "Preview" { a.cpu_percent = 71; a.rag = .amber }; return a }; return w }
     static func write<V: View>(_ v: V, _ url: URL, scale: CGFloat = 2) {
@@ -83,8 +94,9 @@ import SwiftUI
                 }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("menu-\(scheme).png"))
             }
         }
+        groupShot(dir)
         NSApp.appearance = NSAppearance(named: .aqua)
-        for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.warning, paused: true), tab: i).frame(width: 860, height: 580).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
+        for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.calm), tab: i).frame(width: 900, height: 640).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
     }
     static func icon(to url: URL) {
@@ -147,6 +159,16 @@ import SwiftUI
     private func feed(_ free: Int, seconds: Int) { for _ in 0..<seconds / 2 { clock += 2; watch.take(Reading(time: clock, freePercent: free)) } }
     private var clock = Date()
 
+    private func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+    /// A closed menu must cost nothing. It once went on updating for ever, because nothing told it that it had closed.
+    private func menuCloses() async {
+        let w = Studio.panelWatch(.warning), win = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 344, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        win.contentView = NSHostingView(rootView: MenuPanel(watch: w)); win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .statusBar; win.orderFrontRegardless(); await wait(1)
+        check("menu: knows it's open", w.popoverOpen); win.orderOut(nil); await wait(1); check("menu: knows it has closed", !w.popoverOpen)
+        let a = cpu(); await wait(4); let used = (cpu() - a) / 4 * 100; check(String(format: "menu: closed, it uses %.2f%% of a core", used), used < 1)
+        win.orderFrontRegardless(); await wait(1); check("menu: knows it's open again", w.popoverOpen); win.close(); await wait(0.5)
+    }
+
     /// The whole emergency, for real, on a throwaway program holding 2 GB.
     private func fireDrill() async {
         let exe = FileManager.default.temporaryDirectory.appendingPathComponent("Drill")
@@ -200,7 +222,44 @@ import SwiftUI
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()
+        await menuCloses()
         check("never took over from the app in front", grabs.isEmpty); if !grabs.isEmpty { print("      " + grabs.joined(separator: "\n      ")) }
         print(failures == 0 ? "Rehearsal passed." : "\(failures) problem(s)."); exit(failures == 0 ? 0 : 1)
+    }
+}
+
+/// Opens and closes the real menu, through the same action a click uses, and checks that closing it leaves nothing behind.
+/// Made-up data, and it's on screen for a moment.
+@MainActor enum MenuCheck {
+    static func run(_ app: AppDelegate) async {
+        let w = AppDelegate.watch; w.level = .calm; var bad = 0; func say(_ t: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + t); if !ok { bad += 1 } }
+        func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        func views() -> Int { return NSApp.windows.filter { "\(type(of: $0))".contains("Popover") }.reduce(0) { $0 + hosts($1.contentView) } }
+        func hosts(_ v: NSView?) -> Int { v.map { ("\(type(of: $0))".contains("Hosting") ? 1 : 0) + $0.subviews.reduce(0) { $0 + hosts($1) } } ?? 0 }
+        let s = Studio.panelWatch(.calm); w.apps = s.apps; w.today = s.today; w.access = s.access; w.reading = s.reading; w.privacyWorks = true
+        try? await Task.sleep(for: .seconds(2))
+        for i in 1...3 {
+            app.toggleMenu(); try? await Task.sleep(for: .seconds(1)); say("menu \(i): opens, and knows it", app.menuIsOpen && w.popoverOpen)
+            app.toggleMenu(); try? await Task.sleep(for: .seconds(1)); say("menu \(i): closes, and knows it", !app.menuIsOpen && !w.popoverOpen)
+        }
+        say("menu: nothing is left of it", views() == 0)
+        let a = cpu(); try? await Task.sleep(for: .seconds(8)); let u = (cpu() - a) / 8 * 100; say(String(format: "menu: closed, the app uses %.2f%% of a core", u), u < 0.5); exit(bad == 0 ? 0 : 1)
+    }
+}
+
+/// What an open menu costs, with everything changing. Nothing is shown: the window is there, but clear.
+@MainActor enum MenuCost {
+    static func measure(_ seconds: Double, every: Double) async {
+        let w = Studio.panelWatch(.calm); w.access = [Access(app: "Music", uses: .microphone, ai: false, since: 0)]
+        let win = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 344, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        win.contentView = NSHostingView(rootView: MenuPanel(watch: w)); win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .floating; win.orderFrontRegardless()
+        func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
+        try? await Task.sleep(for: .seconds(2)); let a = cpu(), end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            var r = w.reading; r.time = Date(); r.cpu = .random(in: 10...70); r.gpu = .random(in: 5...60); r.freePercent = .random(in: 68...72); w.reading = r
+            w.apps = w.apps.map { var x = $0; x.memory_mb += .random(in: -20...20); x.cpu_percent = .random(in: 0...20); return x }
+            try? await Task.sleep(for: .seconds(every))
+        }
+        print(String(format: "open menu: %.1f%% of one core", (cpu() - a) / seconds * 100)); exit(0)
     }
 }

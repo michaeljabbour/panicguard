@@ -49,6 +49,22 @@ public final class Holdings: @unchecked Sendable {
     }
 }
 
+/// The name an app gives itself, for the few whose folder has a technical one. Looked up once.
+enum Titles {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: [String: String?] = [:], shelves: [String: String?] = [:]
+    /// What kind of app it says it is.
+    static func category(_ b: String) -> String? {
+        lock.lock(); defer { lock.unlock() }; if let k = shelves[b] { return k }
+        let v = NSDictionary(contentsOfFile: b + "/Contents/Info.plist")?["LSApplicationCategoryType"] as? String; shelves[b] = .some(v); return v
+    }
+    static func of(_ b: String) -> String? {
+        lock.lock(); defer { lock.unlock() }; if let k = known[b] { return k }
+        let i = NSDictionary(contentsOfFile: b + "/Contents/Info.plist"), n = (i?["CFBundleDisplayName"] ?? i?["CFBundleName"]) as? String
+        known[b] = .some(n.flatMap { $0.isEmpty || $0.split(separator: ".").count > 2 ? nil : $0 }); return known[b]!
+    }
+}
+
 public enum Processes {
     /// `cpu: true` also runs `ps`, the only unprivileged way to see other users' CPU use.
     /// The critical path uses `cpu: false`, because launching a program can fail when memory is gone.
@@ -94,6 +110,8 @@ public enum Processes {
         return String(decoding: d, as: UTF8.self)
     }
 
+    public static func path(_ pid: Int32) -> String? { var buf = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN)); return proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 ? String(cString: buf) : nil }
+
     /// Identifies a process across pid reuse.
     public static func startTime(_ pid: Int32) -> UInt64 {
         var b = proc_bsdinfo(); let n = Int32(MemoryLayout<proc_bsdinfo>.size)
@@ -108,7 +126,7 @@ public enum Processes {
         return String(path[..<r.lowerBound]) + ".app"
     }
     public static func name(_ path: String) -> String {
-        if let b = bundle(path) { return String((b as NSString).lastPathComponent.dropLast(4)) }
+        if let b = bundle(path) { let n = String((b as NSString).lastPathComponent.dropLast(4)); return n.contains(".") ? Titles.of(b) ?? tidy(n) : n }
         // ".../claude/versions/2.1.0" should read "claude", not "2.1.0"
         for part in path.split(separator: "/").reversed() where !(part.first?.isNumber ?? true) && !["versions", "bin"].contains(part) {
             return tidy(String(part))
@@ -152,7 +170,7 @@ public enum Processes {
     ].map { $0.lowercased() })
     static let systemPrefixes = ["/System/", "/usr/", "/sbin/", "/bin/", "/Library/"]
     /// /usr/local is where people put their own tools, so it isn't part of macOS.
-    static func isSystem(_ path: String) -> Bool { !path.hasPrefix("/usr/local/") && systemPrefixes.contains { path.hasPrefix($0) } }
+    public static func isSystem(_ path: String) -> Bool { !path.hasPrefix("/usr/local/") && systemPrefixes.contains { path.hasPrefix($0) } }
     static let shells: Set<String> = ["zsh", "bash", "sh", "fish", "dash", "login", "tmux"]
 
     public static func candidates(_ all: ProcessTable, me: UInt32 = getuid(), selfPid: Int32 = getpid(),

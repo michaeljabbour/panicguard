@@ -8,7 +8,34 @@ extension Level {
     var symbol: String { switch self { case .calm: return "checkmark.shield.fill"; case .warning: return "exclamationmark.shield.fill"; case .critical: return "exclamationmark.octagon.fill" } }
 }
 
-@MainActor func appIcon(_ path: String?) -> NSImage? { path.map { NSWorkspace.shared.icon(forFile: $0) } }
+/// Small copies, kept. The originals run to a megapixel each, and were most of what an open menu held in memory.
+@MainActor private var icons: [String: NSImage] = [:]
+@MainActor func forgetIcons() { icons = [:] }
+@MainActor func appIcon(_ path: String?) -> NSImage? {
+    guard let path else { return nil }; if let i = icons[path] { return i }
+    let big = NSWorkspace.shared.icon(forFile: path), n = 104
+    guard let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return big }
+    r.size = NSSize(width: 52, height: 52)
+    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); big.draw(in: NSRect(x: 0, y: 0, width: 52, height: 52)); NSGraphicsContext.restoreGraphicsState()
+    let i = NSImage(size: r.size); i.addRepresentation(r); if icons.count > 80 { icons = [:] }; icons[path] = i; return i
+}
+
+/// Says whether its window can really be seen. A menu that has closed keeps its views, and SwiftUI never tells them.
+struct Seen: NSViewRepresentable {
+    let change: (Bool) -> Void
+    final class V: NSView {
+        var change: ((Bool) -> Void)?, watching: Any?, was: Bool?
+        override func viewDidMoveToWindow() {
+            if let w = watching { NotificationCenter.default.removeObserver(w) }; watching = nil
+            if let window { watching = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tell() } } }
+            tell()
+        }
+        func tell() { let on = window?.occlusionState.contains(.visible) ?? false; if on != was { was = on; let c = change; DispatchQueue.main.async { c?(on) } } }
+        deinit { if let w = watching { NotificationCenter.default.removeObserver(w) } }
+    }
+    func makeNSView(context: Context) -> V { let v = V(); v.change = change; return v }
+    func updateNSView(_ v: V, context: Context) { v.change = change }
+}
 
 struct PlainButton: ButtonStyle {
     var prominent = false, danger = false

@@ -10,6 +10,21 @@ pub fn now() -> Option<Vec<Value>> {
     Some(v.into_iter().map(|(app, uses)| json!({"ai": is_ai(&app), "app": app, "uses": uses, "since": crate::now()})).collect())
 }
 
+/// Uses that began and ended between looks. Only Windows keeps these.
+#[cfg(windows)] pub fn past() -> Vec<(String, &'static str, u64)> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey}; let mut out = vec![];
+    let Ok(base) = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore") else { return out };
+    for (key, name) in [("webcam", "camera"), ("microphone", "microphone"), ("graphicsCaptureProgrammatic", "screen")] {
+        let Ok(k) = base.open_subkey(key) else { continue }; let n = k.open_subkey("NonPackaged").ok();
+        for (r, id) in k.enum_keys().flatten().filter(|i| i != "NonPackaged").map(|i| (&k, i)).chain(n.iter().flat_map(|n| n.enum_keys().flatten().map(move |i| (n, i)))) {
+            // Counted in ten-millionths of a second since 1601.
+            if let Some(t) = r.open_subkey(&id).ok().and_then(|x| x.get_value::<u64, _>("LastUsedTimeStop").ok()).filter(|t| *t > 116_444_736_000_000_000) { out.push((tidy(&id), name, (t - 116_444_736_000_000_000) / 10_000_000)) }
+        }
+    }
+    out
+}
+#[cfg(not(windows))] pub fn past() -> Vec<(String, &'static str, u64)> { vec![] }
+
 /// Windows writes down when each app starts and stops. A stop time of zero means it hasn't stopped.
 #[cfg(windows)] fn uses() -> Option<Vec<(String, &'static str)>> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};

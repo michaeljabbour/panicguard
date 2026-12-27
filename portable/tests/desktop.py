@@ -56,7 +56,7 @@ def test():
         other = dbus.SessionBus(private=True); get = lambda k: dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties").Get("org.kde.StatusNotifierItem", k)
         _, root = dbus.Interface(other.get_object(name, get("Menu")), "com.canonical.dbusmenu").GetLayout(0, -1, dbus.Array([], "s")); l = [x for x in labels(root) if x[0]]
         print("THE MENU"); [print("   ", t, "" if on else "(information)") for t, on in l]; text = "\n".join(t for t, _ in l)
-        for want in ["Your computer is", "Memory ", "camera or mic", "Pause", "Quit TheGuard"]: assert want in text, want
+        for want in ["Your computer is", "Memory ", "Camera: not used today", "Microphone: ", "Look for New Versions", "Pause", "Quit TheGuard"]: assert want in text, want
         print("THE ANSWERS"); r = agent("pause_app", "A build needs\nthe room"); print("   ", notes[-1], r); assert r["status"] == "paused" and state() == "T"
         assert "wants to pause tgdummy" in notes[-1][0] and "needs the room" in notes[-1][1] and notes[-1][2] == ["yes", "Pause", "no", "Don't Allow"]
         say[0] = "no"; r = agent("resume_app", "x"); print("   ", r); assert not r["ok"] and state() == "T"

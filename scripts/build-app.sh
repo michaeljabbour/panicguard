@@ -2,7 +2,7 @@
 # Builds dist/TheGuard.app. Set SIGN_IDENTITY to sign with your own certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.3.0}"; APP=dist/TheGuard.app
+VERSION="${VERSION:-0.4.0}"; APP=dist/TheGuard.app
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

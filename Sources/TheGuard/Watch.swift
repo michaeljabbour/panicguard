@@ -34,7 +34,11 @@ struct AlertItem: Identifiable {
     private var learned: [String] = []
     private var using: [Access] = [], fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo { recent = []; if liveOpen { reading = latest; refreshUsage() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { recent = []; if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    @Published var today = DayLog()
+    @Published var newer: String?                   // a version that can be downloaded
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    private var updates: NSBackgroundActivityScheduler?
     var busyNow: Bool { reading.cpu >= 90 || reading.gpu >= 95 }
     private var watched: Bool { popoverOpen || liveOpen }
     @Published var open: String?                    // the app whose details are showing
@@ -47,13 +51,16 @@ struct AlertItem: Identifiable {
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
-    var popoverOpen = false { didSet { if popoverOpen, !demo { reading = latest; refreshUsage(); pace() } } }
+    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage() }; pace() } } }
 
     let demo: Bool
     let folder: URL
     var openConsole: () -> Void = {}
     private var pauser: Pauser?
     private var policy = Policy()
+    /// Whether anyone can see the numbers. Read from the sensors' queue.
+    private final class Eyes: @unchecked Sendable { private let l = NSLock(); private var o = false; var open: Bool { get { l.lock(); defer { l.unlock() }; return o } set { l.lock(); o = newValue; l.unlock() } } }
+    private let eyes = Eyes()
     private let sensors = Sensors()
     private var gpuShare: [Int32: Double] = [:]
     /// The rescue has a lane of its own. Nothing here writes to disk or starts another program, so nothing can be ahead of it in the queue.
@@ -65,7 +72,6 @@ struct AlertItem: Identifiable {
     private var interval = 0
     private var recorder: Recorder?
     private var namedApps = Date.distantPast
-    private var captureTimer: Timer?
     private var activity: NSObjectProtocol?
     private var past: [(Date, [String: UInt64])] = []
     private var lastUsage = Date.distantPast
@@ -86,8 +92,8 @@ struct AlertItem: Identifiable {
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder)
-        let s = sensors, look: @Sendable () -> Void = { [weak self] in
-            let r = s.read(), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
+        let s = sensors, eyes = eyes, look: @Sendable () -> Void = { [weak self] in
+            let r = s.read(who: eyes.open), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
             Task { @MainActor in self?.gpuShare = share; self?.take(r, gpuPid: g) }
         }
         let t = DispatchSource.makeTimerSource(queue: lane)
@@ -101,28 +107,39 @@ struct AlertItem: Identifiable {
             return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: who, all) ?? Reply(false, "not_running", "TheGuard is closing.") } }
         }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("met.json")) { met = (try? JSONDecoder().decode(Set<String>.self, from: d)) ?? [] }
-        saveAccess()
+        let had = (try? Data(contentsOf: folder.appendingPathComponent("today.json"))).flatMap { try? JSONDecoder().decode(DayLog.self, from: $0) }
+        if let had { today = had }; today.roll(Date()); saveAccess()
+        if had?.day != today.day {       // first start today: ask macOS what happened before we arrived
+            DispatchQueue.global(qos: .background).async { [weak self] in
+                let h = Calendar.current.component(.hour, from: Date()) + 1, d = DayLog.replay(Processes.run("/usr/bin/log", ["show", "--last", "\(h)h", "--style", "compact", "--predicate", Privacy.activity])) { Self.appName($0).0 }
+                Task { @MainActor in if let self, self.today.items.isEmpty { self.today = d; self.saveToday() } }
+            }
+        }
         privacy = PrivacyWatch(changed: { [weak self] a, pid in
             let all = pid.map { _ in Processes.snapshot(cpu: false) } ?? [:]
             let who = pid.flatMap { all[$0] }.map { Processes.name(Processes.owner($0, all).path) }
             Task { @MainActor in self?.sensed(a, unknown: who) }
-        }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess() } })
+        }, stuck: { [weak self] in Task { @MainActor in if Prefs.captureCheck { self?.show(.capture, Words.captureStuck) } } }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess() } })
         privacy?.start()
-        captureTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkCapture() } }
         reportLastCrash()
+        // Once a day, whenever macOS finds it convenient. The answer only ever appears as a line in the menu.
+        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 86_400; u.tolerance = 21_600; u.qualityOfService = .background
+        u.schedule { done in Task { @MainActor in if Prefs.updates { _ = await self.checkForUpdates() }; done(.finished) } }; updates = u
     }
+    func checkForUpdates() async -> Updates.Answer { let a = await Updates.check(Self.version); if case .newer(let v) = a { newer = v } else if a == .current { newer = nil }; return a }
     /// For the fire drill: the real emergency path, but only ever allowed to touch one throwaway program.
     private var only: Int32?
     func forgetRefusals() { said = [:] }
     func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill.json")) }
 
-    func stop() { pauser?.resumeAll(); privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    func stop() { updates?.invalidate(); pauser?.resumeAll(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 
     /// Every five seconds when all is well, every second when it isn't.
     private func pace() {
-        let close = watched || level > .calm || latest.freePercent < policy.limits.forecastBelow, n = close ? 1 : 5
+        eyes.open = watched
+        let close = watched || level > .calm || latest.freePercent < policy.limits.forecastBelow, n = !close ? 5 : popoverOpen && !liveOpen && level == .calm ? 2 : 1
         guard n != interval else { return }
         interval = n; timer?.schedule(deadline: .now() + (close ? 0.2 : Double(n)), repeating: Double(n), leeway: .milliseconds(close ? 100 : 1000))
     }
@@ -141,6 +158,7 @@ struct AlertItem: Identifiable {
     func take(_ r: Reading, gpuPid: Int32? = nil) {
         latest = r
         if watched { reading = r }
+        if r.time.timeIntervalSince(looked) > (watched ? 5 : 30) { look(); let d = today.day; today.roll(r.time); if today.day != d { saveToday() } }
         if liveOpen { recent.append(r); recent.removeAll { r.time.timeIntervalSince($0.time) > 66 } }
         let l = policy.level(r); if l != level { level = l }
         record(r); pace()
@@ -264,7 +282,7 @@ struct AlertItem: Identifiable {
 
     // MARK: who is watching
 
-    static func appName(_ id: String) -> (String, String?) {
+    nonisolated static func appName(_ id: String) -> (String, String?) {
         if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return (Processes.name(u.path + "/"), u.path) }
         return (id.contains(".") ? Processes.name("/" + id) : id, nil)
     }
@@ -277,15 +295,26 @@ struct AlertItem: Identifiable {
         }
         let old = using, t = Date(); guard next != old else { return }
         using = next
-        for x in old where !next.contains(where: { $0.id == x.id }) { visits.ended(x, t); fading[x.id] = (x, t.addingTimeInterval(5)) }
-        for x in next where !old.contains(where: { $0.id == x.id }) && x.uses != .location { visits.began(x, t); if x.app != Privacy.ownScreenshot { tell(x) } }
-        display()
+        for x in old where !next.contains(where: { $0.id == x.id }) { visits.ended(x, t); if x.uses != .location { today.ended(x, t) }; fading[x.id] = (x, t.addingTimeInterval(5)) }
+        for x in next where !old.contains(where: { $0.id == x.id }) && x.uses != .location { visits.began(x, t); today.began(x, t); if x.app != Privacy.ownScreenshot { tell(x) } }
+        display(); saveToday()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.1) { self.display() }
+    }
+    private func saveToday() { keep(privacyWorks ? try? JSONEncoder().encode(today) : nil, "today.json") }
+    /// Who follows the keyboard and mouse. Asked every half minute, or at once when someone is looking.
+    private var looked = Date.distantPast, following: [Access] = []
+    private func look() {
+        guard !demo else { return }; looked = Date()
+        work.async { let a = Keyboard.apps(Keyboard.followers(), path: Processes.path); Task { @MainActor in
+            guard a != self.following else { return }
+            for x in a where !self.met.contains(x.id) { self.met.insert(x.id); self.note("\(x.app) can follow your keyboard and mouse") }        // written down, not announced
+            self.following = a; self.keep(try? JSONEncoder().encode(self.met), "met.json"); self.display()
+        } }
     }
     /// A screenshot takes a fiftieth of a second. Keep it in view long enough to be read.
     private func display() {
         fading = fading.filter { k, v in v.1 > Date() && !using.contains { $0.id == k } }
-        let a = (using + fading.values.map(\.0).sorted { $0.id < $1.id })
+        let a = (using + following + fading.values.map(\.0).sorted { $0.id < $1.id })
         if a != access { access = a; saveAccess() }
     }
     private func tell(_ x: Access) {
@@ -389,13 +418,6 @@ struct AlertItem: Identifiable {
 
     // MARK: details
 
-    private func checkCapture() {
-        guard Prefs.captureCheck, !alerts.contains(where: { if case .capture = $0.kind { return true }; return false }) else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let n = CaptureLeak.errorsInLastTenSeconds()
-            Task { @MainActor in if n > 50 { self.show(.capture, Words.captureStuck) } }
-        }
-    }
     private func reportLastCrash() {
         // Kept with the data, not the settings, and written before the card appears: each crash is mentioned once, ever.
         let note = folder.appendingPathComponent("last-crash.txt")

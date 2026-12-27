@@ -267,6 +267,59 @@ final class PrivacyTests: XCTestCase {
     }
 }
 
+final class TrendTests: XCTestCase {
+    let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    func day(_ n: Int = 240, _ f: (Int) -> (Reading, [String: Int])) -> [Sample] { (0..<n).map { i in var (r, a) = f(i); r.time = t0.addingTimeInterval(Double(i) * 60); return Sample(r, apps: a.map { Usage(name: $0.key, bundlePath: nil, memory: UInt64($0.value) << 20) }) } }
+    func testOrdinaryDayIsOneLine() { let t = Trend.find(day { _ in (Reading(freePercent: 70, cpu: 30), ["A": 4000]) }); XCTAssertEqual(t.map(\.kind), [.calm]) }
+    func testFindsAnAppThatKeepsGrowing() {
+        let t = Trend.find(day { i in (Reading(freePercent: 70), ["Leak": 2000 + i * 20, "Steady": 9000 + (i % 7) * 100, "Spike": i == 100 ? 20_000 : 1500]) }); XCTAssertEqual(t.map(\.app), ["Leak"]); XCTAssertTrue(t[0].detail.contains("4 hours"), t[0].detail)
+    }
+    func testBusyStretchIgnoresShortDips() { let t = Trend.find(day { i in (Reading(freePercent: 70, cpu: i > 50 && i < 90 && i != 70 ? 95 : 10), [:]) }); XCTAssertEqual(t.map(\.kind), [.cpu]); XCTAssertEqual(t[0].to.timeIntervalSince(t[0].from), 38 * 60, accuracy: 61) }
+    func testCrashComesFirstAndClearsMemory() { let t = Trend.find(day { _ in (Reading(freePercent: 93), [:]) }, crashes: [t0.addingTimeInterval(6000)]); XCTAssertEqual(t.first?.kind, .crash); XCTAssertTrue(t[0].detail.contains("only 7%")) }
+    func testSameCrashIsRecognised() {
+        func p(_ slide: UInt64, _ x: UInt64 = 0) -> String {
+            var o = "Kernel text exec slide: 0x" + String(slide, radix: 16) + "\\nPanicked thread: 0x1\\n"
+            for i in 0..<8 { let a: UInt64 = 0xfffffe0007000000 + UInt64(i) * 64 + slide + x; o += "  lr: 0x" + String(a, radix: 16) + "  fp: 0x1\\n" }
+            return o
+        }
+        let a = PanicReport.fingerprint(p(0x4000)), b = PanicReport.fingerprint(p(0x99000)), c = PanicReport.fingerprint(p(0x4000, 8)); XCTAssertNotNil(a); XCTAssertEqual(a, b); XCTAssertNotEqual(a, c)
+        XCTAssertTrue(PanicReport.compare([a, b])!.contains("same path")); XCTAssertTrue(PanicReport.compare([a, c])!.contains("different")); XCTAssertNil(PanicReport.compare([a, nil]))
+    }
+    func testVersions() {
+        XCTAssertTrue(Updates.isNewer("v0.10.0", than: "0.9.3")); XCTAssertFalse(Updates.isNewer("0.4", than: "0.4.0")); XCTAssertFalse(Updates.isNewer("latest", than: "0.1")); XCTAssertFalse(Updates.isNewer("0.3.9", than: "0.4.0"))
+        XCTAssertEqual(Updates.version(in: Data(#"{"tag_name":"v1.2.3"}"#.utf8)), "1.2.3"); XCTAssertNil(Updates.version(in: Data(#"{"tag_name":"<b>9</b>"}"#.utf8))); XCTAssertNil(Updates.version(in: Data("oops".utf8)))
+    }
+}
+
+final class GroupTests: XCTestCase {
+    func testShelves() {
+        for (n, c, g) in [("Claude", "public.app-category.productivity", AppGroup.ai), ("Microsoft Word", "public.app-category.productivity", .work), ("Microsoft Defender", "public.app-category.utilities", .security), ("Microsoft Edge", "", .web), ("Blender", "public.app-category.graphics-design", .creative), ("node (412)", "", .developer), ("Slack", "public.app-category.business", .chat), ("Gizmo", "", .other)] { XCTAssertEqual(AppGroup.of(n, path: "/Applications/X.app", category: c), g, n) }
+        XCTAssertEqual(AppGroup.of("mds_stores", path: nil), .system); XCTAssertEqual(AppGroup.of("Dock", path: "/System/Library/CoreServices/Dock.app", category: ""), .system)
+    }
+}
+
+final class TodayTests: XCTestCase {
+    let noon = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
+    func a(_ n: String, _ s: Sense, _ since: Date) -> Access { Access(app: n, uses: s, ai: false, since: Int(since.timeIntervalSince1970)) }
+    func testLastUseOfEachStays() {
+        var d = DayLog(); for i in 0..<3 { let t = noon.addingTimeInterval(Double(i) * 60); d.began(a("Clicker", .screen, t), t); d.ended(a("Clicker", .screen, t), t.addingTimeInterval(2)) }
+        d.began(a("Talk", .microphone, noon), noon); d.ended(a("Talk", .microphone, noon), noon.addingTimeInterval(30))
+        XCTAssertEqual(d.users(.screen).first?.count, 3); XCTAssertEqual(d.users(.screen).first?.seconds, 6); XCTAssertEqual(d.users(.microphone).first?.seconds, 30); XCTAssertTrue(d.users(.camera).isEmpty)
+        XCTAssertEqual(try JSONDecoder().decode(DayLog.self, from: JSONEncoder().encode(d)), d)
+    }
+    func testEachDayStartsEmpty() { var d = DayLog(); d.began(a("Old", .camera, noon), noon); d.roll(noon.addingTimeInterval(86_400)); XCTAssertTrue(d.items.isEmpty) }
+    func testRebuildsTheDayFromTheLog() {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"; func l(_ s: Double, _ x: String) -> String { "\(f.string(from: noon.addingTimeInterval(s))) Df ControlCenter[1:2] [x:y] Active activity attributions changed to [\(x)]" }
+        let d = DayLog.replay([l(-86_400, #""cam:yesterday""#), l(0, #""mic:talk", "loc:System Services""#), l(5, #""mic:talk", "scr:com.apple.systemuiserver""#), l(9, ""), "noise"].joined(separator: "\n"), now: noon) { $0 }
+        XCTAssertEqual(d.users(.microphone).map(\.seconds), [9]); XCTAssertEqual(d.users(.screen).map(\.app), ["Mac screenshot"]); XCTAssertTrue(d.users(.camera).isEmpty)
+    }
+    func testKeyboardFollowersAreNamedOnce() {
+        let p: [Int32: String] = [1: "/Applications/Talk.app/Contents/MacOS/Talk", 2: "/Applications/Talk.app/Contents/Helpers/H.app/Contents/MacOS/H", 3: "/usr/sbin/universalaccessd", 4: "/System/Library/X.app/Contents/MacOS/X", 5: "/Applications/TheGuard.app/Contents/MacOS/TheGuard"]
+        XCTAssertEqual(Keyboard.apps([1, 2, 3, 4, 5, 6]) { p[$0] }.map(\.app), ["Talk"]); _ = Keyboard.followers()
+    }
+    func testListenerFilters() { XCTAssertTrue(Privacy.filter.contains(Privacy.stuck)); XCTAssertFalse(Privacy.filterWithoutStuck.contains(Privacy.stuck)); XCTAssertEqual(Privacy.filterWithoutStuck.filter { $0 == "(" }.count, Privacy.filterWithoutStuck.filter { $0 == ")" }.count) }
+}
+
 final class LoadTests: XCTestCase {
     let gb: UInt64 = 1 << 30
     func list(_ keep: Set<String> = []) -> [AppLoad] {
@@ -380,17 +433,17 @@ final class RecorderTests: XCTestCase {
     }
     func testSurvivesALineCutShortByACrash() throws {
         let rec = Recorder(folder: dir); rec.add(Sample(r(9, 50)))
-        let h = try FileHandle(forWritingTo: rec.file); try h.seekToEnd(); try h.write(contentsOf: Data("{\"t\":19".utf8)); try h.close()
+        rec.flush(); let h = try FileHandle(forWritingTo: rec.file); try h.seekToEnd(); try h.write(contentsOf: Data("{\"t\":19".utf8)); try h.close()
         XCTAssertEqual(rec.samples().count, 1)
     }
     func testNeverGrowsWithoutLimit() throws {
         let rec = Recorder(folder: dir, limit: 4000)
-        for i in 0..<500 { rec.add(Sample(r(Double(500 - i), 50))) }
+        for i in 0..<500 { rec.add(Sample(r(Double(500 - i), 50)), urgent: i % 20 == 19) }
         let total = try [rec.file, rec.older].reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.path)[.size] as? Int) ?? 0) }
         XCTAssertLessThan(total, 9000); XCTAssertEqual(rec.samples().last?.t, 1_999_999)
     }
     func testOnlyTheOwnerCanReadIt() throws {
-        let rec = Recorder(folder: dir); rec.add(Sample(r(1, 50)))
+        let rec = Recorder(folder: dir); rec.add(Sample(r(1, 50))); rec.flush()
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: rec.file.path)[.posixPermissions] as? Int, 0o600)
     }
     func testRecordsNoPathsAndExportsNoNames() throws {

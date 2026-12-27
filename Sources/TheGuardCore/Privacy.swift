@@ -2,7 +2,7 @@ import Foundation
 
 /// Something that can watch or listen.
 public enum Sense: String, Codable, Sendable, CaseIterable {
-    case camera, microphone, screen, location
+    case camera, microphone, screen, location, keyboard
     init?(tag: Substring) {
         switch tag { case "cam": self = .camera; case "mic": self = .microphone; case "scr": self = .screen; case "loc": self = .location; default: return nil }
     }
@@ -65,7 +65,13 @@ public enum Privacy {
     public static let ownScreenshot = "Mac screenshot"
 
     /// Only the real system programs count. Any program can write to the log under any label, but it can't change where it runs from.
-    public static let filter = "(processImagePath == \"/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\" AND subsystem == \"com.apple.controlcenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity\") OR (processImagePath == \"/usr/libexec/replayd\" AND eventMessage CONTAINS \"accepted client connection\")"
+    public static let filter = "(processImagePath == \"/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\" AND subsystem == \"com.apple.controlcenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity\") OR (processImagePath == \"/usr/libexec/replayd\" AND (eventMessage CONTAINS \"accepted client connection\" OR eventMessage ENDSWITH \"\(stuck)\"))"
+    /// Only the announcements, for reading back over the day.
+    public static let activity = "processImagePath == \"/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity\""
+    /// What the capture service says, a hundred times a second, when it's sending frames to an app that has gone.
+    public static let stuck = "Client terminated the queue"
+    /// The same, once that's been reported, so the flood isn't delivered to us as well.
+    public static let filterWithoutStuck = filter.replacingOccurrences(of: " OR eventMessage ENDSWITH \"\(stuck)\"", with: "")
 
     /// The program that just connected to the screen capture service, for when macOS doesn't name one.
     public static func capturePid(_ line: String) -> Int32? {
@@ -87,7 +93,7 @@ public enum Privacy {
 }
 
 public extension Words {
-    static func doing(_ s: Sense) -> String { switch s { case .camera: return "using your camera"; case .microphone: return "listening to your microphone"; case .screen: return "looking at your screen"; case .location: return "using your location" } }
+    static func doing(_ s: Sense) -> String { switch s { case .camera: return "using your camera"; case .microphone: return "listening to your microphone"; case .screen: return "looking at your screen"; case .location: return "using your location"; case .keyboard: return "following your keyboard and mouse" } }
     static func access(_ a: Access, first: Bool) -> Message {
         Message("\(a.app) is \(doing(a.uses))", (a.ai ? "It's an AI app. " : "") + (first ? "This is the first time TheGuard has seen it do this. " : "") + "If you didn't expect it, check its access in System Settings.")
     }
@@ -95,7 +101,7 @@ public extension Words {
         let a = v.access, seconds = v.seconds
         if a.app == Privacy.ownScreenshot { return v.count == 1 ? "A Mac screenshot was taken" : "\(v.count) Mac screenshots were taken" }
         if v.count > 1, a.uses != .microphone { return "\(a.app) \(a.uses == .screen ? "looked at your screen" : "used your \(a.uses.rawValue)") \(times(v.count))" }
-        let what = ["camera": "used your camera", "microphone": "listened", "screen": "looked at your screen", "location": "used your location"][a.uses.rawValue]!
+        let what = ["camera": "used your camera", "microphone": "listened", "screen": "looked at your screen", "location": "used your location", "keyboard": "followed your keyboard"][a.uses.rawValue]!
         return "\(a.app) \(what) for \(seconds < 2 ? "a moment" : span(seconds))"
     }
 }

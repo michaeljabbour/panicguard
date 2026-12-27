@@ -27,13 +27,14 @@ import TheGuardCore
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "privacy": "first", "protected": [String]()])
+        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "updates": true, "privacy": "first", "protected": [String]()])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
     static var speak: Bool { d.bool(forKey: "speak") }
     static var autoPause: Bool { d.bool(forKey: "autoPause") }
     static var privacy: String { d.string(forKey: "privacy") ?? "first" }
+    static var updates: Bool { d.bool(forKey: "updates") }
     static var agentsAct: Bool { d.bool(forKey: "agentsAct") }
     static var captureCheck: Bool { d.bool(forKey: "captureCheck") }
     static var protected: [String] {

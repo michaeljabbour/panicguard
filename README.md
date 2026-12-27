@@ -6,7 +6,7 @@
 
 A small menu for Mac, Windows and Linux. It names the app in plain words, pauses a runaway one before it takes the computer down, and tells you when an app uses your camera, microphone or screen, with AI apps marked.
 
-- **No account and no network code.** Nothing leaves your computer unless you press Ask, which hands app names, readings and crash reports to the AI tool you choose. On a Mac it asks for no permissions.
+- **No account, and nothing about you leaves your computer** unless you press Ask, which hands app names, readings and crash reports to the AI tool you choose. Once a day it asks GitHub for the newest version number, and you can turn that off. On a Mac it asks for no permissions.
 - Red, amber or green for every app, by shape as well as colour, with a pause button beside it.
 - AI agents can check on the computer, and must ask before they pause anything.
 - Uses the menus and alerts each system already has. No browser inside.
@@ -72,19 +72,30 @@ It sits in the tray. Without `--guard` it prints the same facts and exits. Linux
 
 ![The live view](docs/live.png)
 
-TheGuard doesn't guess. It reads what the system itself records about camera, microphone and screen use. The first time an app uses one of them, you're told. After that the menu shows it while it happens, and the history keeps count: "Claude looked at your screen 12 times". It can't see an app that gets around the system's own records. On Windows that includes older ways of reading the screen; on Linux, apps that reach the camera through PipeWire show as "An app". When it can't tell, it says so, and it doesn't yet notice apps controlling your keyboard and mouse.
+TheGuard doesn't guess. It reads what the system itself records. The menu always shows who is using the microphone, camera and screen now, or who used each one last today, with a count behind it. On a Mac it also lists the apps that can follow your keyboard and mouse. The first time an app uses the camera, microphone or screen, you're told.
+
+It can't see an app that gets around the system's own records. On Windows that includes older ways of reading the screen; on Linux, apps that reach the camera through PipeWire show as "An app". When it can't tell, it says so.
+
 
 ## The console
 
 ![The console](docs/console.png)
 
-macOS leaves dozens of reports behind, and most of them are notes about busy programs, not crashes. The console sorts them, explains each in plain words, and shows the full text. A second tab charts the last few days. Open it from the menu, or run `--reports` for the same thing in a terminal.
+macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console sorts them by day, explains each in plain words, and keeps the technical text folded away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem.
+
+![The timeline](docs/timeline.png)
+
+The timeline points out what stood out: a crash and what came before it, memory running low, an app that keeps growing, long busy stretches, and who was watching when.
+
+## What it costs
+
+With the menu closed, about a hundredth of one percent of a processor core in our test, and a few small writes a minute. It looks every five seconds, and the system wakes it when memory gets tight. Closing the menu throws it away, so there's nothing left to update.
 
 ## The flight recorder
 
 TheGuard keeps a few days of readings, so that after a crash it can tell you what led up to it: memory, pressure, swap, processor, graphics, heat, the biggest five apps, and what TheGuard did.
 
-**It stays on your Mac.** There is no network code in this project. It records app names and numbers, never file names, window titles or paths, in a file only you can read, limited to about 8 MB. To help with a bug report, `--export` prints it with the app names removed.
+**It stays on your Mac.** It records app names and numbers, never file names, window titles or paths, in a file only you can read, limited to about 8 MB. To help with a bug report, `--export` prints it with the app names removed.
 
 ## What it can't do
 

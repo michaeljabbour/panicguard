@@ -75,6 +75,7 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var heat: String
     public var apps: [AppLoad]
     public var privacy: [Access]?         // who is watching or listening; missing when it can't be known
+    public var privacy_today: [DayUse]?   // and who has been, since midnight
 
     public init(_ r: Reading, level: Level, apps: [AppLoad]) {
         time = Int(r.time.timeIntervalSince1970); rag = level == .calm ? .green : level == .warning ? .amber : .red

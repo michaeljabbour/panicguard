@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod desk; mod guard; mod privacy; mod reports;
+mod desk; mod guard; mod privacy; mod reports; mod today; mod updates;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -84,7 +84,7 @@ fn why_not(a: &App) -> Option<&'static str> {
 /// Windows won't let a normal program pause one that runs as administrator. Better to know before an emergency than during one.
 #[cfg(windows)] fn within_reach(a: &App) -> bool {
     use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME}};
-    a.pids.iter().take(3).any(|p| unsafe { let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, p.as_u32()); if h.is_null() { false } else { CloseHandle(h); true } })
+    a.pids.is_empty() || a.pids.iter().take(3).any(|p| unsafe { let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, p.as_u32()); if h.is_null() { false } else { CloseHandle(h); true } })
 }
 #[cfg(not(windows))] fn within_reach(_: &App) -> bool { true }
 /// Whoever is running us must never be frozen by us.
@@ -126,7 +126,7 @@ pub fn snapshot(limit: usize) -> Value {
     apps.sort_by_key(|a| (std::cmp::Reverse(a.1), std::cmp::Reverse(a.0)));
     let level = match p { "critical" => "red", "warning" => "amber", _ => "green" };
     json!({"schema": 1, "time": now(), "rag": level, "summary": match level { "red" => "Your computer needs help now", "amber" => "Your computer is under strain", _ => "Your computer is fine" },
-        "memory_percent": used, "memory_pressure": p, "swap_mb": l.sys.used_swap() >> 20, "cpu_percent": l.sys.global_cpu_usage().round() as u64, "gpu_percent": gpu(), "heat": heat(), "privacy": privacy::now(),
+        "memory_percent": used, "memory_pressure": p, "swap_mb": l.sys.used_swap() >> 20, "cpu_percent": l.sys.global_cpu_usage().round() as u64, "gpu_percent": gpu(), "heat": heat(), "privacy": privacy::now(), "privacy_today": today::saved(),
         "apps": apps.into_iter().take(limit).map(|a| a.2).collect::<Vec<_>>()})
 }
 /// Linux reports this for AMD graphics. Elsewhere it's 0 until there's a dependable source.
@@ -223,8 +223,9 @@ fn resume(app: &str, agreed: Option<&Exactly>) -> Value {
     let mut sys = System::new(); sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
     let mut h = held(); let mine: Vec<u32> = h.iter().filter(|(p, v)| v.1.eq_ignore_ascii_case(app) && agreed.is_none_or(|a| a.iter().any(|(q, t)| q.as_u32() == **p && *t == v.0))).map(|(p, _)| *p).collect();
     if mine.is_empty() { return reply(false, "refused", format!("{app} isn't paused.")) }
+    let gone = mine.iter().all(|p| proof(&sys, Pid::from_u32(*p)).as_ref() != h.get(p).map(|v| &v.0));
     let stuck = let_go(&sys, &mut h, |p| mine.contains(&p)); hold(&h);
-    if stuck == 0 { reply(true, "resumed", format!("{app} is running again.")) } else { reply(false, "failed", format!("Part of {app} didn't resume. It's still on the list, so you can try again.")) }
+    if gone { reply(true, "resumed", format!("{app} has already closed.")) } else if stuck == 0 { reply(true, "resumed", format!("{app} is running again.")) } else { reply(false, "failed", format!("Part of {app} didn't resume. It's still on the list, so you can try again.")) }
 }
 /// Forgets a process only once it's running again, or is certainly gone. Anything that wouldn't resume stays on the record.
 fn let_go(sys: &System, h: &mut Held, which: impl Fn(u32) -> bool) -> usize {

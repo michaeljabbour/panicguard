@@ -9,6 +9,8 @@ struct SettingsView: View {
     @AppStorage("speak") private var speak = false
     @AppStorage("autoPause") private var autoPause = true
     @AppStorage("captureCheck") private var captureCheck = true
+    @AppStorage("updates") private var updates = true
+    @State private var answer: String?
     @AppStorage("privacy") private var privacy = "first"
     @AppStorage("agentsAct") private var agentsAct = false
     @State private var protected = Prefs.protected
@@ -25,7 +27,7 @@ struct SettingsView: View {
                 }
                 if let p = problem { Text(p).font(.callout).foregroundStyle(.red) }
                 Toggle(isOn: $autoPause) { Text("Pause the biggest app in an emergency"); Text("When memory is almost gone. Its windows stay as they were, but calls and downloads may drop. If this is off, you're only told.") }
-                Toggle(isOn: $captureCheck) { Text("Check for stuck screen recording"); Text("Looks every five minutes.") }
+                Toggle(isOn: $captureCheck) { Text("Tell me if screen recording gets stuck"); Text("When macOS keeps recording for an app that has quit.") }
             }
             Section("Privacy") {
                 Picker(selection: $privacy) {
@@ -56,6 +58,13 @@ struct SettingsView: View {
                 }
             } header: { Text("Never pause") } footer: {
                 Text("macOS, terminals, video calls and security tools are always left alone.").font(.callout).foregroundStyle(.secondary)
+            }
+            Section("Version \(Watch.version)") {
+                Toggle(isOn: $updates) { Text("Look for new versions"); Text("Asks GitHub once a day. It sends nothing about you, and never installs anything. This is the only time TheGuard uses the network.") }
+                HStack {
+                    Button("Check Now") { answer = "Checking…"; Task { switch await (NSApp.delegate as? AppDelegate).map({ _ in AppDelegate.watch })?.checkForUpdates() ?? .unknown { case .newer(let v): answer = "Version \(v) is available."; case .current: answer = "You have the latest."; case .unknown: answer = "Couldn't reach GitHub." } } }
+                    if let answer { Text(answer).foregroundStyle(.secondary) }; Spacer(); Link("View on GitHub", destination: Updates.home)
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if protected != Prefs.protected { protected = Prefs.protected } }     // the menu can change it too

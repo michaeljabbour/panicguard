@@ -1,10 +1,11 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 import TheGuardCore
 import ServiceManagement
 import SwiftUI
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     static var watch = Watch()
     static var demo: [String] = []
     static var rehearse: URL?
@@ -12,10 +13,44 @@ import SwiftUI
     private var settings: NSWindow?
     private var signals: [DispatchSourceSignal] = []
     private var hotKey: EventHotKeyRef?
+    private var item: NSStatusItem?
+    private let menu = NSPopover()
+    private var icon: AnyCancellable?, outside: Any?
+
+    // MARK: the menu
+
+    private func makeItem() {
+        let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); item = i
+        i.button?.target = self; i.button?.action = #selector(toggleMenu); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let w = Self.watch
+        icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, p, a -> [String] in
+            !p.isEmpty ? ["pause.circle.fill", "an app is paused"] : l == .critical ? ["exclamationmark.octagon.fill", "needs attention now"] : l == .warning ? ["exclamationmark.shield", "under strain"]
+                : a.contains { [.camera, .microphone, .screen].contains($0.uses) } ? ["shield.lefthalf.filled", "an app is watching or listening"] : ["shield", "all is well"]
+        }.removeDuplicates().sink { [weak self] s in
+            let m = NSImage(systemSymbolName: s[0], accessibilityDescription: "TheGuard, " + s[1]); m?.isTemplate = true; self?.item?.button?.image = m; self?.item?.button?.setAccessibilityLabel("TheGuard, " + s[1])
+        }
+    }
+    @objc func toggleMenu() {
+        guard let b = item?.button else { return }
+        if menu.isShown { menu.performClose(nil); return }
+        let h = NSHostingController(rootView: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() })); h.sizingOptions = .preferredContentSize
+        menu.contentViewController = h; Self.watch.popoverOpen = true
+        menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
+        // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
+        outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { self?.menu.performClose(nil) } }
+    }
+    /// Closed means gone. Nothing is kept that could go on drawing or updating.
+    func popoverDidClose(_ n: Notification) {
+        if let o = outside { NSEvent.removeMonitor(o); outside = nil }
+        menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons()
+    }
+    var menuIsOpen: Bool { menu.isShown }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
         _ = Sound.shared
+        makeItem()
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
         // Control-Option-Command-G moves the keyboard to an alert. It never happens unasked.
         if Self.rehearse == nil {
@@ -23,7 +58,7 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().panel?.focus() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
-        Self.watch.openConsole = { [weak self] in self?.openConsole() }
+        Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)
             let d = DispatchSource.makeSignalSource(signal: s, queue: .main)
@@ -31,6 +66,8 @@ import SwiftUI
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("theguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
         Self.watch.start()
+        if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
+        if let i = CommandLine.arguments.firstIndex(of: "--measure-menu") { let e = i + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[i + 1]) ?? 1 : 1; Task { await MenuCost.measure(15, every: e) } }
         if let d = Self.rehearse { let r = Rehearsal(Self.watch, d); Task { await r.run() } }
         if CommandLine.arguments.contains("--console") { openConsole() }
         for (i, name) in Self.demo.enumerated() {
@@ -47,7 +84,7 @@ import SwiftUI
         if console == nil {
             let m = ConsoleModel(folder: Self.watch.folder); model = m
             let w = NSWindow(contentViewController: NSHostingController(rootView: ConsoleView(model: m, watch: Self.watch)))
-            w.title = "TheGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 860, height: 580))
+            w.title = "TheGuard Console"; w.styleMask = [.titled, .closable, .resizable, .miniaturizable]; w.setContentSize(NSSize(width: 900, height: 640))
             w.isReleasedWhenClosed = false; w.center(); console = w
             // Closed means gone, so the console costs nothing when nobody is reading it.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
@@ -65,22 +102,6 @@ import SwiftUI
     }
 }
 
-struct TheGuardApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @StateObject private var watch = AppDelegate.watch
-    var body: some Scene {
-        MenuBarExtra {
-            MenuPanel(watch: watch, openSettings: { delegate.openSettings() })
-        } label: {
-            let (s, t) = !watch.paused.isEmpty ? ("pause.circle.fill", "an app is paused")
-                : watch.level == .critical ? ("exclamationmark.octagon.fill", "needs attention now")
-                : watch.level == .warning ? ("exclamationmark.shield", "under strain")
-                : watch.access.contains { $0.uses != .location } ? ("shield.lefthalf.filled", "an app is watching or listening") : ("shield", "all is well")
-            Image(systemName: s).accessibilityLabel("TheGuard, \(t)")
-        }.menuBarExtraStyle(.window)
-    }
-}
-
 /// The command line and agents read the Mac directly, so looking works even when the app isn't running.
 struct DirectBackend: AgentBackend {
     static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
@@ -91,7 +112,7 @@ struct DirectBackend: AgentBackend {
         let all = Loads.list(Processes.snapshot(cpu: true), gpu: sensors.gpuShare, protected: Set(Prefs.protected), paused: held)
         var s = Snapshot(r, level: Policy().level(r), apps: all.filter(\.paused) + all.filter { !$0.paused }.prefix(limit))
         // Only the running app hears about this, so without it the answer is "unknown", never "nobody".
-        if change("ping", "", "").status == "privacy", let d = try? Data(contentsOf: Self.folder.appendingPathComponent("access.json")) { s.privacy = try? JSONDecoder().decode([Access].self, from: d) }
+        if change("ping", "", "").status == "privacy", let d = try? Data(contentsOf: Self.folder.appendingPathComponent("access.json")) { s.privacy = try? JSONDecoder().decode([Access].self, from: d); s.privacy_today = (try? Data(contentsOf: Self.folder.appendingPathComponent("today.json"))).flatMap { try? JSONDecoder().decode(DayLog.self, from: $0) }?.items }
         return s
     }
     func reports(_ days: Int) -> [ReportNote] { ReportNote.week(days) }
@@ -160,7 +181,8 @@ MainActor.assumeIsolated {
     if let d = value("--snapshot") { _ = NSApplication.shared; Studio.snapshots(to: URL(fileURLWithPath: d)); exit(0) }
     if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
     if let d = value("--rehearse") {
-        AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false], forName: UserDefaults.argumentDomain)
+        AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested
+    } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true)
     } else if args.contains("--demo") {
         AppDelegate.watch = Watch(demo: true)
         let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names
@@ -174,5 +196,6 @@ MainActor.assumeIsolated {
             print("TheGuard is already running."); exit(0) }
     }
     NSApplication.shared.setActivationPolicy(.accessory)      // before anything else, so there's no moment when it counts as a normal app
-    TheGuardApp.main()
+    let delegate = AppDelegate(); NSApplication.shared.delegate = delegate
+    withExtendedLifetime(delegate) { NSApplication.shared.run() }
 }

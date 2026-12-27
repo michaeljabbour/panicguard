@@ -10,7 +10,7 @@ struct LiveView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 10) { ForEach([Sense.camera, .microphone, .screen], id: \.self) { lamp($0) } }
+            HStack(spacing: 10) { ForEach([Sense.camera, .microphone, .screen, .keyboard], id: \.self) { lamp($0) } }
             memory
             HStack(spacing: 16) { flow("CPU", .teal) { $0.cpu }; flow("GPU", .indigo) { $0.gpu } }
             HStack {
@@ -18,16 +18,16 @@ struct LiveView: View {
                 Button("Open Activity Monitor") { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) }
             }
         }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { watch.liveOpen = true }.onDisappear { watch.liveOpen = false }
+        .background(Seen { watch.liveOpen = $0 })
     }
 
     private func lamp(_ s: Sense) -> some View {
         let who = watch.access.filter { $0.uses == s }, on = !who.isEmpty
         return HStack(spacing: 10) {
-            Image(systemName: s.symbol).font(.system(size: 15)).foregroundStyle(on ? s.color : .secondary).frame(width: 24).modifier(Breathe(on: on))
+            Image(systemName: s.symbol).font(.system(size: 15)).foregroundStyle(on ? s.color : .secondary).frame(width: 24).modifier(Breathe(on: on && s != .keyboard))
             VStack(alignment: .leading, spacing: 1) {
-                Text(s.rawValue.capitalized).font(.system(size: 13, weight: .medium))
-                Text(on ? who.map(\.app).joined(separator: ", ") : watch.privacyWorks ? "Not in use" : "Can't tell on this account").font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                Text(s == .keyboard ? "Keyboard and mouse" : s.rawValue.capitalized).font(.system(size: 13, weight: .medium))
+                Text(on ? who.map(\.app).joined(separator: ", ") : s != .keyboard && !watch.privacyWorks ? "Can't tell on this account" : watch.today.users(s).first.map { "\($0.app), \(when($0.when))" } ?? (s == .keyboard ? "Nobody" : "Not used today")).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
         }.padding(12).frame(maxWidth: .infinity).background((on ? s.color : .primary).opacity(on ? 0.14 : 0.05), in: RoundedRectangle(cornerRadius: 12))
@@ -67,7 +67,7 @@ struct LiveView: View {
     private func flow(_ n: String, _ c: Color, _ v: @escaping (Reading) -> Double) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack { Text(n).font(.system(size: 13, weight: .medium)); Spacer(); Text("\(Int(watch.recent.last.map(v) ?? 0))%").font(.system(size: 13, weight: .semibold)).monospacedDigit().modifier(Rolling()) }
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: still || watch.recent.count < 2)) { t in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: still || !watch.liveOpen || watch.recent.count < 2)) { t in
                 Canvas { x, size in
                     let r = watch.recent; guard r.count > 1 else { return }
                     let now = still ? r.last!.time : min(t.date.addingTimeInterval(-1.2), r.last!.time.addingTimeInterval(1))
@@ -87,13 +87,11 @@ struct LiveView: View {
     }
 }
 
-/// A slow, soft pulse for something that is happening right now. Still when Reduce Motion is on.
+/// A slow, soft pulse for something that is happening right now. Still when Reduce Motion is on. The system draws it, so it costs us nothing.
 struct Breathe: ViewModifier {
     let on: Bool
     @Environment(\.accessibilityReduceMotion) private var still
-    func body(content: Content) -> some View {
-        if on && !still { content.phaseAnimator([1.0, 0.45]) { v, o in v.opacity(o) } animation: { _ in .easeInOut(duration: 1.1) } } else { content }
-    }
+    func body(content: Content) -> some View { content.symbolEffect(.pulse, options: .repeating, isActive: on && !still) }
 }
 
 /// Digits roll to their new value, unless Reduce Motion is on.
@@ -118,7 +116,7 @@ struct Ring: View {
                 }.frame(width: 25, height: 25)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 3) {
-                        Text(word).font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize().modifier(Rolling())
+                        Text(word).font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize()
                         if rag != .green { Image(systemName: rag.symbol).font(.system(size: 6.5)).foregroundStyle(rag.color) }
                     }
                     Text(name).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -126,7 +124,7 @@ struct Ring: View {
             }.padding(.horizontal, 4).padding(.vertical, 4).contentShape(Rectangle())
             .background(Color.primary.opacity(picked ? 0.11 : over && pick != nil ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 8))
         }.buttonStyle(.plain).onHover { over = $0 }.help(tip)
-        .animation(still ? nil : .spring(duration: 0.6), value: value)
+        .animation(still ? nil : .easeOut(duration: 0.3), value: (value * 20).rounded())      // only for a change worth seeing
         .accessibilityLabel(name).accessibilityValue(word + (rag == .green ? "" : ", needs attention")).accessibilityHint(pick == nil ? "" : "Ranks apps by \(name)").accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
