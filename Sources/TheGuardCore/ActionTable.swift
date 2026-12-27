@@ -22,6 +22,11 @@ public enum Deed: String, CaseIterable, Sendable {
         case .snoozeHour: return "Snooze for an hour"; case .console: return "Open the console"
         }
     }
+    // The same words with a name or a state in them. The menu, the console and the alerts all take them from here.
+    public static func pause(held: Bool) -> String { held ? "Resume" : Deed.pause.title }
+    public static func ask(_ agent: String?) -> String { "\(Deed.ask.title) \(agent ?? "an agent") about it" }
+    public static func neverPause(kept: Bool) -> String { kept ? "Allow pausing" : Deed.neverPause.title + " it" }
+    public static let quitIt = Deed.quit.title + " it\u{2026}"
     /// Always last, in its own colour, and it always asks first.
     public var quits: Bool { self == .quit || self == .leave }
 }

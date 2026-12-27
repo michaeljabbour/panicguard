@@ -102,7 +102,7 @@ struct MenuBody: View {
     }
 
     private var readings: some View {
-        let r = watch.reading, heat = min(3, max(0, r.heat)), used = 100 - r.freePercent
+        let r = watch.reading, heat = min(3, max(0, r.heat)), used = r.usedPercent
         return HStack(spacing: 4) {
             reading(.reading(.memory), "\(used)%", r.pressure >= 4 || r.freePercent <= 6 ? .red : r.pressure >= 2 || r.freePercent <= 15 ? .amber : .green)
             reading(.reading(.cpu), "\(Int(r.cpu))%", r.cpu >= 90 ? .amber : .green)
@@ -358,17 +358,3 @@ struct Ground: NSViewRepresentable {
 }
 
 struct AITag: View { var body: some View { Text("AI").font(.system(size: 9, weight: .bold)).padding(.horizontal, 4).padding(.vertical, 1).background(Color.primary.opacity(0.13), in: Capsule()).fixedSize().accessibilityLabel("AI app") } }
-
-/// Opens an agent the person already has, with what TheGuard knows.
-struct AskMenu: View {
-    let watch: Watch, topic: String
-    var about: String?, report: String?, short = false
-    @AppStorage("agent") private var last = ""
-    var body: some View {
-        let a = Agent.installed(), first = a.first { $0.name == last } ?? a.first
-        if let first {
-            Menu(short ? "Ask" : "Ask \(first.name)") { Section("Sends app names, readings and reports to its maker") { ForEach(a) { x in Button("Ask \(x.name)") { watch.ask(x, topic, about: about, report: report) } } } } primaryAction: { watch.ask(first, topic, about: about, report: report) }
-                .menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().accessibilityLabel("Ask \(first.name)").help("Opens \(first.name) in your terminal. App names, readings and crash reports leave your Mac if it uses an online model.")
-        }
-    }
-}

@@ -143,7 +143,7 @@ struct AlertCard: View {
             Button("Resume") { watch.dismiss(item.id); watch.resume(a) }.buttonStyle(PlainButton())
             ok
         } else if case .crash = item.kind {
-            Button("See details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
+            Button("See details") { watch.dismiss(item.id); watch.openReports() }.buttonStyle(PlainButton())
             ok
         } else if case .privacy(let a) = item.kind {
             Button("Check access") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())

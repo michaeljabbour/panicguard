@@ -32,6 +32,11 @@ import XCTest
                 let made = ActionMenu.make(l, dark: true).items.filter { !$0.isSeparatorItem }; XCTAssertEqual(made.compactMap { $0.representedObject as? String }, row.more.map(\.rawValue), line: line)
                 for (i, x) in made.enumerated() where Deed(rawValue: x.representedObject as! String)!.quits { XCTAssertEqual(i, made.count - 1); XCTAssertNotNil(x.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)) }
             }
+            /// The console's lists: the same things in the same order, in the table's words.
+            func acts(_ l: [ConsoleAct], _ p: ActionRow.Part, _ line: UInt = #line) {
+                XCTAssertEqual(l.map { $0.deed(in: p) }, row.more, row.name, line: line); XCTAssertEqual(l.map(\.danger), row.more.map(\.quits), "only Quit has its own colour", line: line)
+                for a in l where ![.resume, .allow, .go].contains(a.verb) { XCTAssertTrue(a.title.hasPrefix(a.deed(in: p).title), a.title, line: line) }
+            }
             /// Pointing says something and changes nothing.
             func points(_ s: MenuState.Spot, _ words: String...) { let before = (w.open, m.by, m.shown, m.opened, w.paused, w.apps); let n = m.note(s); XCTAssertNotNil(n, row.name); for x in words { XCTAssertTrue(n!.lines.contains { $0.text.contains(x) }, "\(x) in \(n!)") }
                 m.point(at: s); wait(0.4); XCTAssertEqual(m.hover, s); XCTAssertTrue(before.0 == w.open && before.1 == m.by && before.2 == m.shown && before.3 == m.opened && before.4 == w.paused && before.5 == w.apps, "\(row.name): pointing changed something") }
@@ -61,8 +66,17 @@ import XCTest
                 m.offer(.sense(.screen))[2].run(); XCTAssertTrue(w.always(.screen)); XCTAssertTrue(m.offer(.sense(.screen))[2].ticked); m.offer(.sense(.screen))[2].run(); XCTAssertFalse(w.always(.screen))
             case .alert:
                 var console = 0; w.openConsole = { console += 1 }; let l = Offers.alert(w); same(l); l[0].run(); XCTAssertNotNil(w.snoozedUntil); l[1].run(); XCTAssertEqual(console, 1)
-            case .bundle: same(Offers.app(w.apps[0], w))          // the console uses this same list
-            case .turn, .record, .crash, .report: break           // the console's own tests hold these to the table
+            // In the console and the agents view, the list that is really shown there, for every state it can be in.
+            case .bundle:
+                for held in [false, true] { for kept in [false, true] { var a = w.apps[0]; a.paused = held; let l = ConsoleMenu.bundle(a, agent: "Claude Code", past: false, shielded: kept); acts(l, .bundle)
+                    // The same words as in the menu, for the same app in the same state.
+                    Prefs.d.setVolatileDomain(["protected": kept ? [a.name] : [], "agent": "Claude Code"], forName: UserDefaults.argumentDomain); XCTAssertEqual(l.map(\.title), Offers.app(a, w).map(\.title)) } }
+                acts(ConsoleMenu.bundle(w.apps[0], agent: "Claude Code", past: true), .bundle)
+            case .record, .crash: acts(ConsoleMenu.record("8:01 AM", agent: "Claude Code"), row.part)
+            case .report: acts(ConsoleMenu.report(agent: "Claude Code"), .report)
+            case .turn:
+                for s in [AgentTurn.State.running, .waiting, .held] { for (first, bids) in [(false, true), (true, true), (false, false)] { var t = AgentTurn(id: 1, agent: "Codex", why: "", mb: 100, state: s); t.first = first; t.mayBid = bids; let l = AgentWords.choices(t)
+                    XCTAssertEqual(l.map { c in c.act.map { Deed(rawValue: $0.rawValue)! } ?? .hold }, row.more, "\(s)"); if s == .running, !first, bids { XCTAssertEqual(l.map(\.title), row.more.map(\.title)) } } }
             }
         }
     }

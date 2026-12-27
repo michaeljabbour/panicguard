@@ -11,6 +11,7 @@ struct LineSpec: Identifiable, Equatable {
     var trend: [Double]?, height = 0.0    // 0 to 1 each. The line rises into this chart, `height` points tall
     var strands = 1                       // more than one twists into a cord
     var glides = false, start: CGFloat?   // moves to a new height instead of jumping. A new line sets out from `start`
+    var like: Double?, behind = 0.0       // lines of one app move together
 }
 
 /// Remembers how each line is moving. Keep one per window in a `@State`.
@@ -50,7 +51,7 @@ final class LineModel {
     /// The points of one line now. With `still` it is straight, or its chart.
     func points(_ l: LineSpec, at now: Date, still: Bool, strand: Int = 0) -> [CGPoint] {
         let s = slot(l.id), e = ease[s] ?? Ease(), t = now.timeIntervalSince(began), n = Lines.points
-        kernel.offsets(s, Float(t) + Float(strand) * 0.7, swing: still ? 0 : Float(e.swing), &buffer)
+        kernel.offsets(s, Float(t) + Float(strand) * 0.7, swing: still ? 0 : Float(e.swing), like: l.like.map { Float($0) }, behind: Float(l.behind), &buffer)
         let dx = l.to.x - l.from.x, dy = l.to.y - l.from.y, len = max(1, hypot(dx, dy))
         let count = l.strands > 1 ? 97 : n, amp = l.strands > 1 ? 1.6 + l.width * 0.5 : 0
         let drift = l.glides ? (e.y ?? l.from.y) - l.from.y : 0
@@ -75,7 +76,9 @@ struct LineField: View {
     private struct Look: Hashable { let width: Double, color: Color }
 
     var body: some View {
-        let still = reduce || !movement, moving = visible && !still && (awake > 0 || lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
+        // "When touched" holds the lines still until someone points at them. Reduce Motion holds them always.
+        let still = reduce, lines = movement ? self.lines : self.lines.map { var l = $0; l.swing = 0; return l }
+        let moving = visible && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { frame in
             Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
                 let now = still || !moving ? Date() : frame.date
@@ -85,7 +88,7 @@ struct LineField: View {
                 for l in lines { for s in 0..<max(1, l.strands) { paths[Look(width: l.width, color: l.color), default: Path()].addLines(model.points(l, at: now, still: still, strand: s)) } }
                 for (k, p) in paths { c.stroke(p, with: .color(k.color), style: StrokeStyle(lineWidth: k.width, lineCap: .round, lineJoin: .round)) }
                 for l in lines {
-                    if l.bead { let f = still ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(l.beadRim)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
+                    if l.bead { let f = still || !movement ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(l.beadRim)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
                     let f = model.felt(l.id); if f > 0.02 {
                         let q = model.points(l, at: now, still: true), z = q[Int((l.feltAt * Double(q.count - 1)).rounded())], x = l.from.x + (l.to.x - l.from.x) * l.feltAt, y = z.y - (1 - f) * 16        // on the line, even when it's raised
                         c.opacity = min(1, f * 1.4); c.fill(Path(roundedRect: CGRect(x: x - l.feltSize.width / 2, y: y - l.feltSize.height / 2, width: l.feltSize.width, height: l.feltSize.height), cornerRadius: 2), with: .color(l.feltColor)); c.opacity = 1
@@ -102,5 +105,5 @@ struct LineField: View {
     static let touched = Notification.Name("theguard.line.touched")
     /// Call this, not the model, when the pointer crosses a line.
     static func touch(_ m: LineModel, _ id: String, at: Double, pull: Double = 6) { m.pluck(id, at: at, pull: pull); NotificationCenter.default.post(name: touched, object: m) }
-    private func rouse(_ s: Double) { guard !reduce, movement else { return }; awake += 1; DispatchQueue.main.asyncAfter(deadline: .now() + s) { awake = max(0, awake - 1) } }
+    private func rouse(_ s: Double) { guard !reduce else { return }; awake += 1; DispatchQueue.main.asyncAfter(deadline: .now() + s) { awake = max(0, awake - 1) } }
 }

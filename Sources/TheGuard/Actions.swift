@@ -23,11 +23,11 @@ struct PartAction: Identifiable {
     static func app(_ a: AppLoad, _ w: Watch) -> [PartAction] {
         let kept = Prefs.protected.contains(a.name), ask = agent
         return [
-            PartAction(.pause, a.paused ? "Resume" : "Pause", hint: a.paused || a.can_pause ? "Space" : "Protected", tip: a.why_not ?? "", on: a.paused || a.can_pause) { w.toggle(a) },
-            PartAction(.ask, ask.map { "Ask \($0.name) about it" } ?? "Ask an agent about it", tip: ask == nil ? "No agent is installed." : sends, on: ask != nil) { if let ask { w.ask(ask, "What is the app named under 'about' doing on my Mac, and is it normal?", about: a.name) } },
+            PartAction(.pause, Deed.pause(held: a.paused), hint: a.paused || a.can_pause ? "Space" : "Protected", tip: a.why_not ?? "", on: a.paused || a.can_pause) { w.toggle(a) },
+            PartAction(.ask, Deed.ask(ask?.name), tip: ask == nil ? "No agent is installed." : sends, on: ask != nil) { if let ask { w.ask(ask, "What is the app named under 'about' doing on my Mac, and is it normal?", about: a.name) } },
             PartAction(.reveal, on: a.bundlePath != nil) { if let p = a.bundlePath, !w.demo { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: p)]) } },
-            PartAction(.neverPause, kept ? "Allow pausing" : "Never pause it", on: kept || a.why_not == nil) { w.protect(a.name, !kept) },
-            PartAction(.quit, "Quit it\u{2026}", on: a.paused || w.canQuit(a)) { w.askToQuit(a) },
+            PartAction(.neverPause, Deed.neverPause(kept: kept), on: kept || a.why_not == nil) { w.protect(a.name, !kept) },
+            PartAction(.quit, Deed.quitIt, on: a.paused || w.canQuit(a)) { w.askToQuit(a) },
         ]
     }
     static func mark(_ w: Watch, open: @escaping () -> Void, settings: @escaping () -> Void) -> [PartAction] {
@@ -320,7 +320,7 @@ struct Note: Equatable {
         let r = watch.reading, more = "Right-click for more."
         func one(_ g: Note.Sign, _ t: String, _ h: String) -> Note { Note(lines: [.init(sign: g, text: t)], hint: h) }
         switch s {
-        case .reading(.memory): return one(.thick(5), "\(Words.size(UInt64(Double(watch.totalMB) * Double(100 - r.freePercent) / 100) << 20)) of \(Words.size(UInt64(watch.totalMB) << 20)) in use", "Click to rank apps by it. " + more)
+        case .reading(.memory): return one(.thick(5), "\(Words.size(r.usedBytes ?? UInt64(Double(watch.totalMB) * Double(r.usedPercent) / 100) << 20)) of \(Words.size(UInt64(watch.totalMB) << 20)) in use", "Click to rank apps by it. " + more)
         case .reading(.cpu): return one(.wave(5), "\(Int(r.cpu))% of the processor is busy", "Click to rank apps by it. " + more)
         case .reading(.gpu): return one(.wave(5), "\(Int(r.gpu))% of the graphics is busy", "Click to rank apps by it. " + more)
         case .heat: return one(.flat, ["Temperature is normal", "Warm, which is normal when working", "Hot, so it has slowed down to cool", "Too hot. Save your work and give it air"][min(3, max(0, r.heat))], more)

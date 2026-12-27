@@ -45,20 +45,6 @@ import SwiftUI
         return w
     }
 
-    static func sampleConsole() -> ConsoleModel {
-        let m = ConsoleModel(folder: nil), now = Date()
-        func d(_ k: Diagnostic.Kind, _ n: String, _ ago: Double, _ a: String? = nil) -> Diagnostic { Diagnostic(file: "/example/\(n)-\(ago)", date: now.addingTimeInterval(-ago * 3600), kind: k, name: n, program: n, amount: a, span: 3400) }
-        m.reports = [d(.macCrash, "macOS", 1), d(.appCrash, "Blender", 20), d(.appCrash, "Blender", 40), d(.heavyDisk, "Spotlight search", 2, "2.1 GB"), d(.heavyProcessor, "Photos", 5, "90 seconds")]
-        var v: [Sample] = []
-        for i in 0..<720 {
-            let x = Double(i), t = now.addingTimeInterval((x - 720) * 120); if i > 500 && i < 520 { continue }
-            let free = i > 380 && i < 410 ? 9 : 66 - Int(8 * sin(x / 60)); var r = Reading(time: t, freePercent: free, pressure: free < 12 ? 2 : 1, cpu: i > 560 && i < 610 ? 88 : 28 + 20 * sin(x / 23) + 9 * sin(x / 5), gpu: 24 + 18 * cos(x / 41)); r.swapUsed = 0
-            v.append(Sample(r, apps: [Usage(name: "Blender", bundlePath: nil, memory: UInt64(2 << 30) + UInt64(max(0, i - 520)) * 24 << 20), Usage(name: "Safari", bundlePath: nil, memory: 3 << 30)]))
-        }
-        let from = now.addingTimeInterval(-86_400); m.points = ConsoleModel.thin(v, from: from, to: now); m.range = from...now; m.trends = Trend.find(v, crashes: [now.addingTimeInterval(-219 * 120)])
-        m.same = "Both crashes took exactly the same path through macOS, so it's one problem happening again, not several."
-        m.period = .day; m.loaded = true; return m
-    }
     static func write<V: View>(_ v: V, _ url: URL, scale: CGFloat = 2) {
         let host = NSHostingView(rootView: v), size = host.fittingSize
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -72,9 +58,9 @@ import SwiftUI
     }
     static func snapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        StudioMenu.pictures(to: dir)
+        StudioMenu.pictures(to: dir); StudioAgents.pictures(to: dir)
         NSApp.appearance = NSAppearance(named: .aqua)
-        for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.calm), tab: i).frame(width: 900, height: 640).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
+        ConsoleStudio.snapshots(to: dir)
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
     }
     static func icon(to url: URL) {

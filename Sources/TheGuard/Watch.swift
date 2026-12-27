@@ -56,7 +56,7 @@ struct AlertItem: Identifiable {
 
     let demo: Bool
     let folder: URL
-    var openConsole: () -> Void = {}
+    var openConsole: () -> Void = {}, openReports: () -> Void = {}
     private var pauser: Pauser?
     private var policy = Policy()
     /// Whether anyone can see the numbers. Read from the sensors' queue.
