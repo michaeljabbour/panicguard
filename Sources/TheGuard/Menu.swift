@@ -88,7 +88,9 @@ struct MenuPanel: View {
 
     private var list: some View {
         // Paused apps first: they are waiting for an answer.
-        let sorted = watch.apps.filter(\.paused) + watch.apps.filter { !$0.paused }, shown = Array(sorted.prefix(more ? 20 : 8))
+        // Then apps, and anything heavy. Quiet background services wait behind Show More.
+        let quiet: (AppLoad) -> Bool = { !$0.can_pause && $0.bundlePath == nil && $0.rag == .green }
+        let rest = watch.apps.filter { !$0.paused }, sorted = watch.apps.filter(\.paused) + rest.filter { !quiet($0) } + rest.filter(quiet), shown = Array(sorted.prefix(more ? 20 : 8))
         return VStack(spacing: 0) {
             if shown.isEmpty { Text("Looking…").font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80) }
             ForEach(shown) { a in

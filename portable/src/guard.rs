@@ -51,7 +51,7 @@ pub fn run(only_for: Option<u64>) {
     let mut met: HashSet<String> = fs::read(state_file().with_file_name("met.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (mut using, mut policy, begin) = (HashSet::new(), Policy::default(), Instant::now());
     loop {
-        let s = snapshot(12); let p = s["memory_pressure"].as_str().unwrap_or("normal").to_string();
+        let s = snapshot(60); let p = s["memory_pressure"].as_str().unwrap_or("normal").to_string();
         match policy.step(begin.elapsed().as_secs(), &p) {
             Some(Do::Pause) => emergency(),
             Some(Do::Warn) => { let a = &s["apps"][0]["name"]; desk::tell("Memory is getting low", &format!("{} is using the most. Quit it if you don't need it.", a.as_str().unwrap_or("Something"))) }

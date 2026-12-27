@@ -9,11 +9,17 @@ impl Menu {
         Menu { rag: t(&s["rag"]), summary: t(&s["summary"]), figures: format!("Memory {}%   CPU {}%", s["memory_percent"], s["cpu_percent"]),
             privacy: match s["privacy"].as_array() { None => vec!["Can't see camera or mic use here".into()], Some(a) if a.is_empty() => vec!["Nothing is using your camera or mic".into()],
                 Some(a) => a.iter().map(|x| format!("{} is using your {}{}", t(&x["app"]), t(&x["uses"]), if x["ai"] == true { " (AI)" } else { "" })).collect() },
-            apps: s["apps"].as_array().into_iter().flatten().take(10).map(|a| {
+            apps: pick(s).into_iter().map(|a| {
                 let dot = match (a["paused"] == true, a["rag"].as_str()) { (true, _) => "\u{23f8}", (_, Some("red")) => "\u{1f6d1}", (_, Some("amber")) => "\u{1f536}", _ => "\u{1f7e2}" };      // a shape each, not only a colour
                 let busy = a["cpu_percent"].as_u64().unwrap_or(0); let fig = if busy >= 50 { format!("{busy}% CPU") } else { size(a["memory_mb"].as_u64().unwrap_or(0)) };
                 (t(&a["name"]), format!("{dot} {}   {fig}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents }
     }
+}
+/// Apps you can act on come first. System services only earn a place when they're heavy, plus the top two so nothing big is hidden.
+fn pick(s: &Value) -> Vec<&Value> {
+    let all: Vec<&Value> = s["apps"].as_array().into_iter().flatten().collect(); let mine = |a: &&Value| a["paused"] == true || a["can_pause"] == true;
+    let mut fixed = 0; let locked = all.iter().copied().filter(|a| !mine(a) && { fixed += 1; fixed <= 2 || a["rag"] != "green" }).take(5).collect::<Vec<_>>();
+    all.iter().copied().filter(mine).take(8).chain(locked).collect()
 }
 fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA: a shield, tinted by how things are
     let c: [u8; 3] = match rag { "red" => [230, 60, 55], "amber" => [245, 150, 40], _ => [70, 190, 100] };
@@ -116,6 +122,11 @@ pub use imp::*;
             "apps":[{"name":"Big","rag":"red","memory_mb":9800,"cpu_percent":3,"paused":false,"can_pause":true},{"name":"Held","rag":"green","memory_mb":300,"cpu_percent":0,"paused":true,"can_pause":false}]});
         let m = Menu::from(&s, vec![]); assert_eq!(m.figures, "Memory 88%   CPU 5%"); assert_eq!(m.privacy, ["Claude is using your microphone (AI)"]);
         assert!(m.apps[0].1.ends_with("Big   9.6 GB") && m.apps[0].3); assert!(m.apps[1].1.starts_with('\u{23f8}') && m.apps[1].2);
+    }
+    #[test] fn services_dont_crowd_out_apps() {
+        let mut v: Vec<Value> = (0..20).map(|i| serde_json::json!({"name": format!("service{i}"), "rag": if i == 9 { "amber" } else { "green" }, "paused": false, "can_pause": false})).collect();
+        v.push(serde_json::json!({"name": "Mine", "rag": "green", "paused": false, "can_pause": true}));
+        let m = Menu::from(&serde_json::json!({"apps": v}), vec![]); assert_eq!(m.apps.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["Mine", "service0", "service1", "service9"]);
     }
     #[test] fn unknown_is_not_nobody() { assert_eq!(Menu::from(&serde_json::json!({}), vec![]).privacy, ["Can't see camera or mic use here"]); }
     #[test] fn icon_is_the_right_size() { assert_eq!(picture("red").len(), 32 * 32 * 4); }
