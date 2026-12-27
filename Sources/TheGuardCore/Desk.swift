@@ -24,7 +24,7 @@ public final class Desk {
     /// Who is asking, and how things stand. Call it off the main thread.
     public static let verbs: Set<String> = ["hello", "claim", "renew", "release", "turns"]
     public static func prepare(_ q: Line.Request, pid: Int32, _ f: Families) -> Caller? {
-        guard let a = f.agent(of: pid, connects: q.verb == "hello") else { return nil }
+        guard let a = f.agent(of: pid, connects: q.verb == "hello", q.verb == "turns" ? .looks : .takesPart) else { return nil }
         return Caller(agent: a, families: q.verb == "claim" ? f.sample() : [:], usedMB: q.verb == "claim" ? Families.usedMB() : nil)
     }
     public func answer(_ q: Line.Request, _ c: Caller, now: Int) -> Reply {
@@ -51,8 +51,8 @@ public final class Desk {
 
     public func tick(_ now: Int, _ f: [UInt64: Family], usedMB: Int?, short: Bool, freeMB: Int) {
         agents.tick(now, f, .init(usedMB: usedMB, short: short, freeMB: freeMB)); last = f
-        // Work that is on hold can start more. That is held too.
-        for k in agents.known where agents.hold(of: k) != nil && holds.values.contains(k) { freeze(k, again: true) }
+        // Someone on hold can start more, even if there was nothing to freeze before. That is held too.
+        for k in agents.known where agents.hold(of: k) != nil { freeze(k, again: true) }
         for (id, k) in holds where pauser()?.paused.contains(where: { $0.id == id }) != true { holds[id] = nil; if !holds.values.contains(k) { agents.ended(k) } }
         for (id, _) in apps where pauser()?.paused.contains(where: { $0.id == id }) != true { apps[id] = nil }
         perform(now); let m = agents.drainMinutes(); if !m.isEmpty { save { $0.add(m) } }
@@ -81,17 +81,18 @@ public final class Desk {
     @discardableResult private func freeze(_ k: UInt64, again: Bool = false) -> PausedApp? {
         guard let p = pauser(), let by = agents.hold(of: k), let f = families.sample()[k] ?? last[k] else { return nil }
         // Only work that is worth stopping, unless a person asked. In an emergency even the app in front may be part of it.
-        let asked = by == .person, spare = by == .emergency ? [] : inUse()
+        let asked = by == .person, spare = by == .emergency ? [] : f.around(inUse())
         let c = f.holdable(protected: shield(), excluding: p.pids.union(spare), all: asked)
         guard let c, asked || again || by == .emergency || c.0.memory >= UInt64(Agents.heavy) << 20 else { if !again { agents.held(k, nil, mb: 0) }; return nil }
-        if again, let id = holds.first(where: { $0.value == k })?.key { if p.extend(id, with: c.only) { moved() }; return nil }
+        if again, let id = holds.first(where: { $0.value == k })?.key { guard p.extend(id, with: c.only) else { return nil }; moved(); return p.paused.first { $0.id == id } }
         guard let a = p.pause(c.0, askedBy: by == .emergency ? nil : by == .person ? "You" : "TheGuard", only: c.only) else { agents.held(k, nil, mb: 0); return nil }
         holds[a.id] = k; if let more = families.sample()[k]?.holdable(protected: shield(), excluding: p.pids.union(spare), all: asked) { p.extend(a.id, with: more.only) }       // whatever it started in the meantime
         agents.held(k, a.name, mb: Int(a.memory >> 20)); moved(); return p.paused.first { $0.id == a.id }
     }
     private func letGo(_ k: UInt64) { for (id, o) in holds where o == k { holds[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a) } }; moved() }
     private func giveBack(_ k: UInt64) {
-        for (id, o) in apps where o.key == k { apps[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a); moved(); agents.note("\(o.who) finished, and let \(a.name) go.") } }
+        for (id, o) in apps where o.key == k { apps[id] = nil; if agents.hold(of: k) != nil, let a = pauser()?.paused.first(where: { $0.id == id }), isOwn(a, k) { holds[id] = k; continue }        // its own work, and that is on hold
+            if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a); moved(); agents.note("\(o.who) finished, and let \(a.name) go.") } }
     }
 
     // MARK: an emergency
@@ -99,6 +100,7 @@ public final class Desk {
     /// Agents give way before apps do. Lowest bidder first, then everyone. Waits for no answer, starts no program, and writes only what every pause writes.
     /// Returns what it froze. Nothing means no agent has anything left to give, so the apps are next.
     public func emergency(_ now: Int, everyone: Bool = false) -> [PausedApp] {
+        let more = agents.known.filter { agents.hold(of: $0) != nil }.compactMap { freeze($0, again: true) }; if !more.isEmpty { return more }      // on hold already, and still found something to run
         for _ in 0..<20 { let k = agents.emergency(now, everyone: everyone); if k.isEmpty { return [] }; let a = k.compactMap { freeze($0) }; if !a.isEmpty { return a } }      // someone with nothing to hold shouldn't cost any time
         return []
     }
@@ -111,7 +113,7 @@ public final class Desk {
         if mine(a, c) { return nil }
         if resumed.contains(where: { $0.app == c.name && $0.who == a.name }) { agents.refusedPause(a, app: c.name, undoes: true, now: now); perform(now); return Reply(false, "refused", "The person resumed \(c.name) a few minutes ago. Leave it alone.") }
         if last.values.contains(where: { f in f.agent.id != a.id && f.kin.contains { c.pids.contains($0.pid) } }) { return Reply(false, "refused", "That is another agent’s work. Claim what you need instead.") }
-        if let used, used < 600 { agents.refusedPause(a, app: c.name, undoes: false, now: now); perform(now); return Reply(false, "refused", "The person is using \(c.name).") }
+        if let used, used < 600 { agents.refusedPause(a, app: c.name, undoes: false, now: now); perform(now); return Reply(false, "refused", used < 5 ? "The person is using \(c.name)." : "The person may have used \(c.name) in the last ten minutes.") }
         return nil
     }
     /// Its own work, which it may always hold.
@@ -121,7 +123,9 @@ public final class Desk {
     /// It lets go by itself when its claim is over.
     public func hasClaim(_ a: AgentID) -> Bool { agents.notes(for: a.id).contains { $0.yours && $0.state == "running" } }
     public func own(_ p: PausedApp, by a: AgentID) { apps[p.id] = (a.id, a.name) }
-    public func mayResume(_ p: PausedApp, _ a: AgentID) -> Bool { apps[p.id]?.key == a.id }
+    /// Only what it paused itself. While its work is on hold, its own work stays where it is.
+    public func mayResume(_ p: PausedApp, _ a: AgentID) -> Bool { apps[p.id]?.key == a.id && (agents.hold(of: a.id) == nil || !isOwn(p, a.id)) }
+    private func isOwn(_ p: PausedApp, _ k: UInt64) -> Bool { (families.sample()[k] ?? last[k])?.work.contains { p.members[$0.pid] == $0.start } ?? false }
 
     /// The person resumed something. If an agent paused it, that agent leaves it alone for ten minutes. If it was an agent's work, it carries on.
     public func personResumed(_ p: PausedApp, now: Int) {

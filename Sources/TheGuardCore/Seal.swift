@@ -9,7 +9,7 @@ import Foundation
 public final class Seal: @unchecked Sendable {
     public enum Part: String, Codable, Sendable, CaseIterable { case settings, rubric, record }
     struct Sum: Codable, Equatable { var size: Int, sha: String }
-    struct Kept: Codable { var seen: Int, settings: [String: String], rubric: String, record: Sum, before: Sum?, changed: Set<Part> }
+    struct Kept: Codable { var seen: Int, settings: [String: String], rubric: String, rubricBefore: String? = nil, record: Sum, before: Sum?, changed: Set<Part> }
 
     private let folder: URL, read: () -> [String: String], limit: Int, now: () -> Int
     private let lock = NSRecursiveLock()
@@ -38,18 +38,22 @@ public final class Seal: @unchecked Sendable {
     private func url(_ n: String) -> URL { folder.appendingPathComponent(n) }
     private func mark(_ n: String) -> Mark? { var s = stat(); return stat(url(n).path, &s) == 0 ? Mark(node: s.st_ino, size: s.st_size, at: s.st_mtimespec.tv_sec, ns: s.st_mtimespec.tv_nsec) : nil }
     private func data(_ n: String) -> Data? { try? Data(contentsOf: url(n)) }
-    private func write(_ d: Data, _ n: String) { try? d.write(to: url(n), options: .atomic); chmod(url(n).path, 0o600); marks[n] = mark(n) }
+    @discardableResult private func write(_ d: Data, _ n: String) -> Bool { let ok = (try? d.write(to: url(n), options: .atomic)) != nil; chmod(url(n).path, 0o600); marks[n] = mark(n); return ok }
     private static let rubricFile = "rubric.json", recordFile = "record.jsonl", sealFile = "seal.json"
     private static func sum(_ d: Data) -> Sum { Sum(size: d.count, sha: hex(SHA256.hash(data: d))) }
     private static func hex(_ h: SHA256.Digest) -> String { h.map { String(format: "%02x", $0) }.joined() }
 
-    private func save() {
+    @discardableResult private func save() -> Bool {
         kept.seen = now(); let e = JSONEncoder(); e.outputFormatting = .sortedKeys
-        guard let d = try? e.encode(kept) else { return }
-        sealed = d; write(d, Self.sealFile)
+        guard let d = try? e.encode(kept), write(d, Self.sealFile) else { return false }
+        sealed = d; return true
     }
-    /// Every version is kept, by number.
-    private func put(_ r: Rubric) { rubric = r; kept.rubric = String(decoding: r.file, as: UTF8.self); let v = "rubric-\(r.version).json"; if data(v) != r.file { write(r.file, v) }; save(); write(r.file, Self.rubricFile) }
+    /// Every version is kept, by number. The seal goes first and knows both, so a crash or a full disk in between looks like nobody's doing.
+    private func put(_ r: Rubric) {
+        rubric = r; let new = String(decoding: r.file, as: UTF8.self); if new != kept.rubric { kept.rubricBefore = kept.rubric; kept.rubric = new }
+        let v = "rubric-\(r.version).json"; if data(v) != r.file { write(r.file, v) }
+        if save(), write(r.file, Self.rubricFile), kept.rubricBefore != nil { kept.rubricBefore = nil; save() }
+    }
 
     // MARK: starting
 
@@ -59,7 +63,7 @@ public final class Seal: @unchecked Sendable {
         var bad: Set<Part> = []
         if let s, let k = try? JSONDecoder().decode(Kept.self, from: s) {
             kept = k; bad = k.changed; rubric = Rubric.read(Data(k.rubric.utf8)) ?? .shipped
-            if file != Data(k.rubric.utf8) { bad.insert(.rubric); keepAltered(file) }
+            if file != Data(k.rubric.utf8), k.rubricBefore.map({ Data($0.utf8) == file ?? Data() }) != true { bad.insert(.rubric); keepAltered(file) }
             // Written ahead of the record, so whichever came last before a crash is recognised, and so is a line cut short.
             let r = Self.sum(rec), torn = k.before.map { b in rec.count > b.size && rec.count < k.record.size && Self.sum(rec.prefix(b.size)) == b } ?? false
             if r != k.record, r != k.before, !torn { bad.insert(.record) }
@@ -96,7 +100,9 @@ public final class Seal: @unchecked Sendable {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys
         let d = m.reduce(into: Data()) { if let x = try? e.encode($1) { $0.append(x); $0.append(10) } }
         if size + d.count > limit { rewrite(); return }
-        kept.before = kept.record; hash.update(data: d); size += d.count; kept.record = Sum(size: size, sha: Self.hex(hash.finalize())); save()
+        let was = (kept.before, kept.record, hash, size)
+        kept.before = kept.record; hash.update(data: d); size += d.count; kept.record = Sum(size: size, sha: Self.hex(hash.finalize()))
+        guard save() else { (kept.before, kept.record, hash, size) = was; return }        // a line the seal doesn't know would look like someone else's
         let u = url(Self.recordFile)
         if !FileManager.default.fileExists(atPath: u.path) { FileManager.default.createFile(atPath: u.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
         if let h = try? FileHandle(forWritingTo: u), (try? h.seekToEnd()) != nil, (try? h.write(contentsOf: d)) != nil { fsync(h.fileDescriptor); try? h.close(); marks[Self.recordFile] = mark(Self.recordFile) }
@@ -107,7 +113,9 @@ public final class Seal: @unchecked Sendable {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys; var lines: [Data] = [], n = 0
         for m in minutes.reversed() { guard let x = try? e.encode(m), n + x.count < limit / 2 else { break }; lines.append(x + [10]); n += x.count + 1 }
         minutes = Array(minutes.suffix(lines.count)); let d = lines.reversed().reduce(into: Data()) { $0.append($1) }
-        kept.before = kept.record; hash = SHA256(); hash.update(data: d); size = d.count; kept.record = Sum(size: size, sha: Self.hex(hash.finalize())); save()
+        let was = (kept.before, kept.record, hash, size)
+        kept.before = kept.record; hash = SHA256(); hash.update(data: d); size = d.count; kept.record = Sum(size: size, sha: Self.hex(hash.finalize()))
+        guard save() else { (kept.before, kept.record, hash, size) = was; return }
         write(d, Self.recordFile); if data(Self.recordFile) != d { believe() }
     }
     private func believe() { let d = data(Self.recordFile) ?? Data(); hash = SHA256(); hash.update(data: d); size = d.count; kept.before = nil; kept.record = Sum(size: size, sha: Self.hex(hash.finalize())); save(); marks[Self.recordFile] = mark(Self.recordFile) }
