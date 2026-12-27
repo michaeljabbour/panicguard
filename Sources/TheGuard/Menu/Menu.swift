@@ -40,7 +40,7 @@ struct MenuBody: View {
             scrolling(rows).zIndex(1)
             if let v = watch.newer { Button { NSWorkspace.shared.open(Updates.page) } label: { Label("Version \(v) is available", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
             footer.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 9)
-        }.font(.system(size: 13)).background(Ground(color: NSColor(p.ground), dark: p.finish.isDark)).background(Beside(note: state.hover.flatMap(state.note), palette: p) { state.hover.flatMap(state.beside) }).animation(settle, value: state.key).animation(settle, value: state.day)
+        }.font(.system(size: 13)).background(Ground(color: NSColor(p.ground), dark: p.finish.isDark)).animation(settle, value: state.key).animation(settle, value: state.day)
     }
 
     // MARK: the top
@@ -91,7 +91,7 @@ struct MenuBody: View {
                 .background(on ? Self.sunk(p.finish, g) ? p.deep : p.wash : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         }.buttonStyle(.plain).overlay(ring(s)).onHover { state.point(at: $0 ? s : nil) }
             .accessibilityLabel(name).accessibilityValue(state.says(s) + (g == .green ? "" : ", needs attention")).accessibilityAddTraits(on ? .isSelected : [])
-            .offers({ state.offer(s) }) { state.anchor(s, $0) }
+            .offers({ state.offer(s) }, facts: { state.facts(s) }) { state.anchor(s, $0) }
     }
 
     /// On rust, the lighter tile would leave brass too faint to read, so there the tile is darker instead.
@@ -108,7 +108,7 @@ struct MenuBody: View {
                         SenseMark(sense: x).stroke(filled ? p.ground : using || x == s ? p.ink : p.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)).frame(width: 15, height: 15).frame(width: 26, height: 26)
                             .background(filled ? p.ink : x == s ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                     }.buttonStyle(.plain).overlay(ring(spot, 7).padding(-1)).onHover { state.point(at: $0 ? spot : nil) }
-                        .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == s ? .isSelected : []).offers({ state.offer(spot) }) { state.anchor(spot, $0) }
+                        .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == s ? .isSelected : []).offers({ state.offer(spot) }, facts: { state.facts(spot) }) { state.anchor(spot, $0) }
                 }
                 Button { state.click(.who) } label: {
                     HStack(spacing: 4) {
@@ -209,7 +209,7 @@ struct MenuBody: View {
             }.padding(.top, 2).padding(.leading, 16 + r.inset).padding(.trailing, 8).frame(height: 31)
             if open { details(a).padding(.leading, 16 + r.inset).padding(.trailing, 16).padding(.top, 61 + max(0, r.width - 7)).transition(.opacity) }
         }.frame(width: MenuPanel.width, height: r.height, alignment: .top).overlay(ring(spot).padding(.leading, 8 + r.inset).padding(.trailing, 8).padding(.bottom, 1).allowsHitTesting(false))
-            .overlay(RightClick(dark: p.finish.isDark, offer: { state.offer(spot) }, made: { state.anchor(spot, $0) }).accessibilityHidden(true))
+            .overlay(RightClick(dark: p.finish.isDark, offer: { state.offer(spot) }, facts: { state.facts(spot) }, made: { state.anchor(spot, $0) }).accessibilityHidden(true))
     }
     private func details(_ a: AppLoad) -> some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -235,7 +235,7 @@ struct MenuBody: View {
             }.padding(.top, 2).padding(.leading, 16).padding(.trailing, 8).frame(height: 31).contentShape(Rectangle())
         }.buttonStyle(.plain).frame(height: 36, alignment: .top).overlay(ring(r.spot).padding(.horizontal, 8).padding(.bottom, 1))
             .accessibilityLabel("\(g.title), \(apps.count == 1 ? "1 app" : "\(apps.count) apps"), \(state.by.total(apps))\(held ? ", one is paused" : worst == .green ? "" : ", " + worst.word)").accessibilityHint(open ? "Closes" : "Opens")
-            .offers({ state.offer(r.spot) }) { state.anchor(r.spot, $0) }
+            .offers({ state.offer(r.spot) }, facts: { state.facts(r.spot) }) { state.anchor(r.spot, $0) }
     }
 
     private var footer: some View {
@@ -243,6 +243,7 @@ struct MenuBody: View {
             button(.console) { Text("Console") }.help("Reports and history")
             button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help("No warnings for an hour. Emergencies still get through.")
             Spacer()
+            button(.sound) { Image(systemName: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 10)).foregroundStyle(LineSound.on ? p.ink : p.quiet).frame(width: 14) }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
             button(.settings) { Text("Settings") }
             button(.quit) { Text("Quit") }.help("Resumes anything that is paused")
         }.font(.system(size: 12.5, weight: .medium))

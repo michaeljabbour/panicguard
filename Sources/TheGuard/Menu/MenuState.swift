@@ -26,17 +26,16 @@ struct KeyCatcher: NSViewRepresentable {
     func updateNSView(_ v: V, context: Context) { v.press = press }
 }
 
-/// What pointing at something says.
-struct Note: Equatable {
+/// What a right-click says about something, above what it offers.
+struct Facts: Equatable {
     enum Sign: Equatable { case thick(Double), wave(Double), flat, felt, bead }
     struct Line: Equatable { let sign: Sign, text: String }
-    var lines: [Line], hint: String
-    var height: Double { 40 + Double(lines.count) * 20 }
+    var title: String, lines: [Line]
 }
 
 /// Everything the open menu remembers and does. The views only draw it, so the tests can drive it without a screen.
 @MainActor final class MenuState: ObservableObject {
-    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, console, snooze, settings, quit }
+    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, console, snooze, sound, settings, quit }
     let watch: Watch
     var close: () -> Void = {}, openSettings: () -> Void = {}
     @Published var picked: Measure?
@@ -133,6 +132,7 @@ struct Note: Equatable {
         case .more: more.toggle()
         case .console: watch.openConsole()
         case .snooze: watch.snooze(!snoozed)
+        case .sound: LineSound.turn(!LineSound.on); objectWillChange.send()
         case .settings: openSettings()
         case .quit: NSApp.terminate(nil)
         }
@@ -157,13 +157,11 @@ struct Note: Equatable {
         }
     }
     func view(_ s: Spot) -> NSView? { anchors[s]?() }
-    /// What a note stands level with. A pause button belongs to its app's row.
-    func beside(_ s: Spot) -> NSView? { if case .pause(let n) = s { return view(.app(n)) }; return view(s) }
     func anchor(_ s: Spot, _ v: RightClick.V) { anchors[s] = { [weak v] in v } }
 
     // MARK: point
 
-    /// Waits a third of a second, so passing over a line says nothing. Moving on from one note to the next is quicker.
+    /// Waits a third of a second, so passing over a line changes nothing. Moving on from one to the next is quicker.
     func point(at s: Spot?) {
         guard s != wanted else { return }; wanted = s; wait?.cancel()
         let w = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { if self?.hover != s { self?.hover = s } } }; wait = w
@@ -176,31 +174,35 @@ struct Note: Equatable {
         if let r, case .app(let a) = r.kind { point(at: isOpen(a) && p.y > r.top + 36 ? nil : p.x > 276 && (a.paused || a.can_pause) ? .pause(a.name) : isOpen(a) ? nil : .app(a.name)) } else if let r, case .group = r.kind { point(at: r.spot) } else { point(at: nil) }
         LineField.drag(lines, from: was, to: p, rows.compactMap { r in if case .more = r.kind { return nil }; return .init(r.id, CGPoint(x: 16 + r.inset, y: r.line), CGPoint(x: MenuPanel.width - 16, y: r.line), r.width) })
     }
-    func note(_ s: Spot) -> Note? {
-        let r = watch.reading, more = "Right-click for more."
-        func one(_ g: Note.Sign, _ t: String, _ h: String) -> Note { Note(lines: [.init(sign: g, text: t)], hint: h) }
+    func facts(_ s: Spot) -> Facts? {
+        let r = watch.reading
+        func most(_ m: Measure) -> [Facts.Line] { watch.apps.filter { !$0.paused && m.of($0) > 0 }.sorted { (m.of($0), $1.name) > (m.of($1), $0.name) }.prefix(3).map { .init(sign: m == .memory ? .thick(thick($0)) : .wave(2), text: "\($0.name), \(m.word($0))") } }
         switch s {
-        case .reading(.memory): return one(.thick(5), "\(Words.size(r.usedBytes ?? UInt64(Double(watch.totalMB) * Double(r.usedPercent) / 100) << 20)) of \(Words.size(UInt64(watch.totalMB) << 20)) in use", "Click to rank apps by it. " + more)
-        case .reading(.cpu): return one(.wave(5), "\(Int(r.cpu))% of the processor is busy", "Click to rank apps by it. " + more)
-        case .reading(.gpu): return one(.wave(5), "\(Int(r.gpu))% of the graphics is busy", "Click to rank apps by it. " + more)
-        case .heat: return one(.flat, ["Temperature is normal", "Warm, which is normal when working", "Hot, so it has slowed down to cool", "Too hot. Save your work and give it air"][min(3, max(0, r.heat))], more)
+        case .reading(.memory): return Facts(title: "\(Words.size(r.usedBytes ?? UInt64(Double(watch.totalMB) * Double(r.usedPercent) / 100) << 20)) of \(Words.size(UInt64(watch.totalMB) << 20)) in use", lines: most(.memory))
+        case .reading(.cpu): return Facts(title: "\(Int(r.cpu))% of the processor is busy", lines: most(.cpu))
+        case .reading(.gpu): return Facts(title: "\(Int(r.gpu))% of the graphics is busy", lines: most(.gpu))
+        case .heat: return Facts(title: ["Temperature is normal", "Warm, which is normal when working", "Hot, so it has slowed down to cool", "Too hot. Save your work and give it air"][min(3, max(0, r.heat))], lines: r.heat > 0 ? most(.cpu) : [])
         case .sense(let x):
-            let now = users(x), last = watch.today.users(x).first
-            return one(now.isEmpty ? .flat : .bead, !can(x) ? "This account can\u{2019}t tell who is using it" : !now.isEmpty ? "\(Self.names(now.map(\.app))) \(now.count == 1 ? "is" : "are") using it now" : last.map { "\($0.app), last at \(Self.clock($0.when))" } ?? (x == .keyboard ? "Nobody is following it" : "Not used today"), "Click to see who. " + more)
-        case .pause(let n): guard let a = app(n) else { return nil }
-            return one(.felt, a.paused ? "Lifts the felt, and \(n) carries on" : "Calls and downloads may drop", "Click to \(a.paused ? "resume" : "pause"), or press Space.")
+            let now = users(x), names = Set(now.map(\.app)), last = watch.today.users(x).first
+            let title = !can(x) ? "This account can\u{2019}t tell who is using it" : !now.isEmpty ? "\(Self.names(now.map(\.app))) \(now.count == 1 ? "is" : "are") using it now" : last.map { "\($0.app), last at \(Self.clock($0.when))" } ?? (x == .keyboard ? "Nobody is following it" : "Not used today")
+            return Facts(title: title, lines: x == .keyboard ? [] : day(x).prefix(4).map { d in .init(sign: names.contains(d.app) ? .bead : .flat, text: d.app + (names.contains(d.app) ? ", now" : ", " + (d.count > 1 ? "\(d.count) times, last at " : "at ") + Self.clock(d.when))) })
+        case .pause(let n): return facts(.app(n))
         case .group(let g):
-            guard let r = rows().first(where: { $0.spot == s }), case .group(_, let l, let open) = r.kind else { return nil }; _ = g
-            return Note(lines: [.init(sign: .flat, text: l.count == 1 ? "One line, for one app" : "\(l.count) lines twisted, one for each app"), .init(sign: .thick(4), text: "Together: \(Words.size(UInt64(l.reduce(0) { $0 + $1.memory_mb }) << 20)) of memory")], hint: "Click to \(open ? "close" : "open"). " + more)
+            guard let r = rows().first(where: { $0.spot == s }), case .group(_, let l, _) = r.kind else { return nil }
+            let top = l.prefix(5).map { Facts.Line(sign: $0.paused ? .felt : .thick(thick($0)), text: "\($0.name), \(Words.size(UInt64($0.memory_mb) << 20))") }
+            return Facts(title: "\(g.title): \(l.count == 1 ? "1 app" : "\(l.count) apps"), \(Words.size(UInt64(l.reduce(0) { $0 + $1.memory_mb }) << 20))", lines: top + (l.count > 5 ? [.init(sign: .flat, text: "and \(l.count - 5) more")] : []))
         case .app(let n): guard let a = app(n) else { return nil }
-            let load = max(a.cpu_percent, a.gpu_percent), what = a.gpu_percent > a.cpu_percent ? "graphics" : "processor"
-            var l = [Note.Line(sign: .thick(min(7, max(0.9, Lines.width(gb: Double(a.memory_mb) / 1024, total: Double(watch.totalMB) / 1024)))), text: "Thickness: \(Words.size(UInt64(a.memory_mb) << 20)) of memory")]
-            l.append(a.paused ? .init(sign: .felt, text: "Felt: held still until you resume it") : load < 1 ? .init(sign: .flat, text: "Movement: none, it is idle") : .init(sign: .wave(min(5.5, 1 + Double(load) * 0.16)), text: "Movement: \(load)% of the \(what)"))
-            for x in beads(a) { l.append(.init(sign: .bead, text: "Bead: \(Words.doing(x.uses))")) }
-            return Note(lines: l, hint: "Click for its last hour. " + more)
+            let load = max(a.cpu_percent, a.gpu_percent)
+            var l = [Facts.Line(sign: .thick(thick(a)), text: "\(Words.size(UInt64(a.memory_mb) << 20)) of memory" + (a.memory_percent > 0 ? ", \(a.memory_percent)% of this Mac" : ""))]
+            l.append(a.paused ? .init(sign: .felt, text: watch.paused.first { $0.name == n }.map { "Paused by \($0.askedBy.map { $0 == "You" ? "you" : $0 } ?? "TheGuard"). Resume it whenever you like" } ?? "Paused") : load < 1 ? .init(sign: .flat, text: "Idle") : .init(sign: .wave(min(3, 1 + Double(load) * 0.1)), text: "Working: \(a.cpu_percent)% CPU" + (a.gpu_percent > 0 ? ", \(a.gpu_percent)% GPU" : "")))
+            for x in beads(a) { l.append(.init(sign: .bead, text: Words.doing(x.uses).prefix(1).uppercased() + Words.doing(x.uses).dropFirst())) }
+            if !a.paused { l.append(.init(sign: .flat, text: a.why_not ?? "Pausing it may drop calls and downloads")) }
+            return Facts(title: n, lines: l)
         default: return nil
         }
     }
+    /// As thick as its line, but small enough for a list.
+    private func thick(_ a: AppLoad) -> Double { min(4.5, max(0.9, Lines.width(gb: Double(a.memory_mb) / 1024, total: Double(watch.totalMB) / 1024) * 0.7)) }
     /// Listening and looking. Following the keyboard goes on all day, so it gets no bead.
     func beads(_ a: AppLoad) -> [Access] { watch.access.filter { $0.app == a.name && [.camera, .microphone, .screen].contains($0.uses) } }
     func can(_ s: Sense) -> Bool { s == .keyboard || watch.privacyWorks }
@@ -232,7 +234,7 @@ struct Note: Equatable {
         var s: [Spot] = Offers.agent == nil ? [] : [.ask]
         if watch.alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) { s += [.deny, .allow] }
         s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + [.key, .kinds]
-        return s + rows().map(\.spot) + [.console, .snooze, .settings, .quit]
+        return s + rows().map(\.spot) + [.console, .snooze, .sound, .settings, .quit]
     }
     /// True if the key meant something here.
     func press(_ k: Press, back: Bool = false) -> Bool {
@@ -260,13 +262,13 @@ struct Note: Equatable {
         switch s {
         case .app(let n): guard let a = app(n) else { return n }
             return ([a.name, a.paused ? "paused" : a.rag.word, figure(a)] + beads(a).map { Words.doing($0.uses) } + (a.paused || a.can_pause ? [] : ["can\u{2019}t be paused"])).joined(separator: ", ")
-        case .group(let g): return "\(g.title), " + (note(s)?.lines.map(\.text).joined(separator: ". ") ?? "")
-        case .sense(let x): return "\(x == .keyboard ? "Keyboard and mouse" : x.rawValue.capitalized), \(note(s)?.lines[0].text ?? "")"
-        case .reading, .heat: return note(s)?.lines[0].text ?? ""
+        case .group(let g): return "\(g.title), " + (facts(s)?.lines.map(\.text).joined(separator: ". ") ?? "")
+        case .sense(let x): return "\(x == .keyboard ? "Keyboard and mouse" : x.rawValue.capitalized), \(facts(s)?.title ?? "")"
+        case .reading, .heat: return facts(s)?.title ?? ""
         case .pause(let n): return (app(n)?.paused == true ? "Resume " : "Pause ") + n
         case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: let l = watch.today.users(shown).first; return sentence(shown) + (users(shown).isEmpty && l != nil ? ", \(Self.clock(l!.when))" : "")
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
-        case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .settings: return "Settings"; case .quit: return "Quit"
+        case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .sound: return "Strings sound when you touch them, \(LineSound.on ? "on" : "off")"; case .settings: return "Settings"; case .quit: return "Quit"
         }
     }
     func figure(_ a: AppLoad) -> String {

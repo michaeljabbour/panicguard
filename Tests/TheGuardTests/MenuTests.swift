@@ -37,8 +37,9 @@ import XCTest
                 XCTAssertEqual(l.map { $0.deed(in: p) }, row.more, row.name, line: line); XCTAssertEqual(l.map(\.danger), row.more.map(\.quits), "only Quit has its own colour", line: line)
                 for a in l where ![.resume, .allow, .go].contains(a.verb) { XCTAssertTrue(a.title.hasPrefix(a.deed(in: p).title), a.title, line: line) }
             }
-            /// Pointing says something and changes nothing.
-            func points(_ s: MenuState.Spot, _ words: String...) { let before = (w.open, m.by, m.shown, m.opened, w.paused, w.apps); let n = m.note(s); XCTAssertNotNil(n, row.name); for x in words { XCTAssertTrue(n!.lines.contains { $0.text.contains(x) }, "\(x) in \(n!)") }
+            /// Pointing changes nothing, and the right-click says what it is before what it offers.
+            func points(_ s: MenuState.Spot, _ words: String...) { let before = (w.open, m.by, m.shown, m.opened, w.paused, w.apps); let n = m.facts(s); XCTAssertNotNil(n, row.name); for x in words { XCTAssertTrue(([n!.title] + n!.lines.map(\.text)).contains { $0.contains(x) }, "\(x) in \(n!)") }
+                let top = ActionMenu.make(m.offer(s), dark: true, facts: n).items; XCTAssertNotNil(top[0].view); XCTAssertTrue(top[0].title.hasPrefix(n!.title)); XCTAssertTrue(top[1].isSeparatorItem); XCTAssertLessThan(top[0].view!.frame.height, 160)
                 m.point(at: s); wait(0.4); XCTAssertEqual(m.hover, s); XCTAssertTrue(before.0 == w.open && before.1 == m.by && before.2 == m.shown && before.3 == m.opened && before.4 == w.paused && before.5 == w.apps, "\(row.name): pointing changed something") }
             switch row.part {
             case .mark:
@@ -46,15 +47,15 @@ import XCTest
                 Offers.mark(w, open: {}, settings: {})[2].run(); XCTAssertTrue(w.earlier); Offers.mark(w, open: {}, settings: {})[3].run(); XCTAssertTrue(w.feedback.showing)
                 XCTAssertTrue(Words.mark(.calm, paused: [], []).hasPrefix("Your Mac is fine."))
             case .line:
-                points(.app("Music"), "Thickness: 9.6 GB", "Movement: 14%", "Bead"); same(m.offer(.app("Music")))
+                points(.app("Music"), "Music", "9.6 GB of memory, 60%", "Working: 14% CPU", "istening to your microphone"); same(m.offer(.app("Music")))
                 m.click(.app("Music")); XCTAssertEqual(w.open, "Music"); m.click(.app("Music")); XCTAssertNil(w.open)
                 XCTAssertTrue(m.press(.down)); XCTAssertEqual(m.cursor, .app("Music")); _ = m.press(.down); XCTAssertEqual(m.cursor, .app("Preview")); _ = m.press(.up); _ = m.press(.enter); XCTAssertEqual(w.open, "Music"); _ = m.press(.escape); XCTAssertNil(w.open)
             case .pauseButton:
-                points(.pause("Music"), "Calls and downloads may drop"); same(m.offer(.pause("Music")))
+                points(.pause("Music"), "may drop calls and downloads"); same(m.offer(.pause("Music")))
                 m.click(.pause("Music")); XCTAssertEqual(w.paused.map(\.name), ["Music"]); m.click(.pause("Music")); XCTAssertTrue(w.paused.isEmpty)
                 m.cursor = .app("Music"); XCTAssertTrue(m.press(.space)); XCTAssertEqual(w.paused.count, 1)
             case .cord:
-                m.grouped = true; let g = MenuState.Spot.group(.creative); points(g, "one app", "9.6 GB"); same(m.offer(g))
+                m.grouped = true; let g = MenuState.Spot.group(.creative); points(g, "1 app, 9.6 GB", "Music"); same(m.offer(g))
                 m.click(g); XCTAssertTrue(m.rows().contains { $0.id == "Music" }); m.cursor = g; _ = m.press(.enter); XCTAssertFalse(m.rows().contains { $0.id == "Music" })
                 let o = m.offer(g); o[0].run(); XCTAssertEqual(m.rows().filter { if case .app = $0.kind { return true }; return false }.count, w.apps.count); o[1].run(); XCTAssertTrue(m.opened.isEmpty); o[2].run(); XCTAssertFalse(m.grouped)
             case .reading:
@@ -143,16 +144,13 @@ import XCTest
         }
         m.grouped = false; XCTAssertTrue(m.rows().allSatisfy { $0.inset == 0 && $0.gap == 0 })
     }
-    /// Beside the menu, never on it, wherever the menu is and whichever row it's about.
-    func testTheNoteNeverCoversTheMenu() {
-        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875), size = CGSize(width: 330, height: 80)
-        for x in [0.0, 200, 700, 1124] { for y in stride(from: 60.0, through: 840, by: 60) {
-            let menu = CGRect(x: x, y: 50, width: 316, height: 820), at = CGRect(origin: Beside.place(size, menu: menu, row: CGRect(x: x, y: y, width: 316, height: 36), screen: screen), size: size)
-            XCTAssertFalse(at.intersects(menu), "\(x) \(y)"); XCTAssertTrue(screen.contains(at), "\(x) \(y)")
-        } }
-        for scene in StudioMenu.Scene.allCases { for kinds in [false, true] { let (_, m) = menu(scene); m.grouped = kinds; m.opened = Set(AppGroup.allCases.map(\.rawValue)); for x in m.rows() { guard let n = m.note(x.spot) else { continue }; XCTAssertTrue(n.hint.contains("Click") && n.hint.contains("Right-click")) } } }
+    /// The small speaker in the menu is the same switch as the one in Settings.
+    func testStringsCanBeTurnedOnFromTheMenu() {
+        let (_, m) = menu(.calm), was = Prefs.d.object(forKey: "lineSound"), args = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); defer { LineSound.rest(); if let was { Prefs.d.set(was, forKey: "lineSound") } else { Prefs.d.removeObject(forKey: "lineSound") }; Prefs.d.setVolatileDomain(args, forName: UserDefaults.argumentDomain) }
+        var quiet = args; quiet["volume"] = 0.0; quiet["lineSound"] = nil; Prefs.d.setVolatileDomain(quiet, forName: UserDefaults.argumentDomain); Prefs.d.set(false, forKey: "lineSound")
+        XCTAssertTrue(m.spots().contains(.sound)); m.click(.sound); XCTAssertTrue(LineSound.on); XCTAssertTrue(m.says(.sound).hasSuffix("on")); m.click(.sound); XCTAssertFalse(LineSound.on)
     }
-    func testANoteWaitsAThirdOfASecond() { let (_, m) = menu(.calm); m.point(at: .app("Mail")); wait(0.2); XCTAssertNil(m.hover); wait(0.25); XCTAssertEqual(m.hover, .app("Mail")); m.point(at: nil); wait(0.2); XCTAssertNil(m.hover) }
+    func testPointingWaitsAThirdOfASecond() { let (_, m) = menu(.calm); m.point(at: .app("Mail")); wait(0.2); XCTAssertNil(m.hover); wait(0.25); XCTAssertEqual(m.hover, .app("Mail")); m.point(at: nil); wait(0.2); XCTAssertNil(m.hover) }
     func testCrossingALinePlucksItAndPassingBesideItDoesNot() {
         let (_, m) = menu(.calm); let r = m.rows(), y = r[2].line; _ = m.lines.slot(r[2].id)
         m.move(CGPoint(x: 100, y: y - 6), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y - 2), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y + 3), r); XCTAssertFalse(m.lines.resting)

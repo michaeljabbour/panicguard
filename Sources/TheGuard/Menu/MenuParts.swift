@@ -45,33 +45,6 @@ struct SoftButton: ButtonStyle {
     }
 }
 
-/// Shows what you point at beside the menu, level with it. It never lies on the menu, so it can't hide what you're reading.
-struct Beside: NSViewRepresentable {
-    let note: Note?, palette: Palette, from: () -> NSView?
-    static let gap = 10.0
-    /// On the left, or on the right when there's no room there. Always on the screen. Measured from the bottom, as macOS does.
-    static func place(_ size: CGSize, menu: CGRect, row: CGRect, screen: CGRect) -> CGPoint {
-        let left = menu.minX - gap - size.width, right = menu.maxX + gap
-        return CGPoint(x: left >= screen.minX + 4 || right + size.width > screen.maxX - 4 ? left : right, y: min(max(row.maxY - size.height, screen.minY + 4), screen.maxY - size.height - 4))
-    }
-    final class V: NSView {
-        private var card: NSPanel?
-        override func viewWillMove(toWindow w: NSWindow?) { if w == nil { hide() } }
-        func hide() { if let c = card { c.parent?.removeChildWindow(c); c.orderOut(nil) }; card = nil }
-        func show(_ n: Note, _ p: Palette, _ row: NSView?) {
-            guard let w = window, w.isVisible, let c = w.contentView, let row, row.window === w, let s = w.screen else { return hide() }
-            let v = NSHostingView(rootView: NoteCard(note: n).fixedSize().environment(\.palette, p).foregroundStyle(p.ink).environment(\.colorScheme, p.finish.isDark ? .dark : .light)), size = v.fittingSize
-            let k = card ?? { let k = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true); k.isOpaque = false; k.backgroundColor = .clear; k.hasShadow = true; k.ignoresMouseEvents = true; k.isReleasedWhenClosed = false; k.animationBehavior = .none; k.setAccessibilityElement(false); return k }()
-            k.contentView = v
-            k.setFrame(CGRect(origin: Beside.place(size, menu: w.convertToScreen(c.convert(c.bounds, to: nil)), row: w.convertToScreen(row.convert(row.bounds, to: nil)), screen: s.visibleFrame), size: size), display: true); k.invalidateShadow()
-            if card == nil { card = k; w.addChildWindow(k, ordered: .above) }
-        }
-    }
-    func makeNSView(context: Context) -> V { V() }
-    func updateNSView(_ v: V, context: Context) { let n = note, p = palette, f = from; DispatchQueue.main.async { if let n { v.show(n, p, f()) } else { v.hide() } } }
-    static func dismantleNSView(_ v: V, coordinator: ()) { v.hide() }
-}
-
 /// What an open group lies on: a bar for its name, and a lighter field for its apps. Several open at once stay apart.
 struct GroupTray: View {
     @Environment(\.palette) private var p
@@ -82,27 +55,27 @@ struct GroupTray: View {
     }
 }
 
-struct NoteCard: View {
-    let note: Note
+/// The top of a right-click: what the thing is and how it's doing, before what can be done about it.
+struct FactsCard: View {
+    let facts: Facts
     @Environment(\.palette) private var p
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(note.lines, id: \.text) { l in HStack(spacing: 10) { Glimpse(note: l.sign).frame(width: 34, height: 14); Text(l.text).lineLimit(1) }.frame(height: 20) }
-            Text(note.hint).font(.system(size: 12)).foregroundStyle(p.quiet).lineLimit(1).padding(.top, 3).frame(height: 21)
-        }.font(.system(size: 12.5)).padding(.horizontal, 12).padding(.vertical, 9.5).frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.card, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.edge)).allowsHitTesting(false).accessibilityHidden(true)      // VoiceOver already heard it from the row
+        VStack(alignment: .leading, spacing: 3) {
+            Text(facts.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            ForEach(0..<facts.lines.count, id: \.self) { i in let l = facts.lines[i]; HStack(spacing: 8) { Glimpse(note: l.sign).frame(width: 18, height: 8); Text(l.text).foregroundStyle(p.quiet).lineLimit(2).fixedSize(horizontal: false, vertical: true) } }
+        }.font(.system(size: 12)).padding(.horizontal, 14).padding(.vertical, 5).frame(minWidth: 230, maxWidth: 300, alignment: .leading).accessibilityElement(children: .combine)
     }
 }
 
-/// A small drawing of what a line can look like, for the key and the notes.
+/// A small drawing of what a line can look like, for the key and the facts.
 struct Glimpse: View {
     enum Spot { case short, thick, wave, heavy, veryHeavy, felt, bead, twist }
-    var spot: Spot?, note: Note.Sign?
+    var spot: Spot?, note: Facts.Sign?
     init(spot: Spot) { self.spot = spot }
-    init(note: Note.Sign) { self.note = note }
+    init(note: Facts.Sign) { self.note = note }
     @Environment(\.palette) private var p
     var body: some View {
-        Canvas { c, s in
+        Sketch { c, s in
             let m = s.height / 2
             func flat(_ y: Double, _ w: Double, _ k: Color, inset: Double = 1) { var q = Path(); q.move(to: .init(x: inset + w / 2, y: y)); q.addLine(to: .init(x: s.width - inset - w / 2, y: y)); c.stroke(q, with: .color(k), style: .init(lineWidth: w, lineCap: .round)) }
             func wave(_ a: Double, _ turns: Double, _ w: Double = 1.4, shift: Double = 0) { var q = Path(); for i in 0...48 { let f = Double(i) / 48, z = CGPoint(x: 1 + (s.width - 2) * f, y: m - a * sin(f * turns * 2 * .pi + shift)); if i == 0 { q.move(to: z) } else { q.addLine(to: z) } }; c.stroke(q, with: .color(p.ink), style: .init(lineWidth: w, lineCap: .round)) }
@@ -130,7 +103,7 @@ struct Glimpse: View {
 
 struct KeyPage: View {
     static let all: [(Glimpse.Spot, String)] = [(.thick, "Thicker holds more memory"), (.wave, "Moving is working"), (.heavy, "Heavy"), (.veryHeavy, "Very heavy"), (.felt, "Felt means paused"), (.bead, "A bead is watching or listening"), (.twist, "A twist is several apps of one kind")]
-    var body: some View { VStack(alignment: .leading, spacing: 9) { ForEach(Self.all, id: \.1) { x in HStack(spacing: 14) { Glimpse(spot: x.0).frame(width: 58, height: 16); Text(x.1).font(.system(size: 12.5)) }.accessibilityElement(children: .combine) } } }
+    var body: some View { VStack(alignment: .leading, spacing: 9) { ForEach(Self.all, id: \.1) { x in HStack(spacing: 14) { Glimpse(spot: x.0).frame(width: 58, height: 16); Text(x.1).font(.system(size: 12.5)) }.accessibilityElement(children: .combine) }; Text("Right-click anything for details").font(.system(size: 12.5, weight: .medium)).padding(.top, 2) } }
 }
 
 /// An app's own icon, or a plain gear for things that have none.

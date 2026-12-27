@@ -41,7 +41,7 @@ import SwiftUI
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
         if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
-        let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
+        LineSound.prepare(); let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
         let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }, state: state))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
@@ -51,15 +51,21 @@ import SwiftUI
     /// Closed means gone. Nothing is kept that could go on drawing or updating.
     func popoverDidClose(_ n: Notification) {
         if let o = outside { NSEvent.removeMonitor(o); outside = nil }
-        menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons(); closing = false; menu.behavior = .transient
+        menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons(); closing = false; menu.behavior = .transient; shrink()
         if asking { asking = false; Task { @MainActor in self.askToLeave() } }
+    }
+    /// A moment after the last window closes, everything only a window needs is given back to the Mac.
+    private func shrink() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in guard let self, !self.menu.isShown, self.console == nil, self.welcoming == nil else { return }; LineSound.rest(); malloc_zone_pressure_relief(nil, 0)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { malloc_zone_pressure_relief(nil, 0) }      // the players let go of their sound a little later
+        }
     }
     func popoverWillClose(_ n: Notification) { closing = true }
     var menuIsOpen: Bool { menu.isShown }
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        _ = Sound.shared; LineSound.prepare()
+        _ = Sound.shared
         makeItem()
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
         // Control-Option-Command-G moves the keyboard to an alert, or opens the menu. It never happens unasked.
@@ -84,6 +90,7 @@ import SwiftUI
         let known = ((try? FileManager.default.contentsOfDirectory(atPath: Self.watch.folder.path)) ?? []).contains { $0 != "guard.lock" }      // before start, which makes the files
         Self.watch.start()
         if !Self.watch.demo { arrive(upgrading: known) }
+        if CommandLine.arguments.contains("--check-memory") { Task { await MemoryCheck.run(self) } }
         if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
         if let i = CommandLine.arguments.firstIndex(of: "--check-coming") { let how = CommandLine.arguments.dropFirst(i + 1).first ?? "welcome"; Task { await ComingCheck.run(self, how) } }
         if CommandLine.arguments.contains("--check-console") { Task { await ConsoleCheck.run(self) } }
@@ -132,6 +139,8 @@ import SwiftUI
         if !menu.isShown { NSApp.activate(ignoringOtherApps: true); menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
         h.view.window?.makeKey(); b.highlight(true)
     }
+    /// For a check that ends by itself.
+    func quietly() { Self.watch.stop() }
     func applicationWillTerminate(_ n: Notification) { Self.watch.stop() }
 
     private(set) var console: ConsoleWindow?
@@ -145,11 +154,11 @@ import SwiftUI
             w.isReleasedWhenClosed = false; w.center(); console = w
             // Closed means gone, so the console costs nothing when nobody is reading it.
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.model?.stop(); self?.console?.contentView = nil; self?.console = nil; self?.model = nil } }
+                MainActor.assumeIsolated { self?.model?.stop(); self?.console?.contentView = nil; self?.console = nil; self?.model = nil; forgetIcons(); self?.shrink() } }
         }
     }
     func openConsole(_ tab: ConsoleModel.Tab? = nil) {
-        makeConsole(); if let tab { model?.tab = tab }
+        makeConsole(); LineSound.prepare(); if let tab { model?.tab = tab }
         model?.load(); NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
     }
     func openSettings() { openConsole(.settings) }

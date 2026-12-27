@@ -103,7 +103,7 @@ private struct Hushed: EnvironmentKey { static let defaultValue = false }
 /// Set when TheGuard is leaving: every line goes still.
 extension EnvironmentValues { var hushed: Bool { get { self[Hushed.self] } set { self[Hushed.self] = newValue } } }
 
-/// All the lines in one Canvas. It asks for frames only while something should move and someone can see it.
+/// All the lines in one view. It asks for frames only while something should move and someone can see it.
 struct LineField: View {
     let lines: [LineSpec]
     let model: LineModel
@@ -113,31 +113,14 @@ struct LineField: View {
     @Environment(\.hushed) private var hushed
     @ObservedObject private var lit = Lit.shared
     @State private var awake = 0          // raised by a touch, so a resting field starts drawing again
-    private struct Look: Hashable { let width: Double, color: Color }
 
     var body: some View {
         // "When touched" holds the lines still until someone points at them. Reduce Motion holds them always, and so does leaving.
         let still = reduce, movement = movement && !hushed, lines = movement ? self.lines : self.lines.map { var l = $0; l.swing = 0; if hushed { l.bead = false }; return l }
         // A touched line moves fast enough to need twice the frames, for the few seconds it rings.
-        let pace: Double = awake > 0 && self.lines.count < 60 ? 0.0166 : 0.0333
+        let pace: Double = awake > 0 && self.lines.count < 60 ? 60 : 30
         let moving: Bool = visible && lit.on && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
-        TimelineView(.animation(minimumInterval: pace, paused: !moving)) { frame in
-            Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
-                let now = still || !moving ? Date() : frame.date
-                model.step(to: now, lines, still: still || !moving)
-                // Lines that look the same share one path, so 256 lines take two or three strokes instead of 256.
-                var paths: [Look: Path] = [:]
-                for l in lines { for s in 0..<max(1, l.strands) { paths[Look(width: l.width, color: l.color), default: Path()].addLines(model.points(l, at: now, still: still, strand: s)) } }
-                for (k, p) in paths { c.stroke(p, with: .color(k.color), style: StrokeStyle(lineWidth: k.width, lineCap: .round, lineJoin: .round)) }
-                for l in lines {
-                    if l.bead { let f = still || !movement ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(l.beadRim)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
-                    let f = model.felt(l.id); if f > 0.02 {
-                        let q = model.points(l, at: now, still: true), z = q[Int((l.feltAt * Double(q.count - 1)).rounded())], x = l.from.x + (l.to.x - l.from.x) * l.feltAt, y = z.y - (1 - f) * 16        // on the line, even when it's raised
-                        c.opacity = min(1, f * 1.4); c.fill(Path(roundedRect: CGRect(x: x - l.feltSize.width / 2, y: y - l.feltSize.height / 2, width: l.feltSize.width, height: l.feltSize.height), cornerRadius: 2), with: .color(l.feltColor)); c.opacity = 1
-                    }
-                }
-            }
-        }
+        Lined(lines: lines, model: model, still: still, movement: movement, pace: moving ? pace : nil)
         .allowsHitTesting(false).accessibilityHidden(true)        // the row beside each line already says it in words
         // A change of felt or height needs a moment of frames even when nothing swings.
         .onChange(of: lines.map { [$0.id, "\($0.felt)", "\($0.trend != nil)"] }) { _, _ in rouse(1.5) }

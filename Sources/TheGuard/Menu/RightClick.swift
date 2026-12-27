@@ -19,8 +19,12 @@ enum ActionMenu {
         @objc func fire() { let g = go; MainActor.assumeIsolated { g() } }
     }
     private static let breaks: Set<Deed> = [.ask, .neverPause, .earlier, .snooze, .leave, .oneList, .monitor, .tellEveryTime]
-    @MainActor static func make(_ l: [PartAction], dark: Bool) -> NSMenu {
+    @MainActor static func make(_ l: [PartAction], dark: Bool, facts: Facts? = nil) -> NSMenu {
         let m = NSMenu(); m.autoenablesItems = false; m.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        if let facts {
+            let i = NSMenuItem(), v = NSHostingView(rootView: FactsCard(facts: facts).environment(\.palette, Palette(dark ? .black : .stone)).environment(\.colorScheme, dark ? .dark : .light)); v.frame.size = v.fittingSize
+            i.view = v; i.isEnabled = false; i.title = ([facts.title] + facts.lines.map(\.text)).joined(separator: ". "); m.addItem(i); m.addItem(.separator())
+        }
         for (i, a) in l.enumerated() { if i > 0, breaks.contains(a.deed) { m.addItem(.separator()) }; m.addItem(Row(a, dark: dark)) }
         return m
     }
@@ -28,9 +32,9 @@ enum ActionMenu {
 
 /// Lets every click through except a right-click, or a click with Control held.
 struct RightClick: NSViewRepresentable {
-    let dark: Bool, offer: () -> [PartAction], made: (V) -> Void
+    let dark: Bool, offer: () -> [PartAction]; var facts: () -> Facts? = { nil }; let made: (V) -> Void
     final class V: NSView {
-        var offer: () -> [PartAction] = { [] }, dark = true
+        var offer: () -> [PartAction] = { [] }, facts: () -> Facts? = { nil }, dark = true
         /// Tests set this, so no menu has to appear and wait.
         static var instead: ((NSMenu) -> Void)?
         override func hitTest(_ p: NSPoint) -> NSView? {
@@ -40,20 +44,20 @@ struct RightClick: NSViewRepresentable {
         override func rightMouseDown(with e: NSEvent) { pop(convert(e.locationInWindow, from: nil)) }
         override func mouseDown(with e: NSEvent) { pop(convert(e.locationInWindow, from: nil)) }
         func pop(_ at: NSPoint? = nil) {
-            let l = offer(); guard !l.isEmpty else { return }; let m = ActionMenu.make(l, dark: dark)
+            let l = offer(); guard !l.isEmpty else { return }; let m = ActionMenu.make(l, dark: dark, facts: facts())
             if let i = V.instead { i(m) } else { m.popUp(positioning: nil, at: at ?? NSPoint(x: 40, y: bounds.midY), in: self) }
         }
     }
     func makeNSView(context: Context) -> V { let v = V(); updateNSView(v, context: context); made(v); return v }
-    func updateNSView(_ v: V, context: Context) { v.offer = offer; v.dark = dark }
+    func updateNSView(_ v: V, context: Context) { v.offer = offer; v.facts = facts; v.dark = dark }
 }
 private struct Offered: ViewModifier {
-    let offer: () -> [PartAction], made: (RightClick.V) -> Void
+    let offer: () -> [PartAction], facts: () -> Facts?, made: (RightClick.V) -> Void
     @Environment(\.palette) private var p
     // SwiftUI hands them to VoiceOver last first, so they're given to it backwards. --check-menu listens to what comes out.
-    func body(content: Content) -> some View { content.overlay(RightClick(dark: p.finish.isDark, offer: offer, made: made)).accessibilityActions { ForEach(offer().filter(\.on).reversed()) { a in Button(a.title) { a.run() } } } }
+    func body(content: Content) -> some View { content.overlay(RightClick(dark: p.finish.isDark, offer: offer, facts: facts, made: made)).accessibilityActions { ForEach(offer().filter(\.on).reversed()) { a in Button(a.title) { a.run() } } } }
 }
 extension View {
     /// A right-click, and the same things for VoiceOver.
-    func offers(_ l: @escaping () -> [PartAction], made: @escaping (RightClick.V) -> Void = { _ in }) -> some View { modifier(Offered(offer: l, made: made)) }
+    func offers(_ l: @escaping () -> [PartAction], facts: @escaping () -> Facts? = { nil }, made: @escaping (RightClick.V) -> Void = { _ in }) -> some View { modifier(Offered(offer: l, facts: facts, made: made)) }
 }

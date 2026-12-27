@@ -39,11 +39,13 @@ struct MarkView: View {
     @State private var done = false
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !draws || still || done || !Lit.shared.on)) { t in
-            Canvas { c, s in
-                let k = min(s.width / Mark.size.width, s.height / Mark.size.height), f = draws && !still && !done ? t.date.timeIntervalSince(began) / 1.3 : 1
-                c.withCGContext { g in g.scaleBy(x: k, y: k); mark.draw(in: g, drawn: min(1, max(0, f)), ink: NSColor(p.strong).cgColor, felt: NSColor(p.felt).cgColor) }
-            }
+            let f = draws && !still && !done ? t.date.timeIntervalSince(began) / 1.3 : 1
+            GeometryReader { g in Image(nsImage: picture(g.size, min(1, max(0, f)))) }
         }.onAppear { began = Date() }.task { try? await Task.sleep(for: .seconds(1.5)); done = true }.accessibilityHidden(true)
+    }
+    private func picture(_ s: CGSize, _ f: Double) -> NSImage {
+        let k = min(s.width / Mark.size.width, s.height / Mark.size.height), ink = NSColor(p.strong).cgColor, felt = NSColor(p.felt).cgColor, mark = mark
+        return NSImage(size: s, flipped: true) { _ in guard let g = NSGraphicsContext.current?.cgContext else { return false }; g.scaleBy(x: k, y: k); mark.draw(in: g, drawn: f, ink: ink, felt: felt); return true }
     }
 }
 

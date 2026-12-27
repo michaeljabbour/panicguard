@@ -53,9 +53,9 @@ struct ConsoleRecord: View {
 
     private func tracks(_ w: Double) -> some View {
         let r = model.range, span = max(1, r.upperBound.timeIntervalSince(r.lowerBound)), gap = max(120, span / 480 * 3), from = r.lowerBound.timeIntervalSince1970
-        return Canvas { c, _ in
-            for t in Self.ticks(r, model.period) { let x = model.fraction(t) * w; guard x > 4, x < w - 40 else { continue }
-                c.fill(Path(CGRect(x: x, y: 2, width: 1, height: 178)), with: .color(p.edge)); c.draw(Text(t.formatted(model.period == .three ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundColor(p.quiet), at: CGPoint(x: x + 6, y: 193), anchor: .leading) }
+        let ticks = Self.ticks(r, model.period).map { ($0, model.fraction($0) * w) }.filter { $0.1 > 4 && $0.1 < w - 40 }
+        return Sketch { c, _ in
+            for t in ticks { c.fill(Path(CGRect(x: t.1, y: 2, width: 1, height: 178)), with: .color(p.edge)) }
             for (i, k) in Self.rows.enumerated() {
                 let y0 = k.1 - 50, h = k.2; func y(_ s: Sample) -> Double { y0 + h * (1 - Double(min(100, i == 0 ? s.c : i == 1 ? s.g : s.used(of: totalMB))) / 100) }
                 // Lines break where nothing was recorded, so sleep looks like a gap and not a straight line.
@@ -68,6 +68,8 @@ struct ConsoleRecord: View {
             }
             for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: 166, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
             let x = model.pos.map { model.fraction($0) * w } ?? w; c.fill(Path(CGRect(x: min(w - 1.5, max(0, x - 0.75)), y: -2, width: 1.5, height: 182)), with: .color(p.ink)); c.fill(Path(roundedRect: CGRect(x: min(w - 8, max(0, x - 4)), y: 86, width: 8, height: 20), cornerRadius: 3), with: .color(p.ink))
+        }.overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) { ForEach(ticks, id: \.0) { t in Text(t.0.formatted(model.period == .three ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundStyle(p.quiet).fixedSize().offset(x: t.1 + 6, y: 186) } }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
     /// Round times: each quarter of an hour, every four hours, or midnights.

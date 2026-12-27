@@ -15,7 +15,7 @@ The person reading an alert is in the middle of something else, on a Mac that ha
 
 ## Lines
 
-Thickness is memory. Movement is work. Felt holds a line still, and is the only green. A bead is watching or listening. Two or more strands twisted together are a kind of app. An open group is a tray: a bar for its name, and a lighter field with its apps set in, so it's clear what belongs to it even when several are open. On the Mac, what you point at is explained beside the menu, never on it. Lists that open elsewhere in the menu use the same tray. Strain is amber with a triangle and danger is ember with a dot, so neither depends on color. There are four finishes: black, stone, navy and rust. When memory runs out, the whole menu turns ember, and that's the only time it does. With Reduce Motion every line is straight and still, and the numbers say who is working.
+Thickness is memory. Movement is work. Felt holds a line still, and is the only green. A bead is watching or listening. Two or more strands twisted together are a kind of app. An open group is a tray: a bar for its name, and a lighter field with its apps set in, so it's clear what belongs to it even when several are open. On the Mac, nothing pops up when you point. A right-click opens with the facts, then what you can do. Lists that open elsewhere in the menu use the same tray. Strain is amber with a triangle and danger is ember with a dot, so neither depends on color. There are four finishes: black, stone, navy and rust. When memory runs out, the whole menu turns ember, and that's the only time it does. With Reduce Motion every line is straight and still, and the numbers say who is working.
 
 ## Notices
 

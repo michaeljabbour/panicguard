@@ -120,7 +120,7 @@ import TheGuardCore
             let all = pid.map { _ in Processes.snapshot(cpu: false) } ?? [:]
             let who = pid.flatMap { all[$0] }.map { Processes.name(Processes.owner($0, all).path) }
             Task { @MainActor in self?.sensed(a, unknown: who) }
-        }, stuck: { [weak self] in Task { @MainActor in if Prefs.captureCheck { self?.show(.capture, Words.captureStuck) } } }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess() } })
+        }, stuck: { [weak self] in Task { @MainActor in if Prefs.captureCheck { self?.show(.capture, Words.captureStuck) } } }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess(); self?.saveToday() } })
         privacy?.start()
         reportLastCrash()
         // Once a day, whenever macOS finds it convenient. The answer only ever appears as a line in the menu.
@@ -295,7 +295,8 @@ import TheGuardCore
         display(); saveToday()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.1) { self.display() }
     }
-    private func saveToday() { keep(privacyWorks ? try? JSONEncoder().encode(today) : nil, "today.json") }
+    /// Not being able to see for a moment, as at every start, is no reason to throw away what was seen.
+    private func saveToday() { guard privacyWorks, let d = try? JSONEncoder().encode(today) else { return }; keep(d, "today.json") }
     /// Who follows the keyboard and mouse. Asked every half minute, or at once when someone is looking.
     private var looked = Date.distantPast, following: [Access] = [], lookedOnce = false
     private func look() {

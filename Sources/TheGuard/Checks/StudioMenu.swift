@@ -54,8 +54,8 @@ import TheGuardCore
         with(["grouped": grouped, "openGroups": "ai"]) { let m = MenuState(w); change(w, m); v = AnyView(MenuPanel(watch: w, state: m).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.2), radius: 16, y: 8)) }
         return v
     }
-    /// What pointing there says. On screen it has a window of its own, beside the menu.
-    @ViewBuilder static func note(_ s: Scene, _ at: MenuState.Spot) -> some View { if let n = MenuState(watch(s)).note(at) { NoteCard(note: n).fixedSize().finished().clipShape(RoundedRectangle(cornerRadius: 10)) } }
+    /// The top of a right-click.
+    @ViewBuilder static func note(_ s: Scene, _ at: MenuState.Spot) -> some View { if let n = MenuState(watch(s)).facts(at) { FactsCard(facts: n).fixedSize().finished().clipShape(RoundedRectangle(cornerRadius: 10)) } }
     /// The panel at the side, with these waiting, the last one newest.
     static func notices(_ names: [String], _ change: (Watch) -> Void = { _ in }) -> some View {
         let w = Watch(demo: true); for (i, n) in names.reversed().enumerated() { var a = alert(n); a.at = Date().addingTimeInterval(-[0, 70, 250, 550, 1200, 3700][i]); w.put(a) }; change(w)

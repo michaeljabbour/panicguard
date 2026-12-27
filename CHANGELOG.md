@@ -10,10 +10,13 @@
 - Feedback: written in the app, sent by you on GitHub, and followed in the app. Agents can write one for you to read.
 - Six recorded sounds and a choice of three recorded voices. The system's speech engine is gone.
 - First run, a question before quitting while something is paused, and an installer that never leaves half an app.
+- On the Mac, a right-click starts with the facts about what you clicked, and a small speaker in the menu turns the sound of the lines on.
 - Windows and Linux have the panel, console, notices, sounds, feedback and the same rules for agents.
 
 **Changed**
-- Everything it keeps now fits in 100 MB.
+- On the Mac it needs far less memory: about 70 MB with its windows open, where the lines alone used to take 200.
+- Its records now fit in 100 MB of disk.
+- The day's list of who listened is no longer dropped when TheGuard starts.
 - Agents can pause an app you haven't used for ten minutes, and tell you. You can make them ask first, or never.
 
 ## 0.4

@@ -119,7 +119,7 @@ struct WeekLine: View {
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30, paused: done || still || broken.isEmpty)) { t in
-            Canvas { c, size in
+            Sketch { c, size in
                 let a = done || still ? 9 : t.date.timeIntervalSince(began), y = size.height * 0.5, cuts = broken.keys.sorted(by: >).map { ((Double(6 - $0) + 0.5) / 7 * size.width, broken[$0]!) }
                 let ends = [(0.0, nil as Bool?)] + cuts.map { ($0.0, $0.1) } + [(size.width, nil)]
                 for i in 0..<ends.count - 1 { let l = ends[i], r = ends[i + 1], mid = l.1 == nil ? l.0 : r.1 == nil ? r.0 : (l.0 + r.0) / 2

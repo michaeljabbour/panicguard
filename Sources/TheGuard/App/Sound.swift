@@ -65,10 +65,16 @@ import TheGuardCore
             let made = PluckedString.notes.map { hz in (0..<3).map { PluckedString.wav(PluckedString.samples(hz: hz, take: $0)) } }
             await MainActor.run {
                 for (i, takes) in made.enumerated() { strings[i] = takes.compactMap { d in (try? AVAudioPlayer(data: d)).map { $0.prepareToPlay(); return Voice(player: $0) } } }
-                making = false
+                making = false; if on { hello() } else { rest() }
             }
         }
     }
+    /// Nobody is looking at a line, so none can be touched. The next look makes them again.
+    static func rest() { strings = [:]; played = [:] }
+    /// Switched on, it plays one note, so it's clear what was switched on.
+    static func turn(_ o: Bool) { Prefs.d.set(o, forKey: "lineSound"); if o { greet = true; if strings.isEmpty { prepare() } else { hello() } } else { rest() } }
+    private static var greet = false
+    private static func hello() { guard greet else { return }; greet = false; strum([.init(id: "", at: 0.5, force: 0.8, width: 2.5)]) }
     /// A quick sweep is a strum: one string after another, the way a hand crosses them. The harder the pull, the louder.
     static func strum(_ slips: [LineModel.Slip]) {
         guard on, !slips.isEmpty else { return }; guard !strings.isEmpty else { return prepare() }

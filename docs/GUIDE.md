@@ -9,7 +9,7 @@ Click the icon in the menu bar, or press Control Option Command G.
 - **Memory, CPU, GPU** at the top. Click one to rank the apps by it.
 - **The apps**, each as a line. Click one to raise it into its last hour. The button on the right pauses or resumes it.
 - **Who's listening**: microphone, camera, screen, and the apps that can follow your keyboard. Click the row for everyone who used one today.
-- **Right-click anything** for more, such as Never pause, or Tell me every time.
+- **Right-click anything** to see what it's using and what it's doing, with everything you can do about it, such as Never pause, or Tell me every time.
 
 | Key | Does |
 |---|---|
@@ -58,7 +58,7 @@ Press Feedback in the console. Choose problem, idea or question, and write. **Se
 
 ## Sound and voice
 
-Six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with.
+Six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
 
 If movement distracts you, set Lines move to When touched. Reduce Motion in System Settings stops all of it.
 
