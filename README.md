@@ -91,7 +91,7 @@ Click or drag along the time record to see what was running at any moment of the
 
 ## What it costs
 
-With the menu closed, about a hundredth of one percent of a processor core in our test, and a few small writes a minute. It looks every five seconds, and the system wakes it when memory gets tight. Closing the menu throws it away, so there's nothing left to update.
+With the menu closed, about a twentieth of one percent of a processor core in our test, and a few small writes a minute. It looks every five seconds, and the system wakes it when memory gets tight. Closing the menu throws it away, so there's nothing left to update.
 
 ## The flight recorder
 

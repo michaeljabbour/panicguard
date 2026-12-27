@@ -44,7 +44,7 @@ Every alert is announced to VoiceOver. Meaning is never carried by colour, sound
 
 ## Costing nothing
 
-A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. A test opens and closes the real one and fails if anything is left running.
+A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. Nothing moves behind the lock screen. A test opens and closes the real one and fails if anything is left running.
 
 ## Layout
 
