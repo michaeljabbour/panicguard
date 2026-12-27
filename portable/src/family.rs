@@ -22,6 +22,8 @@ pub trait Eyes {
     fn akin(&self, orphan: Id, root: Id) -> bool;
     /// An app the agent opened for the person, such as a browser. It isn't the agent's work.
     fn theirs(&self, id: Id) -> bool;
+    /// Is it certain that these two were started apart, whatever happened to whoever started them?
+    fn apart(&self, _: Id, _: Id) -> bool { false }
 }
 #[derive(Default)] pub struct Families { roots: BTreeMap<Key, Root>, kin: HashMap<Id, Key>, not: HashSet<Id>, last: HashMap<u32, Proc>, gone: HashMap<u32, (u64, Key)> }
 impl Families {
@@ -30,6 +32,11 @@ impl Families {
     pub fn owner(&self, id: Id) -> Option<Key> { self.roots.iter().find(|r| r.1.id == id).map(|r| *r.0).or_else(|| self.kin.get(&id).copied()) }
     pub fn alive(&self, k: Key) -> bool { self.roots.get(&k).is_some_and(|r| r.alive) }
     pub fn root(&self, k: Key) -> Option<Id> { self.roots.get(&k).map(|r| r.id) }
+    /// Whose this could be, if whoever started it is gone and nobody can say. Someone who leaves its family mustn't come back as somebody new.
+    pub fn strays(&self, id: Id, table: &[Proc], eyes: &dyn Eyes) -> Vec<Key> {
+        let by: HashMap<u32, Proc> = table.iter().map(|p| (p.pid, *p)).collect(); let Some(p) = by.get(&id.0) else { return vec![] }; if by.get(&p.up).filter(|u| u.start <= p.start).is_some_and(|u| !adopts(u, &by)) { return vec![] }
+        self.roots.iter().filter(|r| r.1.id != id && r.1.id.1 <= id.1 && !eyes.apart(id, r.1.id)).map(|r| *r.0).collect()
+    }
     /// Forget an agent once it and everything it started are gone.
     pub fn drop_if_empty(&mut self, k: Key) -> bool { let empty = !self.alive(k) && !self.kin.values().any(|v| *v == k); if empty { self.roots.remove(&k); self.gone.retain(|_, v| v.1 != k); } empty }
 
@@ -134,7 +141,9 @@ impl Eyes for Real {
         let (Some(a), Some(b)) = (read(o.0, "environ"), read(r.0, "environ")) else { return false }; inherits(&a, &b)
     }
     #[cfg(not(target_os = "linux"))] fn akin(&self, _: Id, _: Id) -> bool { false }
-    fn theirs(&self, id: Id) -> bool { let Some((e, _)) = about(id.0) else { return false }; use crate::state::Kind::*; matches!(crate::kind(&stem(&e)), Browser | Talking | Office | Media) && installed(&e) }
+    /// A desktop gives each app it opens a control group of its own, and nothing leaves one by accident.
+    #[cfg(target_os = "linux")] fn apart(&self, a: Id, b: Id) -> bool { let read = |p: u32| std::fs::read(format!("/proc/{p}/cgroup")).ok(); read(a.0).zip(read(b.0)).is_some_and(|(a, b)| a != b) }
+    fn theirs(&self, id: Id) -> bool { let Some(e) = file(id.0) else { return false }; use crate::state::Kind::*; matches!(crate::kind(&stem(&e)), Browser | Talking | Office | Media) && installed(&e) }
 }
 /// Everything the agent was started with is still there. A program the person started elsewhere would lack some of it.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -142,10 +151,31 @@ fn inherits(child: &[u8], root: &[u8]) -> bool {
     let set = |b: &[u8]| -> HashSet<Vec<u8>> { b.split(|c| *c == 0).filter(|v| !v.is_empty() && ![&b"PWD="[..], b"OLDPWD=", b"SHLVL=", b"_=", b"PATH=", b"LINES=", b"COLUMNS="].iter().any(|k| v.starts_with(k))).map(|v| v.to_vec()).collect() };
     let (c, r) = (set(child), set(root)); r.len() >= 5 && r.is_subset(&c)
 }
+/// The file it was started from. Linux says "(deleted)" once an update has put a new one in its place.
+fn real(e: &Path) -> PathBuf { e.to_str().and_then(|s| s.strip_suffix(" (deleted)")).map_or_else(|| e.into(), PathBuf::from) }
+/// This very program, by where it is. One that only calls itself TheGuard gets no special treatment.
+pub fn us(e: &Path) -> bool {
+    static ME: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new(); let e = real(e);
+    ME.get_or_init(|| std::env::current_exe().map(|p| real(&p)).into_iter().flat_map(|p| [std::fs::canonicalize(&p).unwrap_or(p.clone()), p]).collect()).iter().any(|m| if cfg!(windows) { m.to_string_lossy().eq_ignore_ascii_case(&e.to_string_lossy()) } else { *m == e })
+}
+/// A shell or terminal that someone could really be typing into: installed, the person's own login shell, or put where people put theirs.
+pub fn trusted(e: &Path, terminal: bool) -> bool {
+    if installed(e) { return true } let e = real(e); let under = |d: &[PathBuf]| d.iter().any(|d| d.is_absolute() && if cfg!(windows) { e.to_string_lossy().to_lowercase().starts_with(&format!("{}\\", d.to_string_lossy().to_lowercase())) } else { e.starts_with(d) }); let at = |v: &str, l: &[&str]| std::env::var_os(v).into_iter().flat_map(|h| l.iter().map(move |d| Path::new(&h).join(d))).collect::<Vec<_>>();
+    #[cfg(unix)] {
+        let login = || -> Vec<PathBuf> { let own = unsafe { let p = libc::getpwuid(libc::getuid()); if p.is_null() || (*p).pw_shell.is_null() { None } else { Some(std::ffi::CStr::from_ptr((*p).pw_shell).to_string_lossy().into_owned()) } }; own.into_iter().chain(std::fs::read_to_string("/etc/shells").unwrap_or_default().lines().map(String::from)).filter(|l| l.starts_with('/')).filter_map(|l| std::fs::canonicalize(l).ok()).collect() };
+        under(&["/opt/homebrew", "/usr/local", "/home/linuxbrew/.linuxbrew", "/nix/store"].map(PathBuf::from)) || if terminal { under(&at("HOME", &[".local", ".cargo/bin", "Applications"])) } else { login().contains(&e) }
+    }
+    #[cfg(windows)] { let _ = terminal; under(&["C:\\msys64", "C:\\cygwin64"].map(PathBuf::from)) || under(&at("LOCALAPPDATA", &["Programs", "Microsoft\\WindowsApps"])) || under(&at("USERPROFILE", &["scoop\\apps"])) }
+}
 /// Put there by an installer, not by whoever is running. Only then does its name mean anything.
 pub fn installed(e: &Path) -> bool {
+    let now = real(e); if !now.is_absolute() || !place(&now.to_string_lossy().replace('\\', "/")) || now != e && !std::fs::canonicalize(&now).is_ok_and(|c| c == now) { return false } let e = now.as_path();
     #[cfg(unix)] { use std::os::unix::fs::MetadataExt; std::fs::metadata(e).is_ok_and(|m| m.uid() == 0) || e.starts_with("/Applications") }
     #[cfg(windows)] { let e = e.to_string_lossy().to_lowercase(); ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| std::env::var(v).ok()).any(|d| e.starts_with(&format!("{}\\", d.to_lowercase()))) }
+}
+/// The file a process runs. Nothing is read from the process itself, which could take long when its memory is out on disk.
+pub fn file(pid: u32) -> Option<PathBuf> {
+    use sysinfo::*; let p = Pid::from_u32(pid); let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always)); let x = s.process(p)?; Some(x.exe().map(PathBuf::from).unwrap_or_else(|| x.name().into()))
 }
 /// The file a process runs, and how it was started.
 pub fn about(pid: u32) -> Option<(PathBuf, Vec<String>)> {
@@ -182,16 +212,34 @@ impl Callers {
         let r = look()?; self.0.insert(me, r.clone()); Some(r)
     }
 }
-/// Which program is behind a connection: the first one above it that isn't TheGuard or a shell. Terminals and the desktop aren't agents, so below those it's the caller itself.
-pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
-    let by: HashMap<u32, &Proc> = table.iter().map(|p| (p.pid, p)).collect(); let me = std::env::current_exe().ok(); let mut at = *by.get(&pid)?; let mut last = at;
+/// Is someone typing into this shell, or is it running a script for a program?
+fn typed_into(name: &str, cmd: &[String]) -> bool {
+    let a: Vec<&str> = cmd.iter().skip(1).map(String::as_str).collect(); let low: Vec<String> = a.iter().map(|s| s.to_lowercase()).collect(); let has = |l: &[&str]| low.iter().any(|x| l.contains(&x.as_str()));
+    match name {
+        "cmd" => !low.iter().any(|x| x.starts_with("/c") || x.starts_with("/r")) || low.iter().any(|x| x.starts_with("/k")),
+        "powershell" | "pwsh" => has(&["-noexit", "-noe"]) || !low.iter().any(|x| ["-c", "-command", "-f", "-file", "-e", "-ec", "-encodedcommand"].contains(&x.as_str()) || x.starts_with("-enc") || x.ends_with(".ps1")),
+        _ => {
+            let short = |c: char| a.iter().any(|x| x.len() > 1 && x.starts_with('-') && x[1..].chars().all(char::is_alphabetic) && x.contains(c)); if short('c') || has(&["--command"]) { return false } if short('i') || has(&["--interactive"]) { return true }
+            let mut i = 0; while i < a.len() { match a[i] { "--init-file" | "--rcfile" | "-o" | "+o" | "-O" | "+O" | "-C" | "--init-command" => i += 2, x if x.starts_with(['-', '+']) => i += 1, _ => return false } } true
+        }
+    }
+}
+/// Which program is behind a connection: the first one above it that isn't TheGuard or a shell. Terminals and the desktop aren't agents, and neither is
+/// a shell that a person types into, because everything else they run in it is theirs. Then it's the script that asked, or only the command itself.
+pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> { climb(pid, table).map(|(c, _)| c) }
+/// The top shell above a caller without a name. The command itself is gone as soon as it has its answer, and this is still there.
+pub fn stays(pid: u32, table: &[Proc]) -> Option<Id> { climb(pid, table).map(|(_, top)| top) }
+/// Where people work, with a terminal inside. What is typed in there isn't the editor's doing.
+const EDITORS: &[&str] = &["code", "code-insiders", "codium", "vscodium", "devenv", "idea", "idea64", "pycharm", "pycharm64", "clion", "clion64", "rustrover", "rustrover64", "goland", "goland64", "webstorm", "webstorm64", "phpstorm", "phpstorm64", "rider", "rider64", "studio", "studio64", "zed", "zed-editor", "sublime_text", "emacs", "nvim", "vim"];
+fn climb(pid: u32, table: &[Proc]) -> Option<((Id, String, String), Id)> {
+    let by: HashMap<u32, &Proc> = table.iter().map(|p| (p.pid, p)).collect(); let mut at = *by.get(&pid)?; let (mut last, mut top, mut typed) = (at, at, false);
     for _ in 0..40 {
         let (e, c) = (0..4).find_map(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(15)) } about(at.pid) })?;      // unreadable for a moment is no reason to take it for whoever started it
-        let n = stem(&e).to_lowercase(); let us = me.as_ref() == Some(&e) || n == "theguard";      // another copy, or something calling itself that: either way its starter answers for it
-        if !us && crate::a_place_to_type(&n) { break } if !us && !crate::SHELLS.contains(&n.as_str()) && !e.as_os_str().is_empty() { let (name, program) = named(&e, &c); return Some(((at.pid, at.start), name, program)) }
-        last = at; let Some(u) = by.get(&at.up).filter(|u| u.start <= at.start && u.pid > 1) else { break }; at = u;
+        let n = stem(&e).to_lowercase(); let us = us(&e) || n == "theguard";      // another copy, or something calling itself that: either way its starter answers for it
+        if !us && (crate::a_place_to_type(&n) || typed && EDITORS.contains(&n.as_str())) { break } if !us && !crate::SHELLS.contains(&n.as_str()) && !e.as_os_str().is_empty() { let (name, program) = named(&e, &c); let id = (at.pid, at.start); return Some(((id, name, program), id)) }
+        top = at; if us || !typed_into(&n, &c) { last = at } else { typed = true } let Some(u) = by.get(&at.up).filter(|u| u.start <= at.start && u.pid > 1) else { break }; at = u;
     }
-    Some(((last.pid, last.start), "A program".into(), "?".into()))
+    Some((((last.pid, last.start), "A program".into(), "?".into()), (top.pid, top.start)))
 }
 
 #[cfg(test)] mod tests {
@@ -234,6 +282,39 @@ pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
         let mut c = Callers::default(); let t = [p(1, 0, 0), p(100, 1, 10), p(200, 100, 20)]; let r = |id: u32, s: u64, n: &str| Some(((id, s), n.to_string(), n.to_string()));
         assert_eq!(c.who(200, &t, || None), None, "a failed look isn't remembered"); assert_eq!(c.who(200, &t, || r(100, 10, "Codex")), r(100, 10, "Codex")); assert_eq!(c.who(200, &t, || r(1, 0, "init")), r(100, 10, "Codex"));
         assert_eq!(c.who(200, &[p(1, 0, 0), p(100, 1, 10), p(200, 100, 99)], || r(1, 0, "other")), r(1, 0, "other"), "the same number, another program"); assert_eq!(c.who(300, &t, || r(1, 0, "x")), None, "not running");
+    }
+    #[test] fn a_shell_someone_types_into_is_told_from_a_script() {
+        let t = |s: &str| { let v: Vec<String> = s.split(' ').map(String::from).collect(); typed_into(v[0].trim_start_matches('-'), &v) };
+        for s in ["-zsh", "zsh", "bash -l", "bash --login", "zsh -il", "bash --init-file /x/rc.sh -i", "bash --rcfile /x", "fish", "bash -o vi", "pwsh -NoLogo", "pwsh -NoExit -Command . x.ps1", "powershell -ExecutionPolicy Bypass", "cmd", "cmd /K x.bat"] { assert!(t(s), "{s}") }
+        for s in ["bash build.sh", "sh -c make", "bash -lc make", "zsh -ic make", "sh -e run.sh", "pwsh -File x.ps1", "powershell -ExecutionPolicy Bypass -File x.ps1", "pwsh x.ps1", "cmd /c build.bat"] { assert!(!t(s), "{s}") }
+    }
+    /// For the next test: this program, waiting, the way TheGuard waits for its answer.
+    #[test] fn waits() {
+        let Some(w) = std::env::var_os("TG_WAITS") else { return }; #[cfg(unix)] if w == "editor" { use std::io::Write; let mut c = std::process::Command::new("/bin/sh").stdin(std::process::Stdio::piped()).spawn().unwrap(); let mut i = c.stdin.take().unwrap(); writeln!(i, "{}", std::env::var("TG_LINE").unwrap()).unwrap(); c.wait().ok(); return }
+        let _ = w; std::thread::sleep(std::time::Duration::from_secs(20))
+    }
+    #[cfg(unix)] #[test] fn an_editor_with_a_terminal_in_it_isnt_an_agent() {
+        let d = std::env::temp_dir().join(format!("tg-editor-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); let me = std::env::current_exe().unwrap(); let line = format!("TG_WAITS=1 '{}' --exact family::tests::waits >/dev/null 2>&1", me.display());
+        for (n, agent) in [("code", false), ("helper-bot", true)] {
+            let e = d.join(n); std::fs::copy(&me, &e).unwrap(); let mut ed = (0..20).find_map(|_| std::process::Command::new(&e).args(["--exact", "family::tests::waits"]).env("TG_WAITS", "editor").env("TG_LINE", &line).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().map_err(|_| std::thread::sleep(std::time::Duration::from_millis(100))).ok()).unwrap();
+            let (t, sh, us) = (0..200).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(50)); let t = table()?; let sh = t.iter().find(|p| p.up == ed.id())?.pid; let c = t.iter().find(|p| p.up == sh && file(p.pid).is_some_and(|e| super::us(&e)))?.pid; Some((t, sh, c)) }).expect("the editor's shell should start it");
+            let who = caller(us, &t).unwrap(); for p in [us, sh] { unsafe { libc::kill(p as i32, libc::SIGKILL); } } ed.kill().ok(); ed.wait().ok(); assert_eq!(who.0 .0, if agent { ed.id() } else { us }, "{n}: {who:?}");
+        } std::fs::remove_dir_all(d).ok();
+    }
+    /// Asking something by hand must not make the terminal, and all that is run in it, an agent.
+    #[cfg(unix)] #[test] fn a_login_shell_is_never_the_agent() {
+        use std::{io::Write, process::{Command, Stdio}}; let line = format!("TG_WAITS=1 '{}' --exact family::tests::waits >/dev/null 2>&1 & wait", std::env::current_exe().unwrap().display());
+        for typed in [true, false] {
+            let mut c = Command::new("/bin/sh"); if !typed { c.args(["-c", &line]); } let mut sh = c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap(); let me = sh.id(); let mut i = sh.stdin.take().unwrap(); if typed { writeln!(i, "{line}").unwrap() }
+            let (t, us) = (0..100).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(50)); let t = table()?; let c = t.iter().find(|p| p.up == me && file(p.pid).is_some_and(|e| super::us(&e)))?.pid; Some((t, c)) }).expect("the shell should start it");
+            let t: Vec<Proc> = t.iter().filter(|p| p.pid == me || p.pid == us).map(|p| if p.pid == me { Proc { up: 0, ..*p } } else { *p }).collect(); let at = |p: u32| t.iter().find(|x| x.pid == p).map(|x| (x.pid, x.start)).unwrap(); let (who, top) = (caller(us, &t).unwrap().0, stays(us, &t).unwrap());
+            unsafe { libc::kill(us as i32, libc::SIGKILL); } drop(i); sh.kill().ok(); sh.wait().ok(); assert_eq!(who, at(if typed { us } else { me }), "typed: {typed}"); assert_eq!(top, at(me));
+        }
+    }
+    #[test] fn leaving_the_family_doesnt_make_it_somebody_new() {
+        let mut f = Families::default(); f.adopt(1, (100, 10)); f.adopt(2, (200, 20)); let e = with(&[]); let t = [p(1, 0, 0), p(50, 1, 5), p(100, 50, 10), p(200, 50, 20), p(300, 1, 30), p(301, 50, 30), p(302, 77, 15), p(90, 1, 6)]; f.see(&t, &e);
+        assert_eq!(f.strays((300, 30), &t, &e), [1, 2], "it could be either's"); assert!(f.strays((301, 30), &t, &e).is_empty(), "its starter is there, and is nobody's helper"); assert_eq!(f.strays((302, 15), &t, &e), [1], "older than the second"); assert!(f.strays((90, 6), &t, &e).is_empty(), "older than both");
+        struct Far; impl Eyes for Far { fn memory(&self, _: Id) -> Option<u64> { None } fn akin(&self, _: Id, _: Id) -> bool { false } fn theirs(&self, _: Id) -> bool { false } fn apart(&self, _: Id, r: Id) -> bool { r.0 == 100 } } assert_eq!(f.strays((300, 30), &t, &Far), [2], "the desktop opened it");
     }
     #[test] fn this_system_answers() { let t = table().unwrap(); let me = std::process::id(); let p = t.iter().find(|p| p.pid == me).unwrap(); assert_eq!(start(me), Some(p.start)); assert!(t.iter().any(|x| x.pid == p.up)); let held = std::hint::black_box(vec![7u8; 8 << 20]); assert!(Real.memory((me, p.start)).unwrap() >= 8, "holds 8 MB"); drop(held); assert_eq!(Real.memory((me, p.start + 1_000_000)).unwrap_or(0) * (cfg!(target_os = "macos") as u64), 0); assert!(about(me).unwrap().0.ends_with(std::env::current_exe().unwrap().file_name().unwrap())); }
 }

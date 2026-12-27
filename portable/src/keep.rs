@@ -12,7 +12,7 @@ pub const LOGS: (&str, u64) = ("logs", 5 << 20);
 const PIECE: u64 = 1 << 20;      // a day's file is continued in another when it gets this big, so there is always something old to drop
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
-struct Seal { len: u64, sum: u64, #[serde(default, skip_serializing_if = "Option::is_none")] next: Option<(u64, u64)> }      // `next`: about to be written, so a crash in between isn't mistaken for someone else
+struct Seal { len: u64, sum: u64, #[serde(default, skip_serializing_if = "Option::is_none")] next: Option<(u64, u64)>, #[serde(default, skip_serializing_if = "std::ops::Not::not")] going: bool }      // `next`: about to be written, and `going`: about to be taken away, so a crash in between isn't mistaken for someone else
 /// FNV-1a: it can be carried on from where it stopped, so adding a line doesn't mean reading the file again.
 fn sum(mut h: u64, b: &[u8]) -> u64 { for x in b { h = (h ^ *x as u64).wrapping_mul(0x100_0000_01b3) } h }
 const START: u64 = 0xcbf2_9ce4_8422_2325;
@@ -29,6 +29,9 @@ fn private(p: &Path, append: bool) -> std::io::Result<fs::File> {
     #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); } o.open(p)
 }
 
+/// Makes sure that what was renamed or taken away in here stays so if the power goes. The order matters: a seal must never be older than its file.
+fn settle(folder: &Path) { #[cfg(target_os = "linux")] { fs::File::open(folder).and_then(|d| d.sync_all()).ok(); } #[cfg(not(target_os = "linux"))] let _ = folder; }
+
 pub struct Keep { folder: PathBuf, seals: BTreeMap<String, Seal>, seen: HashMap<String, Stamp>, begun: bool, deep: u64, peek: bool }
 impl Keep {
     /// For reading only, beside a guard that is writing. It judges nothing and changes nothing.
@@ -42,29 +45,32 @@ impl Keep {
     }
     pub fn path(&self, f: &str) -> PathBuf { self.folder.join(f) }
     fn save(&self) -> bool {
-        let (p, t) = (self.path("seals.json"), self.path("seals.tmp"));
-        serde_json::to_vec(&self.seals).ok().and_then(|b| { let mut f = private(&t, false).ok()?; f.write_all(&b).ok()?; f.sync_all().ok() }).and_then(|_| fs::rename(t, p).ok()).is_some()
+        #[cfg(feature = "unattended")] if let Some(n) = std::env::var_os("TG_SLOW_DISK").and_then(|f| fs::read_to_string(f).ok()?.trim().parse().ok()) { std::thread::sleep(std::time::Duration::from_millis(n)) }      // a disk that is busy moving memory out
+        self.step(); let (p, t) = (self.path("seals.json"), self.path("seals.tmp"));
+        let ok = serde_json::to_vec(&self.seals).ok().and_then(|b| { let mut f = private(&t, false).ok()?; f.write_all(&b).ok()?; f.sync_all().ok() }).and_then(|_| fs::rename(t, p).ok()).is_some(); settle(&self.folder); self.step(); ok
     }
+    /// For tests: called wherever a crash would leave the disk half way.
+    fn step(&self) { #[cfg(test)] tests::STEP.with(|s| if let Some(f) = &mut *s.borrow_mut() { f(&self.folder) }) }
     pub fn write(&mut self, f: &str, b: &[u8]) -> bool {
         let new = (b.len() as u64, sum(START, b)); self.seals.entry(f.into()).or_insert(Seal { len: u64::MAX, ..Default::default() }).next = Some(new);
         let (p, t) = (self.path(f), self.path(&format!("{f}.tmp")));
         if !self.save() || private(&t, false).and_then(|mut x| { x.write_all(b)?; x.sync_all() }).and_then(|_| fs::rename(&t, &p)).is_err() { return false }
         self.done(f, new)
     }
-    fn done(&mut self, f: &str, (len, sum): (u64, u64)) -> bool { self.seals.insert(f.into(), Seal { len, sum, next: None }); if let Some(s) = stamp(&self.path(f)) { self.seen.insert(f.into(), s); } self.begun = true; self.save() }
+    fn done(&mut self, f: &str, (len, sum): (u64, u64)) -> bool { self.step(); self.seals.insert(f.into(), Seal { len, sum, ..Default::default() }); if let Some(s) = stamp(&self.path(f)) { self.seen.insert(f.into(), s); } self.begun = true; self.save() }
     /// Adds to the end. A file that was changed from outside is left alone, so the evidence stays and nothing is mixed in.
     pub fn add(&mut self, f: &str, b: &[u8]) -> bool {
         let fresh = !self.path(f).exists() && !self.seals.contains_key(f); if !fresh && !self.fits(f) { return false }
-        let s = *self.seals.entry(f.into()).or_insert(Seal { len: 0, sum: START, next: None }); let new = (s.len + b.len() as u64, sum(s.sum, b));
+        let s = *self.seals.entry(f.into()).or_insert(Seal { len: 0, sum: START, ..Default::default() }); let new = (s.len + b.len() as u64, sum(s.sum, b));
         self.seals.get_mut(f).unwrap().next = Some(new); if !self.save() { return false }
-        if private(&self.path(f), true).and_then(|mut x| { x.write_all(b)?; x.sync_all() }).is_err() { return false } self.done(f, new)
+        if private(&self.path(f), true).and_then(|mut x| { x.write_all(b)?; x.sync_all() }).is_err() { return false } if fresh { if let Some(d) = self.path(f).parent() { settle(d) } } self.done(f, new)
     }
     /// Does it hold exactly what TheGuard wrote? Reads the file only if it looks touched.
     fn fits(&mut self, f: &str) -> bool {
         let p = self.path(f); let (Some(s), Some(now)) = (self.seals.get(f).copied(), stamp(&p)) else { return false };
         if self.seen.get(f) == Some(&now) && now.0 == s.len && (cfg!(unix) || f.contains('/')) { return true }      // Windows lets a program set every time back, so there the small files are read each time
         let Ok(b) = fs::read(&p) else { return false }; let is = (b.len() as u64, sum(START, &b));
-        if is == (s.len, s.sum) { self.seen.insert(f.into(), now); if s.next.is_some() { self.seals.get_mut(f).unwrap().next = None } return true }
+        if is == (s.len, s.sum) { self.seen.insert(f.into(), now); if s.next.is_some() || s.going { let s = self.seals.get_mut(f).unwrap(); s.next = None; s.going = false } return true }
         if s.next == Some(is) { return self.done(f, is) }
         // Half a line, because the power went. Only what was sealed is kept.
         if s.next.is_some_and(|n| is.0 < n.0) && s.len < is.0 && sum(START, &b[..s.len as usize]) == s.sum { return fs::OpenOptions::new().write(true).open(&p).and_then(|x| x.set_len(s.len)).is_ok() && self.done(f, (s.len, s.sum)) }
@@ -73,8 +79,8 @@ impl Keep {
     /// What was changed from outside since TheGuard last wrote it. Small files every time; planted ones once a minute.
     pub fn changed(&mut self) -> Vec<String> {
         let mut v = vec![]; if !self.begun { v.push("seals.json".into()) }
-        // Sealed but never written means the power went before the first write. That's nobody's doing.
-        let all: Vec<String> = self.seals.keys().cloned().collect(); for f in all { let new = self.seals[&f].len == u64::MAX || self.seals[&f].len == 0; if !self.fits(&f) { if new && !self.path(&f).exists() { self.seals.remove(&f); } else { v.push(f) } } }
+        // Sealed but never written means the power went before the first write, and one that was being taken away is simply gone. That's nobody's doing.
+        let all: Vec<String> = self.seals.keys().cloned().collect(); for f in all { let s = self.seals[&f]; let new = s.len == u64::MAX || s.len == 0 || s.going; if !self.fits(&f) { if new && !self.path(&f).exists() { self.seals.remove(&f); } else { v.push(f) } } }
         if now().saturating_sub(self.deep) >= 60 || self.deep == 0 { self.deep = now(); for d in [RECORD, TURNS] { v.extend(self.files(d.0).into_iter().filter(|f| !self.seals.contains_key(f))) } }
         v
     }
@@ -83,7 +89,10 @@ impl Keep {
         for f in f { if let Ok(b) = fs::read(self.path(f)) { let n = (b.len() as u64, sum(START, &b)); if f != "seals.json" { self.done(f, n); } } else { self.seals.remove(f); } } self.begun = true; self.save();
     }
     /// Move these out of the way. They're kept, but not used.
-    pub fn aside(&mut self, f: &[String]) { for f in f { fs::rename(self.path(f), self.path(&format!("{}.changed-{}", f.replace('/', "-"), now()))).ok(); self.seals.remove(f); } self.begun = true; self.save(); }
+    pub fn aside(&mut self, f: &[String]) { self.going(f); for f in f { fs::rename(self.path(f), self.path(&format!("{}.changed-{}", f.replace('/', "-"), now()))).ok(); self.step(); } self.begun = true; self.gone(f); }
+    /// Says beforehand that these will be missing. False if that couldn't be written.
+    fn going(&mut self, f: &[String]) -> bool { let mut any = false; for f in f { if let Some(s) = self.seals.get_mut(f) { s.going = true; any = true } } !any || self.save() }
+    fn gone(&mut self, f: &[String]) { for d in f.iter().filter_map(|f| self.path(f).parent().map(PathBuf::from)).collect::<std::collections::BTreeSet<_>>() { settle(&d) } for f in f { self.seals.remove(f); self.seen.remove(f); } self.save(); }
     fn files(&self, dir: &str) -> Vec<String> { let mut v: Vec<String> = fs::read_dir(self.path(dir)).into_iter().flatten().flatten().filter(|e| e.path().is_file()).map(|e| format!("{dir}/{}", e.file_name().to_string_lossy())).filter(|f| !f.ends_with(".tmp")).collect(); v.sort(); v }
     /// Adds a line to today's file, and drops the oldest when the folder is full.
     pub fn line(&mut self, (dir, most): (&str, u64), t: u64, text: &str) -> bool {
@@ -94,9 +103,9 @@ impl Keep {
     pub fn trim(&mut self, (dir, most): (&str, u64)) {
         let mut all: Vec<(SystemTime, String, u64)> = self.files(dir).into_iter().filter_map(|f| { let m = fs::metadata(self.path(&f)).ok()?; Some((m.modified().ok()?, f, m.len())) }).collect();
         if dir == CRASHES.0 { all.sort() } else { all.sort_by(|a, b| a.1.cmp(&b.1)) }      // the record goes by the day in its name
-        let mut size: u64 = all.iter().map(|x| x.2).sum(); let mut gone = false; let last = all.len().saturating_sub(1);
-        for (_, f, n) in all.into_iter().take(last) { if size <= most { break } if fs::remove_file(self.path(&f)).is_ok() { size -= n; gone |= self.seals.remove(&f).is_some(); self.seen.remove(&f); } }
-        if gone { self.save(); }
+        let mut size: u64 = all.iter().map(|x| x.2).sum(); let last = all.len().saturating_sub(1);
+        let old: Vec<String> = all.into_iter().take(last).take_while(|x| { let over = size > most; if over { size -= x.2 } over }).map(|x| x.1).collect(); if old.is_empty() || !self.going(&old) { return }
+        let gone: Vec<String> = old.into_iter().filter(|f| { let ok = fs::remove_file(self.path(f)).is_ok(); self.step(); if let (false, Some(s)) = (ok, self.seals.get_mut(f)) { s.going = false } ok }).collect(); if gone.iter().any(|f| self.seals.contains_key(f)) { self.gone(&gone) }
     }
     /// Lines from a day on, from files that are still as TheGuard left them.
     pub fn lines(&mut self, dir: &str, since: u64) -> Vec<String> {
@@ -129,7 +138,19 @@ pub fn crash(k: &mut Keep, from: &Path, name: &str) {
 }
 
 #[cfg(test)] mod tests {
-    use super::*;
+    use super::*; use std::cell::RefCell;
+    type Step = Box<dyn FnMut(&Path)>; thread_local! { pub static STEP: RefCell<Option<Step>> = const { RefCell::new(None) }; }
+    fn copy(a: &Path, b: &Path) { fs::create_dir_all(b).unwrap(); for e in fs::read_dir(a).unwrap().flatten() { if e.path().is_dir() { copy(&e.path(), &b.join(e.file_name())) } else { fs::copy(e.path(), b.join(e.file_name())).unwrap(); } } }
+    /// The disk is copied at every moment a crash could come, and each copy is opened as the next start would find it.
+    #[test] fn a_crash_at_any_moment_doesnt_ring() {
+        let (d, all) = (at("steps"), at("steps-copies")); let mut k = Keep::open(d.clone()); let day = |n: u64| 1_700_000_000 + n * 86_400; let text = "x".repeat(99) + "\n"; let n = std::rc::Rc::new(std::cell::Cell::new(0)); let (m, to) = (n.clone(), all.clone());
+        STEP.with(|s| *s.borrow_mut() = Some(Box::new(move |f| { copy(f, &to.join(m.get().to_string())); m.set(m.get() + 1) })));
+        k.write("rubric.json", b"one"); k.write("rubric.json", b"another"); k.write("settings.json", b"{}"); for i in 0..6 { for _ in 0..3 { k.line(("record", 900), day(i), &text); } } let r = k.files("record"); assert!(r.len() < 6, "some had to go"); k.line(("turns", 900), day(1), "one\n"); let last = r[0].clone(); k.aside(&[last.clone()]);
+        STEP.with(|s| *s.borrow_mut() = None); assert!(n.get() > 60, "{}", n.get());
+        for i in 0..n.get() { let mut k = Keep::open(all.join(i.to_string())); assert_eq!(k.changed(), Vec::<String>::new(), "crash {i}"); assert_eq!(k.changed(), Vec::<String>::new(), "and again, {i}"); drop(k); assert_eq!(Keep::open(all.join(i.to_string())).changed(), Vec::<String>::new(), "nor the start after that, {i}"); }
+        // What someone else does is still noticed, even to a file that was on its way out.
+        let f = k.files("record")[0].clone(); assert!(k.going(std::slice::from_ref(&f))); fs::write(d.join(&f), "mine").unwrap(); assert_eq!(Keep::open(d.clone()).changed(), [f.clone()]); k.aside(&[f]); let g = k.files("record")[0].clone(); fs::remove_file(d.join(&g)).unwrap(); assert_eq!(Keep::open(d).changed(), [g]); fs::remove_dir_all(all).ok();
+    }
     fn at(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("tg-keep-{n}-{}", std::process::id())); fs::remove_dir_all(&d).ok(); fs::create_dir_all(&d).unwrap(); d }
     #[test] fn its_own_writes_never_ring() {
         let d = at("own"); for f in ["today.json", "paused.json", "no-updates"] { fs::write(d.join(f), "{}").unwrap(); } let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty(), "files from a version that had no seals");
@@ -155,7 +176,7 @@ pub fn crash(k: &mut Keep, from: &Path, name: &str) {
         let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty(), "half a line"); assert_eq!(fs::read(d.join(&f)).unwrap(), b"one\n");
         let s = k.seals[&f]; k.seals.get_mut(&f).unwrap().next = Some((s.len + 4, sum(s.sum, b"two\n"))); k.save(); fs::OpenOptions::new().append(true).open(d.join(&f)).unwrap().write_all(b"two\n").unwrap();
         let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty(), "written, but not sealed yet");
-        k.seals.insert("rubric.json".into(), Seal { len: u64::MAX, sum: 0, next: Some((3, 4)) }); k.save(); assert!(Keep::open(d).changed().is_empty(), "sealed, but not written yet");
+        k.seals.insert("rubric.json".into(), Seal { len: u64::MAX, sum: 0, next: Some((3, 4)), going: false }); k.save(); assert!(Keep::open(d).changed().is_empty(), "sealed, but not written yet");
     }
     #[test] fn the_oldest_goes_first() {
         let d = at("full"); let mut k = Keep::open(d); let day = |n: u64| 1_700_000_000 + n * 86_400; let text = "x".repeat(99) + "\n";

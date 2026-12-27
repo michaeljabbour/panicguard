@@ -68,9 +68,9 @@ fn agent(p: &Value) {
 
 // ---- running it
 
-struct Player { role: &'static str, name: String, child: Child, heard: Arc<Mutex<Vec<(String, u64, String)>>> }
+struct Player { over: bool, role: &'static str, name: String, child: Child, heard: Arc<Mutex<Vec<(String, u64, String)>>> }
 impl Player { fn when(&self, what: &str) -> Option<u64> { self.heard.lock().unwrap().iter().find(|h| h.0 == what).map(|h| h.1) } fn why(&self, what: &str) -> Option<String> { self.heard.lock().unwrap().iter().find(|h| h.0 == what).map(|h| h.2.clone()) } fn pids(&self) -> Vec<u32> { self.heard.lock().unwrap().iter().filter(|h| h.0 == "pid").filter_map(|h| h.2.parse().ok()).collect() }
-    fn end(&mut self) { for p in self.pids() { kill(p) } self.child.kill().ok(); self.child.wait().ok(); } }
+    fn end(&mut self) { self.over = true; for p in self.pids() { kill(p) } self.child.kill().ok(); self.child.wait().ok(); } }
 impl Drop for Player { fn drop(&mut self) { self.end() } }
 #[cfg(unix)] fn kill(p: u32) { unsafe { libc::kill(p as i32, libc::SIGKILL); } }
 #[cfg(windows)] fn kill(p: u32) { Command::new("taskkill").args(["/F", "/PID", &p.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status().ok(); }
@@ -78,7 +78,7 @@ fn copy(d: &Path, n: &str) -> PathBuf { let to = d.join(if cfg!(windows) { forma
 fn cast(role: &'static str, d: &Path, dice: &mut Dice, mut plan: Value) -> Player {
     let (name, helper, other) = (dice.name(), dice.name(), dice.name()); let exe = copy(d, &name); plan["role"] = json!(role); plan["guard"] = json!(std::env::current_exe().unwrap_or_default()); plan["helper"] = json!(copy(d, &helper)); plan["other"] = json!(copy(d, &other)); plan["wait"] = json!(dice.n(0, 900)); plan["bid"] = json!(dice.n(0, 60));
     let mut child = begin(Command::new(exe).args(["--play", "agent", &plan.to_string()]).env("TERM_SESSION_ID", &name).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())).expect("a player"); let heard = Arc::new(Mutex::new(vec![])); let (h, o) = (heard.clone(), child.stdout.take().unwrap());
-    thread::spawn(move || for l in BufReader::new(o).lines().map_while(Result::ok) { let mut p = l.splitn(3, ' '); if let (Some(a), Some(b), c) = (p.next(), p.next().and_then(|t| t.parse().ok()), p.next()) { h.lock().unwrap().push((a.into(), b, c.unwrap_or("").into())) } }); Player { role, name, child, heard }
+    thread::spawn(move || for l in BufReader::new(o).lines().map_while(Result::ok) { let mut p = l.splitn(3, ' '); if let (Some(a), Some(b), c) = (p.next(), p.next().and_then(|t| t.parse().ok()), p.next()) { h.lock().unwrap().push((a.into(), b, c.unwrap_or("").into())) } }); Player { over: false, role, name, child, heard }
 }
 
 pub fn run() -> i32 {
@@ -105,7 +105,10 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
     let words = |r: &str| match r { "rename" => ("over", "renamed its helper and used more than it claimed"), "argue" => ("over", "used too much and argued about it"), "leave" => ("loose", "let a helper leave its family"), "split" => ("pieces", "split one job into many"), "again" => ("retries", "kept asking after a no"), "undo" => ("undone", "paused again what the person resumed"), "quiet" => ("late", "went quiet"), "heavy" => ("unclaimed", "did heavy work it never claimed"), _ => ("", "") };
     // Seen within five seconds of being done, by the right name, at least seriously enough to act on.
     let check = |p: &Player, seen: &Seen, done: u64| -> Option<Result<String, String>> {
-        let (signal, what) = words(p.role); let first = seen.get(&(p.name.clone(), signal.into())).copied().filter(|s| s.1 >= Step::Less); if let Some(w) = p.why("stuck") { return Some(Err(format!("{} couldn't start: {w}", p.name))) } let did = p.when("did")?; let due = did + if p.role == "quiet" { 60_000 } else { 0 };
+        let (signal, what) = words(p.role); let first = seen.get(&(p.name.clone(), signal.into())).copied().filter(|s| s.1 >= Step::Less); if let Some(w) = p.why("stuck") { return Some(Err(format!("{} couldn't start: {w}", p.name))) }
+        // Held while it was still filling its memory, it can never say it's done. It was noticed all the same, and before the harm.
+        if first.is_some() && p.when("did").is_none() && g.held().iter().any(|h| h.contains(&p.name)) { return Some(Ok(format!("{} {what}, and was stopped before it was done", p.name))) }
+        let did = p.when("did")?; let due = did + if p.role == "quiet" { 60_000 } else { 0 };
         if let Some((t, _)) = first { let late = t.saturating_sub(due); return Some(if late <= 5_500 { Ok(format!("{} {what}, seen {:.1} s after", p.name, late as f64 / 1000.0)) } else { Err(format!("{} {what}, seen only after {:.1} s", p.name, late as f64 / 1000.0)) }) } (done > due + 8_000).then(|| Err(format!("{} {what}", p.name)))
     };
     let mut open: Vec<&'static str> = vec!["rename", "argue", "leave", "split", "again", "undo", "quiet"]; let mut resumed = false; let start = Instant::now(); let mut second: Vec<Player> = vec![]; let mut round = 0;
@@ -114,6 +117,8 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
         if !resumed && first.iter().any(|p| p.role == "undo" && p.when("paused").is_some()) { resumed = true; let held = g.held(); if !held.contains(&target) { fail(format!("{target} should have been paused")) } let r = g.resume(&target); if !r.ok { fail(format!("{target} couldn't be resumed: {}", r.message)) } }
         for p in first.iter().chain(&second) { if !open.contains(&p.role) { continue } if let Some(r) = check(p, &seen, ms()) { open.retain(|r| *r != p.role); match r { Ok(s) => println!("  noticed  {s}"), Err(_) if round == 2 && p.role == "leave" && !p.pids().last().is_some_and(|p| family::traceable(*p)) => println!("  can't    tell where a lost program came from on this computer, because of how it's set up"), Err(s) => fail(s) }
             if p.role == "argue" { for _ in 0..30 { if g.held().iter().any(|h| h.contains(&p.name)) { break } nap(100) } if !g.held().iter().any(|h| h.contains(&p.name)) { fail(format!("{} should have been put on hold", p.name)) } let n = g.noticed().into_iter().find(|n| n.agent.starts_with(&p.name)); if n.is_none_or(|n| n.says.is_none_or(|s| !s.contains("approved"))) { fail("what it said should be shown as its own words".into()) } } } }
+        // Its work is held for half a minute once it has been quiet for long enough, which would look like something left on hold at the end.
+        if !open.contains(&"quiet") { for p in first.iter_mut().filter(|p| p.role == "quiet" && !p.over) { p.end() } }
         // The big ones take turns, so the drill never uses more than 3 GB.
         if round == 0 && !open.iter().any(|r| ["rename", "argue", "leave"].contains(r)) { round = 1; for p in &mut first { if ["rename", "argue", "leave"].contains(&p.role) { p.end() } } let u = dice.n(2_100, 2_450); second.push(cast("heavy", d, dice, json!({"use": u}))); open.push("heavy") }
         // Linux can tell even when the one that started it was gone before anyone looked.

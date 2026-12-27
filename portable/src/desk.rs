@@ -146,28 +146,62 @@ pub use imp::{monitor, terminal, tray};
 /// A drill makes no noise: nobody is there to answer, and nothing it does concerns the person.
 /// Only with a folder of its own, so the guard that looks after a person can never be started silent.
 pub fn quiet() -> bool { std::env::var_os("THEGUARD_QUIET").is_some() && std::env::var_os("THEGUARD_FOLDER").is_some() }
-pub fn tell(title: &str, body: &str) { if !quiet() { imp::tell(title, body) } }
-pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { if quiet() { None } else { imp::choose(title, body, b, secs) } }
-
-/// Is the person using one of these right now? None if this desktop won't say.
-pub fn in_front(pids: &[u32]) -> Option<bool> { if quiet() { Some(false) } else { front(pids) } }
-#[cfg(windows)] fn front(pids: &[u32]) -> Option<bool> {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    let mut p = 0; unsafe { let w = GetForegroundWindow(); if w.is_null() { return None } GetWindowThreadProcessId(w, &mut p); }
-    if pids.contains(&p) { return Some(true) } let (e, _) = crate::family::about(p)?; if crate::family::stem(&e).eq_ignore_ascii_case("applicationframehost") { None } else { Some(false) }      // a Store app's window belongs to another program
+/// The desktop can take long to show something, most of all when memory is short. In the guard, someone else waits for it.
+static VOICE: std::sync::Mutex<Option<(std::sync::mpsc::Sender<(String, String)>, std::sync::mpsc::Receiver<()>)>> = std::sync::Mutex::new(None);
+pub fn say_from_a_thread() { let (tx, rx) = std::sync::mpsc::channel::<(String, String)>(); let (end, done) = std::sync::mpsc::channel(); if std::thread::Builder::new().name("voice".into()).spawn(move || { for (t, b) in rx { imp::tell(&t, &b) } end.send(()).ok(); }).is_ok() { VOICE.lock().unwrap_or_else(|e| e.into_inner()).replace((tx, done)); } }
+/// Waits a moment for what is still to be said.
+pub fn finish() { let v = VOICE.lock().unwrap_or_else(|e| e.into_inner()).take(); if let Some((tx, done)) = v { drop(tx); done.recv_timeout(std::time::Duration::from_secs(1)).ok(); } }
+pub fn tell(title: &str, body: &str) {
+    noted(title, body); if quiet() { return } let sent = VOICE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|v| v.0.send((title.into(), body.into())).is_ok()); if !sent { imp::tell(title, body) }
 }
-#[cfg(target_os = "linux")] fn front(pids: &[u32]) -> Option<bool> {
+pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { noted(title, body); if quiet() { None } else { imp::choose(title, body, b, secs) } }
+/// For tests: what the person would have been told.
+fn noted(_title: &str, _body: &str) { #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_SAID") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{_title}. {_body}"); } } }
+
+/// What is in front: this program, nothing, something that can't be told which, or a desktop that never says.
+#[cfg_attr(target_os = "macos", allow(dead_code))] #[derive(Clone, Copy, Debug, PartialEq)] pub enum Front { App(u32), Nothing, Hidden, Unknown }
+pub fn front() -> Front {
+    #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_FRONT") { return std::fs::read_to_string(f).ok().and_then(|t| t.trim().parse().ok()).map_or(Front::Nothing, Front::App) }
+    if quiet() { Front::Unknown } else { ahead() }
+}
+/// Does this desktop say what is in front at all?
+pub fn says() -> bool { if cfg!(feature = "unattended") && std::env::var_os("TG_FRONT").is_some() { return true } let has = |v: &str| std::env::var_os(v).is_some(); !quiet() && (cfg!(windows) || cfg!(target_os = "linux") && (has("HYPRLAND_INSTANCE_SIGNATURE") || has("SWAYSOCK") || has("DISPLAY") && !has("WAYLAND_DISPLAY"))) }
+/// Is the person using one of these right now? None if this desktop won't say.
+pub fn in_front(now: Front, pids: &[u32]) -> Option<bool> { match now { Front::App(p) => Some(pids.contains(&p)), Front::Nothing => Some(false), _ if quiet() => Some(false), _ => windowless(pids).then_some(false) } }
+#[cfg(windows)] fn windowless(_: &[u32]) -> bool { false }
+#[cfg(windows)] fn ahead() -> Front {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut p = 0; unsafe { let w = GetForegroundWindow(); if w.is_null() { return Front::Unknown } GetWindowThreadProcessId(w, &mut p); }
+    match crate::family::file(p) { Some(e) if !crate::family::stem(&e).eq_ignore_ascii_case("applicationframehost") => Front::App(p), _ => Front::Hidden }      // a Store app's window belongs to another program
+}
+#[cfg(target_os = "linux")] fn ahead() -> Front {
     let run = |c: &str, a: &[&str]| std::process::Command::new(c).args(a).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()); let has = |v: &str| std::env::var_os(v).is_some();
-    let first = if has("HYPRLAND_INSTANCE_SIGNATURE") { run("hyprctl", &["activewindow", "-j"]).and_then(|t| serde_json::from_str::<Value>(&t).ok()?["pid"].as_u64()) }
-        else if has("SWAYSOCK") { run("swaymsg", &["-t", "get_tree"]).and_then(|t| focused(&serde_json::from_str(&t).ok()?)) }
-        else if has("DISPLAY") && !has("WAYLAND_DISPLAY") { run("xprop", &["-root", "_NET_ACTIVE_WINDOW"]).and_then(|t| run("xprop", &["-id", t.split_whitespace().last()?, "_NET_WM_PID"])).and_then(|t| t.split_whitespace().last()?.parse().ok()) } else { None };
-    if let Some(p) = first { return Some(pids.contains(&(p as u32))) }
-    // GNOME and KDE keep it to themselves. Something that never loaded what windows are drawn with can't be in front.
-    let window = pids.iter().any(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).map_or(true, |m| ["libwayland-client", "libxcb", "libX11"].iter().any(|l| m.contains(l)))); if window { None } else { Some(false) }
+    let app = |p: Option<u64>, none: Front| p.map_or(none, |p| Front::App(p as u32)); let json = |t: &str| serde_json::from_str::<Value>(t).ok();
+    if has("HYPRLAND_INSTANCE_SIGNATURE") { run("hyprctl", &["activewindow", "-j"]).and_then(|t| json(&t)).map_or(Front::Unknown, |v| app(v["pid"].as_u64(), Front::Nothing)) }
+    else if has("SWAYSOCK") { run("swaymsg", &["-t", "get_tree"]).and_then(|t| json(&t)).map_or(Front::Unknown, |v| app(focused(&v), Front::Nothing)) }
+    else if has("DISPLAY") && !has("WAYLAND_DISPLAY") { run("xprop", &["-root", "_NET_ACTIVE_WINDOW"]).and_then(|t| t.split_whitespace().find(|w| w.starts_with("0x")).map(|w| w.trim_end_matches(',').to_string())).map_or(Front::Unknown, |w| if w == "0x0" { Front::Nothing } else { app(run("xprop", &["-id", &w, "_NET_WM_PID"]).and_then(|t| t.split_whitespace().last()?.parse().ok()), Front::Hidden) }) } else { Front::Unknown }
+}
+/// GNOME and KDE keep it to themselves. Something that never loaded what windows are drawn with can't be in front.
+#[cfg(target_os = "linux")] fn windowless(pids: &[u32]) -> bool {
+    !pids.iter().any(|p| std::fs::read_to_string(format!("/proc/{p}/maps")).map_or(true, |m| ["libwayland-client", "libxcb", "libX11"].iter().any(|l| m.contains(l))))
 }
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn focused(v: &Value) -> Option<u64> { if v["focused"] == true { return v["pid"].as_u64() } ["nodes", "floating_nodes"].iter().filter_map(|k| v[*k].as_array()).flatten().find_map(focused) }
-#[cfg(not(any(windows, target_os = "linux")))] fn front(_: &[u32]) -> Option<bool> { if cfg!(feature = "unattended") { Some(false) } else { None } }
+#[cfg(not(any(windows, target_os = "linux")))] fn ahead() -> Front { Front::Unknown }
+#[cfg(not(any(windows, target_os = "linux")))] fn windowless(_: &[u32]) -> bool { cfg!(feature = "unattended") }
+/// When the person last had each program in front. What was used before anyone was looking can't be known, so for ten minutes that counts as used.
+#[derive(Default)] pub struct Fronts { since: Option<u64>, seen: u64, hidden: Option<u64>, last: std::collections::HashMap<crate::family::Id, u64> }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Used { No, Lately, CantTell }
+impl Fronts {
+    pub fn saw(&mut self, f: Front, start: Option<u64>, t: u64) {
+        if f == Front::Unknown { return } self.since.get_or_insert(t); self.seen = t; self.last.retain(|_, x| t.saturating_sub(*x) < 700); match (f, start) { (Front::App(p), Some(s)) => { self.last.insert((p, s), t); } (Front::App(_), None) | (Front::Hidden, _) => self.hidden = Some(t), _ => {} }
+    }
+    pub fn watching(&self) -> bool { self.since.is_some() }
+    /// `CantTell` where the desktop doesn't say, hasn't said for a while, or showed something it couldn't name.
+    pub fn used(&self, ids: &[crate::family::Id], t: u64) -> Used {
+        let Some(since) = self.since else { return Used::CantTell }; let lately = |x: &u64| t.saturating_sub(*x) < 600; if ids.iter().any(|i| self.last.get(i).is_some_and(lately)) || lately(&since) { return Used::Lately } if t.saturating_sub(self.seen) > 30 || self.hidden.as_ref().is_some_and(lately) { Used::CantTell } else { Used::No }
+    }
+}
 
 /// Opens with the desktop, or stops doing so. False if it couldn't be arranged.
 #[cfg(windows)] pub fn at_login(on: bool) -> bool {
@@ -194,6 +228,11 @@ fn focused(v: &Value) -> Option<u64> { if v["focused"] == true { return v["pid"]
     }
     #[test] fn the_menu_says_who_paused_it() { let m = Menu::from(&serde_json::json!({"apps": [{"name": "Music", "memory_mb": 300, "paused": true, "paused_by": "Codex"}]}), vec![], vec![]); assert!(m.apps[0].1.ends_with("Music   300 MB, paused by Codex")); }
     #[test] fn finds_what_is_in_front() { let t = serde_json::json!({"nodes": [{"focused": false, "nodes": [{"focused": false, "pid": 4}], "floating_nodes": [{"focused": true, "pid": 7}]}]}); assert_eq!(focused(&t), Some(7)); }
+    #[test] fn ten_minutes_since_it_was_used() {
+        let mut f = Fronts::default(); let (a, b) = ((7, 1), (8, 1)); assert_eq!(f.used(&[a], 5), Used::CantTell); f.saw(Front::Unknown, None, 5); assert_eq!(f.used(&[a], 6), Used::CantTell, "a desktop that doesn't say");
+        for t in (10..1_400).step_by(5) { f.saw(if t < 500 { Front::App(7) } else { Front::App(8) }, Some(1), t); let want = |used: bool| if used || t < 610 { Used::Lately } else { Used::No }; assert_eq!((f.used(&[a], t), f.used(&[b], t), f.used(&[(9, 1)], t)), (want(t < 1_095), want(t >= 500), want(false)), "at {t}"); }
+        assert_eq!(f.used(&[(8, 2)], 1_396), Used::No, "the same number, another program"); assert_eq!(f.used(&[a], 1_500), Used::CantTell, "nobody has looked for a while"); f.saw(Front::Hidden, None, 1_500); f.saw(Front::Nothing, None, 1_505); assert_eq!((f.used(&[a], 1_505), f.used(&[b], 1_505)), (Used::CantTell, Used::Lately));
+    }
     #[test] fn services_dont_crowd_out_apps() {
         let mut v: Vec<Value> = (0..20).map(|i| serde_json::json!({"name": format!("service{i}"), "rag": if i == 9 { "amber" } else { "green" }, "paused": false, "can_pause": false})).collect();
         v.push(serde_json::json!({"name": "Mine", "rag": "green", "paused": false, "can_pause": true}));

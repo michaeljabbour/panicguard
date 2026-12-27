@@ -1,8 +1,8 @@
 //! The part that stays running. It looks every few seconds, warns, answers agents, holds the work that has to give way, and pauses the biggest app
-//! when memory is nearly gone. One thread watches, one answers the line, and the main one shows the menu, so a window can take its place.
-use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Menu}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, keep::{self, Keep}, level, line, margin, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Used, Using, View}, state_file, strain, suspects, today::Today, updates, Kept, Strain};
+//! when memory is nearly gone. One thread watches, one answers the line, one writes things down, and the main one shows the menu, so a window can take its place.
+use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Used, Using, View}, state_file, strain, suspects, today::Today, updates, Kept, Strain};
 use serde_json::{json, Value};
-use std::{collections::{BTreeMap, HashMap, HashSet, VecDeque}, fs, path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::channel, Arc, Condvar, Mutex, MutexGuard}, thread, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, HashMap, HashSet, VecDeque}, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, Sender}, Arc, Condvar, Mutex, MutexGuard, TryLockError}, thread, time::{Duration, Instant}};
 
 const AGENTS: &[(&str, &str, &[&str])] = &[("Claude Code", "claude", &[]), ("Codex", "codex", &[]), ("Gemini", "gemini", &["-i"]), ("Copilot", "copilot", &["-i"]), ("OpenCode", "opencode", &["--prompt"]), ("Qwen Code", "qwen", &["-i"])];
 fn find(c: &str) -> Option<String> {
@@ -46,16 +46,20 @@ static DONE: AtomicBool = AtomicBool::new(false);
 
 
 const WEEK: u64 = 7 * 86_400;
-struct Paused { key: Key, name: String, program: String }
+/// `key` is 0 for someone who never took part. `root` is the program that asked, and what it paused is let go when that has gone.
+struct Paused { key: Key, root: Id, name: String, program: String }
+type Job = Box<dyn FnOnce(&Guard) + Send>;
 struct Core {
-    book: Book, fam: Families, callers: family::Callers, keep: Keep, rec: Record, set: Settings, rules: Rubric,
+    book: Book, fam: Families, callers: family::Callers, rec: Record, set: Settings, rules: Rubric,
     helpers: BTreeMap<Key, Vec<(Id, u64)>>, standing: HashMap<Key, HashSet<Id>>, frozen: BTreeMap<Key, Vec<Id>>,      // `standing`: helpers from before this work began, such as its own small servers
     paused: HashMap<String, Paused>, undone: Vec<(String, String, u64)>,                                              // apps agents paused, and those the person let go again
     settled: Vec<Minute>, week: Trial, outside: Vec<String>, snooze: u64,
     now: Readings, apps: Arc<Vec<AppView>>, using: Option<Vec<Using>>, today: Vec<Used>, lines: Vec<String>, recent: VecDeque<Sample>, day: Vec<Sample>, history: Arc<Vec<Sample>>, reports: Arc<Vec<crate::state::Report>>, version: Option<String>, minute: u64, at: u64,
 }
 /// Everything running in one place. A window holds one of these as `Act`.
-pub struct Guard { core: Mutex<Core>, view: Mutex<Arc<View>>, enact: Mutex<()>, wake: (Mutex<bool>, Condvar), looked: AtomicU64, fresh: AtomicBool, helpers: Vec<&'static str>, _lock: fs::File, watcher: Mutex<Option<thread::JoinHandle<()>>> }
+///
+/// Whoever needs both `disk` and `core` takes `disk` first, so nobody who only wants to know something waits for the disk.
+pub struct Guard { core: Mutex<Core>, disk: Mutex<Keep>, jobs: Mutex<Option<Sender<Job>>>, fronts: Mutex<desk::Fronts>, view: Mutex<Arc<View>>, enact: Mutex<()>, wake: (Mutex<bool>, Condvar), looked: AtomicU64, fresh: AtomicBool, helpers: Vec<&'static str>, _lock: fs::File, watcher: Mutex<Option<thread::JoinHandle<()>>>, scribe: Mutex<Option<thread::JoinHandle<()>>> }
 
 fn folder() -> PathBuf { state_file().parent().unwrap().into() }
 fn read<T: serde::de::DeserializeOwned>(k: &Keep, f: &str) -> Option<T> { serde_json::from_slice(&fs::read(k.path(f)).ok()?).ok() }
@@ -85,8 +89,11 @@ pub fn start() -> Option<Arc<Guard>> {
     }
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
-    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), keep: k, rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0 };
-    let g = Arc::new(Guard { core: Mutex::new(core), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None) });
+    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0 };
+    let g = Arc::new(Guard { core: Mutex::new(core), disk: Mutex::new(k), jobs: Mutex::new(None), fronts: Mutex::default(), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None), scribe: Mutex::new(None) });
+    desk::say_from_a_thread(); let (tx, rx) = channel::<Job>(); let me = g.clone(); if let Ok(h) = thread::Builder::new().name("scribe".into()).spawn(move || for job in rx { job(&me) }) { *g.scribe.lock().unwrap() = Some(h); *g.jobs.lock().unwrap() = Some(tx) }
+    // Which app is in front is asked every few seconds, unless memory is nearly gone. Desktops that don't say are asked once.
+    let me = Arc::downgrade(&g); thread::Builder::new().name("front".into()).spawn(move || while let Some(g) = me.upgrade() { if STOP.load(SeqCst) || g.core().now.pressure != "critical" && g.in_front() == Front::Unknown && !desk::says() { break } drop(g); thread::sleep(Duration::from_secs(5)) }).ok();
     if !outside.is_empty() { g.rang(outside) }
     // The guard outlives its line, so the line holds it weakly.
     let w = Arc::downgrade(&g); if let Err(e) = line::listen(Arc::new(move |pid, q| w.upgrade().map_or(Value::Null, |g| g.answer(pid, &q)))) { keep::log(&format!("no line for agents: {e}")); eprintln!("Agents can't reach TheGuard here ({e})."); }
@@ -96,6 +103,12 @@ pub fn start() -> Option<Arc<Guard>> {
 impl Guard {
     /// A panic elsewhere mustn't stop the watching.
     fn core(&self) -> MutexGuard<'_, Core> { self.core.lock().unwrap_or_else(|e| e.into_inner()) }
+    fn disk(&self) -> MutexGuard<'_, Keep> { self.disk.lock().unwrap_or_else(|e| e.into_inner()) }
+    /// Done by the one who writes things down, in order, and before TheGuard has quit. What can't wait is never given to it.
+    fn later(&self, f: impl FnOnce(&Guard) + Send + 'static) { let left = match self.jobs.lock().unwrap_or_else(|e| e.into_inner()).as_ref() { Some(tx) => tx.send(Box::new(f)).err().map(|e| e.0), None => Some(Box::new(f) as Job) }; if let Some(f) = left { f(self) } }
+    fn write_down(&self) { let mut k = self.disk(); let mut r = { let mut c = self.core(); let c = &mut *c; for d in c.book.news() { c.rec.note(Entry { t: d.t, say: Some(d.text), ..Default::default() }) } c.rec.take() }; if !r.flush(&mut k) { drop(k); keep::log("part of the record couldn't be written") } }
+    /// Looks at what is in front, and remembers it.
+    fn in_front(&self) -> Front { let f = desk::front(); let start = if let Front::App(p) = f { family::start(p) } else { None }; self.fronts.lock().unwrap_or_else(|e| e.into_inner()).saw(f, start, now()); f }
     fn nudge(&self) { *self.wake.0.lock().unwrap_or_else(|e| e.into_inner()) = true; self.wake.1.notify_all(); }
     fn rest(&self, d: Duration) { let g = self.wake.0.lock().unwrap_or_else(|e| e.into_inner()); let (mut g, _) = self.wake.1.wait_timeout_while(g, d, |on| !*on && !STOP.load(SeqCst)).unwrap_or_else(|e| e.into_inner()); *g = false; }
     /// Said unless the person asked for quiet.
@@ -127,38 +140,43 @@ impl Guard {
                 if old(&sensed, 4.9) { sensed = Some(Instant::now()); if self.sense(&mut day, &mut met, &mut using) { self.fresh.store(true, SeqCst) } self.seals(); if m.used >= 60 && past.last().is_none_or(|x| now().saturating_sub(x.0) >= 8) { past.push((now(), holdings())) } }
                 let looking = now().saturating_sub(self.looked.load(SeqCst)) <= 3;
                 if old(&took, if looking { 1.0 } else if m.pressure != "normal" { 4.0 } else if cfg!(windows) { 60.0 } else { 30.0 }) { let (r, a) = reading(); took = Some(Instant::now()); self.took(r, a); }
-                if old(&filed, 600.0) { filed = Some(Instant::now()); let mut c = self.core(); reports::keep(&mut c.keep); drop(c); let v = Arc::new(reports::views(&reports::recent(7))); self.core().reports = v; }
+                if old(&filed, 600.0) { filed = Some(Instant::now()); self.later(|g| { reports::keep(&mut g.disk()); let v = Arc::new(reports::views(&reports::recent(7))); g.core().reports = v; g.fresh.store(true, SeqCst) }); }
                 if self.core().set.updates && t > 300 && old(&asked, 86_400.0) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::check())); }
                 if let Ok(v) = vr.try_recv() { self.core().version = v; self.fresh.store(true, SeqCst) }
                 if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
             }
             // With no agents about, none of this runs.
-            let busy = { let c = self.core(); if c.fam.is_empty() { None } else { Some(c.book.work.iter().any(|_| true) || c.book.agents.values().any(|a| !a.holds.is_empty() || a.size.work_mb.unwrap_or(0) > 256)) } };
+            let busy = { let c = self.core(); if c.fam.is_empty() && c.paused.is_empty() { None } else { Some(c.book.work.iter().any(|_| true) || c.book.agents.values().any(|a| !a.holds.is_empty() || a.size.work_mb.unwrap_or(0) > 256)) } };
             if m.pressure != "critical" && busy.is_some_and(|b| old(&turned, if b { 0.45 } else { 1.9 })) { turned = Some(Instant::now()); self.turn() }
+            // Someone on hold can start something new, and that is held too, most of all now.
+            if m.pressure == "critical" && old(&turned, 0.9) && self.core().book.agents.values().any(|a| !a.holds.is_empty()) { turned = Some(Instant::now()); self.look_again(); let held = self.enact(); self.gave_way(&held) }
             self.publish();
             let looking = now().saturating_sub(self.looked.load(SeqCst)) <= 3; self.rest(Duration::from_millis(match (busy, m.pressure) { (Some(true), _) => 500, (_, "warning" | "critical") => 1000, _ if looking => 1000, (Some(false), _) => 2000, _ => 5000 }));
         }
         fs::remove_file(&facts).ok();
     }
     fn sense(&self, day: &mut Today, met: &mut HashSet<String>, was: &mut HashSet<String>) -> bool {
-        let using = crate::privacy::now(); let fresh = day.see(using.as_ref(), crate::privacy::past(), now()); if fresh { day.save() } let mode = self.core().set.privacy.clone();
+        let using = crate::privacy::now(); let fresh = day.see(using.as_ref(), crate::privacy::past(), now()); if fresh { let d = day.clone(); self.later(move |_| d.save()) } let mode = self.core().set.privacy.clone();
         let cur: HashSet<(String, String)> = using.iter().flatten().map(|a| (a["app"].as_str().unwrap_or("").into(), a["uses"].as_str().unwrap_or("").into())).collect(); let name = |k: &(String, String)| format!("{}|{}", k.0, k.1);
-        for k in cur.iter().filter(|k| !was.contains(&name(k))) { let first = met.insert(name(k)); if first { fs::write(state_file().with_file_name("met.json"), json!(met).to_string()).ok(); }
+        for k in cur.iter().filter(|k| !was.contains(&name(k))) { let first = met.insert(name(k)); if first { let m = json!(met).to_string(); self.later(move |_| { fs::write(state_file().with_file_name("met.json"), m).ok(); }) }
             if mode == "always" || mode != "never" && first { self.tell(&format!("{} is using your {}", k.0, k.1), &format!("{}{}", if crate::privacy::is_ai(&k.0) { "It's an AI app. " } else { "" }, if first { "This is the first time TheGuard has seen it do this." } else { "" })) } }
         *was = cur.iter().map(name).collect(); let mut c = self.core(); c.using = using.as_ref().map(|v| v.iter().map(|a| Using { app: a["app"].as_str().unwrap_or("").into(), uses: a["uses"].as_str().unwrap_or("").into(), ai: a["ai"] == true }).collect());
         c.today = day.used(); c.lines = day.lines(using.is_some()); fresh
     }
     fn took(&self, r: Readings, a: Vec<AppView>) {
-        let t = now(); let mut c = self.core(); let c = &mut *c; c.now = r; c.at = t; c.apps = Arc::new(a); let s = record::sample(&View { time: t, now: r, apps: c.apps.clone(), ..Default::default() });
+        let t = now(); let mut write = false; let mut g = self.core(); let c = &mut *g; c.now = r; c.at = t; c.apps = Arc::new(a); let s = record::sample(&View { time: t, now: r, apps: c.apps.clone(), ..Default::default() });
         c.recent.push_back(s.clone()); while c.recent.front().is_some_and(|x| t.saturating_sub(x.t) > 3600) { c.recent.pop_front(); }
-        if t.saturating_sub(c.minute) >= 55 { c.minute = t; c.day.retain(|x| t.saturating_sub(x.t) <= 86_400); c.day.push(s.clone()); c.rec.add(s); for (agent, seen) in c.book.minute() { c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), ..Default::default() }) } c.write_down(); }
-        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); self.fresh.store(true, SeqCst);
+        if t.saturating_sub(c.minute) >= 55 { c.minute = t; c.day.retain(|x| t.saturating_sub(x.t) <= 86_400); c.day.push(s.clone()); c.rec.add(s); for (agent, seen) in c.book.minute() { c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), ..Default::default() }) } write = true }
+        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); drop(g); self.fresh.store(true, SeqCst); if write { self.later(Guard::write_down) }
     }
     /// Changes made by someone else, noticed within five seconds.
-    fn seals(&self) { let mut c = self.core(); let v: Vec<String> = c.keep.changed(); if v.iter().any(|f| !c.outside.contains(f)) { drop(c); self.rang(v) } }
+    fn seals(&self) {
+        let mut k = match self.disk.try_lock() { Ok(k) => k, Err(TryLockError::Poisoned(e)) => e.into_inner(), Err(TryLockError::WouldBlock) => return };      // TheGuard itself is writing. The next look comes soon, and nobody waits for the disk here
+        let v = k.changed(); let new = { let c = self.core(); v.iter().any(|f| !c.outside.contains(f)) }; if new { self.rang(v) }
+    }
     fn rang(&self, files: Vec<String>) {
         let what = files.iter().map(|f| match f.as_str() { "settings.json" | "settings.last.json" => "settings", f if f.starts_with("rubric") => "rubric", _ => "record" }).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(" and ");
-        { let mut c = self.core(); for f in files { if !c.outside.contains(&f) { c.outside.push(f) } } c.book.outside = true; c.book.note(now(), format!("TheGuard's {what} changed from outside. Agents' work is on hold.")); }
+        { let mut c = self.core(); for f in files { if !c.outside.contains(&f) { c.outside.push(f) } } c.book.outside = true; let on = c.book.sharing; c.book.note(now(), format!("TheGuard's {what} changed from outside.{}", if on { " Agents' work is on hold." } else { "" })); }
         self.fresh.store(true, SeqCst); self.nudge(); keep::log(&format!("changed from outside: {what}"));
         // Always said, quiet or not. The answer can also come from the menu or the window.
         thread::spawn(move || { if let Some(a) = desk::choose(&format!("TheGuard's {what} changed from outside"), "Something other than TheGuard changed its files. Agents' work is on hold until you choose.", &[("no", "Put It Back"), ("yes", "Keep the Change")], 600) { ANSWER.lock().unwrap().replace(a == "yes"); } });
@@ -170,99 +188,122 @@ impl Guard {
     fn turn(self: &Arc<Self>) {
         let said = ANSWER.lock().unwrap().take(); if let Some(keep) = said { self.outside(keep); } self.seals();
         // Someone let it go without going through here, from the command line. That's the person too.
-        if !self.core().paused.is_empty() { let h: HashSet<String> = crate::held().into_values().map(|k| k.1).collect(); let v: Vec<String> = self.core().paused.keys().filter(|a| !h.contains(*a)).cloned().collect(); for a in v { self.undo(&a) } }
+        if !self.core().paused.is_empty() { let _one = self.enact.lock().unwrap_or_else(|e| e.into_inner()); let h: HashSet<String> = crate::held().into_values().filter(|k| k.2.starts_with("agent:")).map(|k| k.1).collect(); let v: Vec<String> = self.core().paused.keys().filter(|a| !h.contains(*a)).cloned().collect(); for a in v { self.undo(&a) } }
         let table = family::table(); let news = { let mut c = self.core(); let c = &mut *c; let t = now(); let sizes = c.look(table.as_deref()); let m = strain(); c.book.measure(&c.rules, &sizes, Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }, !c.outside.is_empty(), t) };
-        let held = self.enact(); for n in news.into_iter().filter(|n| held.contains(n)) { let why = self.core().book.agents.values().find(|a| a.name == n).and_then(|a| a.holds.keys().find_map(|w| if let Why::Signal(s) = w { Some(claims::title(&n, s)) } else { None })).unwrap_or_default(); let k = self.core().book.agents.iter().find(|a| a.1.name == n).map(|a| *a.0);
+        let held = self.enact(); for n in news.into_iter().filter(|n| held.contains(n)) { let why = self.core().book.agents.values().find(|a| a.name == n && !a.holds.is_empty()).and_then(|a| a.holds.keys().find_map(|w| if let Why::Signal(s) = w { Some(claims::title(&n, s)) } else { None })).unwrap_or_default(); let k = self.core().book.agents.iter().find(|a| a.1.name == n && !a.1.holds.is_empty()).map(|a| *a.0);
             self.offer(format!("{n}'s work is on hold"), format!("{why}. TheGuard measured this itself."), "Let It Carry On", "Keep Holding", move |g| if let Some(k) = k { g.core().book.let_go(k, now()); g.enact(); }) }
-        // It lets go of what it paused when it's done.
-        let done: Vec<(String, String)> = { let c = self.core(); c.paused.iter().filter(|(_, p)| !c.fam.alive(p.key)).map(|(a, p)| (a.clone(), p.name.clone())).collect() };
-        for (app, who) in done { self.core().paused.remove(&app); if change(false, &app, "")["ok"] == true { self.core().book.note(now(), format!("{who} is done, so {app} was let go.")); self.tell(&format!("{app} is running again"), &format!("{who} is done with the memory it needed.")) } }
+        self.give_back(table.as_deref());
+    }
+    /// An app that an agent paused is let go when that agent has gone, or when sharing is turned off.
+    fn give_back(&self, table: Option<&[family::Proc]>) {
+        let done: Vec<(String, String, bool)> = { let c = self.core(); let off = !c.book.sharing; c.paused.iter().filter(|(_, p)| off || table.is_some_and(|t| !t.iter().any(|x| (x.pid, x.start) == p.root))).map(|(a, p)| (a.clone(), p.name.clone(), off)).collect() };
+        for (app, who, off) in done { self.core().paused.remove(&app); if let_app_go(&app) { self.core().book.note(now(), if off { format!("Sharing is off, so {app} was let go. {who} had paused it.") } else { format!("{who} is done, so {app} was let go.") }); self.tell(&format!("{app} is running again"), &if off { format!("{who} had paused it, and you turned off sharing with agents.") } else { format!("{who} is done with the memory it needed.") }) } }
+    }
+    /// A quick look at agents and what they started, without judging anyone.
+    fn look_again(&self) { if self.core().fam.is_empty() { return } let table = family::table(); let mut c = self.core(); let s = c.look(table.as_deref()); c.book.sizes(&s) }
+    /// The person hears whose work gave way. An emergency is always said, quiet or not.
+    fn gave_way(&self, who: &[String]) {
+        let Some((last, rest)) = who.split_last() else { return }; let (title, it) = if rest.is_empty() { (format!("{last}'s work is on hold"), "it") } else { (format!("Work by {} and {last} is on hold", rest.join(", ")), "they") };
+        desk::tell(&title, &format!("Your computer was almost out of memory, so what {it} started was paused. It carries on by itself when there's room."));
     }
     /// Makes the computer match the book: freezes what must be held and lets go of the rest. Returns whose work was newly held.
     fn enact(&self) -> Vec<String> {
         let _one = self.enact.lock().unwrap_or_else(|e| e.into_inner());
-        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let have = c.frozen.get(k); let old = c.standing.get(k); want.push((*k, a.name.clone(), a.cant, c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).map(|x| x.0).collect::<Vec<_>>())) }
+        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let have = c.frozen.get(k); let old = c.standing.get(k); want.push((*k, a.name.clone(), a.cant, c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).copied().collect::<Vec<_>>())) }
             (want, c.frozen.iter().filter(|(k, _)| c.book.agents.get(k).is_none_or(|a| a.holds.is_empty())).map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>()) };
         let never = self.core().set.protected.clone(); let mut out = vec![];
         // One that was ended while it was held is taken off the record.
         let dead: Vec<(Key, Id)> = self.core().frozen.iter().flat_map(|(k, v)| v.iter().map(|id| (*k, *id))).collect::<Vec<_>>().into_iter().filter(|(_, id)| family::start(id.0) != Some(id.1)).collect(); if !dead.is_empty() { settle_all(&dead.iter().map(|d| d.1).collect::<Vec<_>>()); let mut c = self.core(); for (k, id) in &dead { if let Some(v) = c.frozen.get_mut(k) { v.retain(|x| x != id) } } }
         for (k, v) in free { let gone = if v.is_empty() { vec![] } else { settle_all(&v) }; let mut c = self.core(); if gone.is_empty() { c.frozen.remove(&k); } else { c.frozen.insert(k, gone); } }
         for (k, name, cant, ids) in want {
-            let hit = freeze_all(&ids, &name, &never); let mut c = self.core(); let c = &mut *c; let had = c.frozen.get(&k).is_some_and(|v| !v.is_empty());
-            if !hit.is_empty() { if !had { out.push(name) } c.frozen.entry(k).or_default().extend(hit); } else if !had && !cant { if let Some(a) = c.book.agents.get_mut(&k) { a.cant = true } c.book.note(now(), format!("Nothing {name} started could be held. Its work runs inside {name} itself, or in a program that's never paused.")); }
+            let (hit, its) = freeze_all(&ids, &name, &never); let mut c = self.core(); let c = &mut *c; for a in &its { c.paused.remove(a); } let had = c.frozen.get(&k).is_some_and(|v| !v.is_empty());
+            if !hit.is_empty() { if let Some(a) = c.book.agents.get_mut(&k) { a.cant = false } if !had { out.push(name) } c.frozen.entry(k).or_default().extend(hit); } else if !had && !cant && c.book.agents.get(&k).is_some_and(|a| a.size.work_mb != Some(0)) { if let Some(a) = c.book.agents.get_mut(&k) { a.cant = true } c.book.note(now(), format!("Nothing {name} started could be held. Its work runs inside {name} itself, or in a program that's never paused.")); }
         }
         self.fresh.store(true, SeqCst); out
     }
     /// Agents give way first, lowest bidder first, and nobody waits for an answer. Only then the biggest app. True if it's worth looking again soon.
-    fn emergency(self: &Arc<Self>, m: Strain, before: Option<&HashMap<u32, u64>>) -> bool {
-        let gave = { let mut c = self.core(); let v = c.book.give_way(short(m), now()); if !v.is_empty() { c.rec.event(now(), "Memory was nearly gone, so agents gave way."); } v }; let held = self.enact(); { let mut c = self.core(); c.write_down(); }
+    /// Nothing is written here but the list of what is frozen, which has to be there before anything is. The rest comes after, from another thread.
+    fn emergency(self: &Arc<Self>, m: Strain, before: Option<&HashMap<u32, u64>>) -> bool { let r = self.rescue(m, before); self.later(Guard::write_down); r }
+    fn rescue(self: &Arc<Self>, m: Strain, before: Option<&HashMap<u32, u64>>) -> bool {
+        self.look_again(); let gave = { let mut c = self.core(); let v = c.book.give_way(short(m), now()); if !v.is_empty() { c.rec.event(now(), "Memory was nearly gone, so agents gave way."); } v }; let held = self.enact(); self.gave_way(&held);
         // If something else is growing fast, waiting to see whether that was enough could be too late.
         let mine: HashSet<u32> = { let c = self.core(); gave.iter().chain(c.frozen.keys()).flat_map(|k| c.helpers.get(k).into_iter().flatten().map(|x| x.0 .0)).collect() };
         let runaway = !held.is_empty() && before.is_some_and(|b| holdings().iter().any(|(p, n)| !mine.contains(p) && b.get(p).is_some_and(|o| n.saturating_sub(*o) >= 1 << 30))); if !held.is_empty() && !runaway { return true }
-        let title = "Your computer is almost out of memory"; if !self.core().set.auto_pause || cfg!(target_os = "macos") { desk::tell(title, "Save your work and quit something now."); return false }      // the Mac has its own app
+        let title = "Your computer is almost out of memory"; if !self.core().set.auto_pause || cfg!(target_os = "macos") && only().is_none() { desk::tell(title, "Save your work and quit something now."); return false }      // the Mac has its own app
         if crate::held().values().filter(|v| !v.2.starts_with("hold:")).map(|v| &v.1).collect::<HashSet<_>>().len() >= 3 { desk::tell(title, "Three apps are already paused. Save your work and quit something now."); return false }
         let list = match suspects(&before.cloned().unwrap_or_default()) { Ok(l) => l, Err(n) => { desk::tell(title, &format!("{n} is the cause, and it can't be paused safely. Save your work and quit it if you can.")); return false } };
         let Some((n, mb)) = list.iter().take(3).find(|(n, _)| change(true, n, "guard")["ok"] == true).cloned() else { desk::tell(title, "Nothing could be paused safely. Save your work and quit something now."); return false };
-        { let mut c = self.core(); c.rec.event(now(), &format!("Memory was nearly gone, so {n} was paused.")); c.write_down(); } self.fresh.store(true, SeqCst);
+        self.core().rec.event(now(), &format!("Memory was nearly gone, so {n} was paused.")); self.fresh.store(true, SeqCst);
         let g = self.clone(); thread::spawn(move || if desk::choose(&format!("{n} is paused"), &format!("Your computer was almost out of memory, and {n} was using {:.1} GB. Its windows stay as they were, but calls and downloads may drop.", mb as f64 / 1024.0), &[("resume", "Resume"), ("keep", "Keep Paused")], 600).as_deref() == Some("resume") { g.resume(&n); }); false
     }
 
     /// One request from an agent. `pid` is what the system says is calling. Nothing in the request says who it is.
     fn answer(self: &Arc<Self>, pid: u32, q: &Value) -> Value {
-        let call = q["call"].as_str().unwrap_or(""); let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
+        let call = q["call"].as_str().unwrap_or("");
+        // For tests: what a window would do, and who is known. Never in a released build.
+        #[cfg(feature = "unattended")] match call { "set" => { let mut v = json!(self.settings()); for (n, x) in q["set"].as_object().into_iter().flatten() { v[n] = x.clone() } let r = Act::set(&**self, serde_json::from_value(v).unwrap()); return json!({"ok": r.ok, "message": r.message}) } "agents" => return json!({"agents": self.core().book.agents.values().map(|a| a.name.clone()).collect::<Vec<_>>()}), _ => {} }
+        let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
         if !self.core().set.agents_share { return json!({"answer": "none", "ok": false, "status": "off", "message": crate::OFF}) }
-        let Some((root, name, program)) = self.core().callers.who(pid, &table, || family::caller(pid, &table)) else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) };
-        let k = { let mut c = self.core(); let c = &mut *c; c.fam.see(&table, &Real); let k = c.know(pid, &table, root, &name, &program); let m = strain(); c.book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; k };
+        // Working out who it is can take a moment, so nobody else is kept waiting meanwhile.
+        let met = self.core().callers.who(pid, &table, || None); let met = met.or_else(|| { let new = family::caller(pid, &table); self.core().callers.who(pid, &table, || new) }); let Some((root, name, program)) = met else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) };
+        // Only someone who takes part is remembered. Reading, pausing and resuming leave no trace.
+        let k = { let mut c = self.core(); let c = &mut *c; let joins = matches!(call, "hello" | "claim"); if joins || !c.fam.is_empty() { c.fam.see(&table, &Real) } let k = if joins { c.know(pid, &table, root, &name, &program) } else { c.known(pid, &table, &program).unwrap_or(0) }; let m = strain(); c.book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; k };
         let n = |k: &str| q[k].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(0.0) as u64; let id = n("claim").min(u32::MAX as u64) as u32;
         let r = match call {
             "hello" => json!({"ok": true}), "status" => self.core().book.public(t),
             "claim" => { let uses = match &q["uses"] { Value::Array(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
                 let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid: n("bid").min(100) as u32, why: q["why"].as_str().unwrap_or("").into() }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.claim(k, &a, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
             "renew" => { let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.renew(k, id, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
-            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.release(k, id, t); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
-                for app in apps { if change(false, &app, "")["ok"] == true { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} finished, and let {app} go.")); self.tell(&format!("{app} is running again"), &format!("{n} is done with the memory it needed.")) } } r }
-            "pause" | "resume" => self.wants(call == "pause", k, pid, &table, q), _ => json!({"answer": "none", "ok": false, "status": "invalid", "message": "No such request."}),
+            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.release(k, id, t); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
+                for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} finished, and let {app} go.")); self.tell(&format!("{app} is running again"), &format!("{n} is done with the memory it needed.")) } } r }
+            "pause" | "resume" => { let root = if program == "?" { family::stays(pid, &table).unwrap_or(root) } else { self.core().fam.root(k).unwrap_or(root) }; self.wants(call == "pause", (k, root, name, program), pid, &table, q) } _ => json!({"answer": "none", "ok": false, "status": "invalid", "message": "No such request."}),
         }; self.nudge(); self.publish(); r
     }
     /// An agent wants an app paused, or carried on.
-    fn wants(self: &Arc<Self>, on: bool, k: Key, pid: u32, table: &[family::Proc], q: &Value) -> Value {
+    fn wants(self: &Arc<Self>, on: bool, (k, root, name, program): (Key, Id, String, String), pid: u32, table: &[family::Proc], q: &Value) -> Value {
         let app = q["app"].as_str().unwrap_or(""); if app.is_empty() { return reply(false, "invalid", "Say which app.".into()) } let no = |m: String| reply(false, "refused", m); let t = now();
-        let (who, program, mode) = { let mut c = self.core(); c.book.says(k, q["reason"].as_str().unwrap_or("")); let a = &c.book.agents[&k]; (a.name.clone(), a.program.clone(), c.set.agents_pause().to_string()) }; let mark = format!("agent:{who}"); let why = claims::reason(q["reason"].as_str().unwrap_or(""));
+        let (who, program, mode) = { let mut c = self.core(); c.book.says(k, q["reason"].as_str().unwrap_or("")); let (n, p) = c.book.agents.get(&k).map_or((name, program), |a| (a.name.clone(), a.program.clone())); (n, p, c.set.agents_pause().to_string()) }; let here = |id: Id| table.iter().any(|x| (x.pid, x.start) == id); let mark = format!("agent:{who}"); let why = claims::reason(q["reason"].as_str().unwrap_or(""));
         if !on {
-            let h = crate::held(); let Some(h) = h.values().find(|v| v.1.eq_ignore_ascii_case(app)) else { return no(format!("{app} isn't paused.")) }; let name = h.1.clone();
-            let own = { let c = self.core(); c.paused.get(&name).is_some_and(|p| p.key == k || p.program == program && !c.fam.alive(p.key)) } || h.2 == mark && !self.core().paused.contains_key(&name);
+            let all = crate::held(); let Some(h) = all.values().filter(|v| v.1.eq_ignore_ascii_case(app)).max_by_key(|v| v.2.starts_with("agent:")) else { return no(format!("{app} isn't paused.")) }; let name = h.1.clone();
+            // Only what an agent paused, whatever it's called. What the person or an emergency paused in the meantime isn't its own any more.
+            let these: Vec<(u32, String)> = all.iter().filter(|(_, v)| v.1 == name && v.2.starts_with("agent:")).map(|(p, v)| (*p, v.0.clone())).collect(); let own = !these.is_empty() && { let c = self.core(); match c.paused.get(&name) { Some(p) => p.key == k && k != 0 || p.root == root || p.program == program && !here(p.root), None => h.2 == mark } };
             if !own { return no(match h.2.as_str() { "guard" => format!("{name} was paused because memory ran out. Only the person can resume it."), x if x.starts_with("hold:") => "TheGuard is holding that work. Do what `renew` says.".into(), "" => format!("The person paused {name}. Only they can resume it."), _ => format!("Another agent paused {name}.") }) }
-            let mine = self.core().paused.remove(&name); let r = if mode == "ask" { crate::ask(false, q, &who, &mark) } else { change(false, &name, &mark) }; if r["ok"] != true { if let Some(p) = mine { self.core().paused.insert(name, p); } return r } { let mut c = self.core(); c.book.note(t, format!("{who} let {name} go.")); drop(c); if mode != "ask" { self.tell(&format!("{name} is running again"), &format!("{who} is done with it.")) } } return r
+            // Its own work stays where it is while that is on hold, whoever froze it first.
+            if k != 0 { let c = self.core(); if c.book.agents.get(&k).is_some_and(|a| !a.holds.is_empty()) && these.iter().any(|(p, _)| table.iter().find(|x| x.pid == *p).and_then(|x| c.fam.owner((x.pid, x.start))) == Some(k)) { return no("Your work is on hold. Do what `renew` says.".into()) } }
+            let these: crate::Exactly = these.into_iter().map(|(p, t)| (sysinfo::Pid::from_u32(p), t)).collect(); let mine = self.core().paused.remove(&name); let r = if mode == "ask" { crate::ask(false, q, &who, &mark) } else { crate::change_these(false, &name, Some(&these), &mark) }; if r["ok"] != true { if let Some(p) = mine { self.core().paused.insert(name, p); } return r } { let mut c = self.core(); c.book.note(t, format!("{who} let {name} go.")); drop(c); if mode != "ask" { self.tell(&format!("{name} is running again"), &format!("{who} is done with it.")) } } return r
         }
         let l = crate::look(false); let x = match crate::find(&l, app) { Ok(x) => x, Err(r) => return r }; let name = x.name.clone(); let these = crate::exactly(&l, x); let pids: Vec<u32> = these.iter().map(|p| p.0.as_u32()).collect(); if let Some(w) = crate::why_not(x) { return no(w.into()) }
         if crate::held().values().any(|v| v.1.eq_ignore_ascii_case(&name)) { return no(format!("{name} is already paused.")) }
         let up: HashSet<u32> = { let by: HashMap<u32, &family::Proc> = table.iter().map(|p| (p.pid, p)).collect(); let mut v = HashSet::new(); let mut at = pid; while v.insert(at) { match by.get(&at) { Some(p) if p.up > 0 => at = p.up, _ => break } } v }; if pids.iter().any(|p| up.contains(p)) { return no("That would freeze you too.".into()) }
-        let owners: Vec<Option<Key>> = { let c = self.core(); pids.iter().map(|p| table.iter().find(|x| x.pid == *p).and_then(|x| c.fam.owner((x.pid, x.start)))).collect() }; let own = owners.iter().all(|o| *o == Some(k));
+        let owners: Vec<Option<Key>> = { let c = self.core(); pids.iter().map(|p| table.iter().find(|x| x.pid == *p).and_then(|x| c.fam.owner((x.pid, x.start)))).collect() }; let own = if k != 0 { owners.iter().all(|o| *o == Some(k)) } else { owners.iter().all(Option::is_none) && pids.iter().all(|p| under(*p, root, table)) };
         if !own {
             if owners.iter().any(|o| o.is_some_and(|o| o != k)) { return no("That belongs to another agent.".into()) }
             { let mut c = self.core(); let c = &mut *c; c.undone.retain(|u| t.saturating_sub(u.2) < 600); if c.undone.iter().any(|u| u.0 == name && u.1 == program) { c.book.undid(k, t); return no(format!("The person resumed {name} a few minutes ago. Leave it alone.")) } }
             if mode == "never" { return no("The person doesn't let agents pause apps.".into()) }
             if self.core().using.iter().flatten().any(|u| pids.iter().any(|_| u.app.eq_ignore_ascii_case(name.split(" (").next().unwrap_or("")))) { return no(format!("{name} is using the camera, microphone or screen, so the person needs it now.")) }
-            match desk::in_front(&pids) { Some(true) => return no(format!("The person is using {name} right now.")), front => if mode == "ask" || front.is_none() { let r = crate::ask(true, q, &who, &mark); if r["ok"] == true { self.did(k, &who, &program, &name); self.core().book.note(t, format!("{who} asked to pause {name}, and you said yes.")) } return r } }
+            // A program in a terminal is used through that terminal. Where the desktop doesn't say what is in front, the person is asked.
+            let ids: Vec<Id> = pids.iter().filter_map(|p| table.iter().find(|x| x.pid == *p)).map(|x| (x.pid, x.start)).chain(pids.iter().find_map(|p| terminal(*p, table))).collect(); let near: Vec<u32> = ids.iter().map(|x| x.0).chain(pids.iter().copied()).collect(); let f = self.in_front(); let used = { let f = self.fronts.lock().unwrap_or_else(|e| e.into_inner()); f.watching().then(|| f.used(&ids, t)) };
+            match desk::in_front(f, &near) { Some(true) => return no(format!("The person is using {name} right now.")), _ if used == Some(Lately::Lately) => return no(format!("The person may have used {name} in the last ten minutes.")), front => if mode == "ask" || front.is_none() || used == Some(Lately::CantTell) { let r = crate::ask(true, q, &who, &mark); if r["ok"] == true { self.did((k, root), &who, &program, &name); self.core().book.note(t, format!("{who} asked to pause {name}, and you said yes.")) } return r } }
         }
-        let r = crate::change_these(true, &name, Some(&these), &mark); if r["ok"] != true { return r } self.did(k, &who, &program, &name); self.core().book.note(t, format!("{who} paused {name}{}.", if why.is_empty() { String::new() } else { format!(". It says: \u{201c}{why}\u{201d}") }));
+        let r = crate::change_these(true, &name, Some(&these), &mark); if r["ok"] != true { return r } self.did((k, root), &who, &program, &name); self.core().book.note(t, format!("{who} paused {name}{}.", if why.is_empty() { String::new() } else { format!(". It says: \u{201c}{why}\u{201d}") }));
         if !own { let n = name.clone(); self.offer(format!("{who} paused {name}"), if why.is_empty() { "It didn't say why. It lets go when it finishes.".into() } else { format!("It says: \u{201c}{why}\u{201d} It lets go when it finishes.") }, "Resume", "OK", move |g| { g.resume(&n); }) } r
     }
-    fn did(&self, k: Key, who: &str, program: &str, app: &str) { self.core().paused.insert(app.into(), Paused { key: k, name: who.into(), program: program.into() }); self.fresh.store(true, SeqCst); }
+    fn did(&self, (key, root): (Key, Id), who: &str, program: &str, app: &str) { self.core().paused.insert(app.into(), Paused { key, root, name: who.into(), program: program.into() }); self.fresh.store(true, SeqCst); }
 
     // ---- showing
 
     fn publish(&self) {
         let mut c = self.core(); let c = &mut *c; for d in c.book.news() { c.rec.note(Entry { t: d.t, say: Some(d.text), ..Default::default() }) } let t = now(); let (signals, more) = c.book.signals(c.rules.show_at_most); let (_, words, lev) = level(c.now.pressure);
         let agents = AgentsState { sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
-        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), notice: (!c.outside.is_empty()).then(|| "TheGuard's own files were changed from outside. Agents' work is on hold until you choose.".into()) };
+        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
     fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m }
-    /// Lets go of everything and stops watching.
+    /// Lets go of everything and stops watching. Letting go comes first, because the rest may have to wait. Once `STOP` is set nothing new is frozen.
     pub fn stop(&self) {
-        STOP.store(true, SeqCst); self.nudge(); line::close(); if let Some(w) = self.watcher.lock().unwrap().take() { w.join().ok(); } release();
-        { let mut c = self.core(); for d in c.book.news() { c.rec.note(Entry { t: d.t, say: Some(d.text), ..Default::default() }) } c.rec.event(now(), record::STOPPED); c.write_down(); } fs::remove_file(state_file().with_file_name("running")).ok();
+        STOP.store(true, SeqCst); release(); self.nudge(); line::close(); if let Some(w) = self.watcher.lock().unwrap().take() { w.join().ok(); }
+        drop(self.jobs.lock().unwrap_or_else(|e| e.into_inner()).take()); if let Some(w) = self.scribe.lock().unwrap().take() { w.join().ok(); } release();
+        self.core().rec.event(now(), record::STOPPED); self.write_down(); desk::finish(); fs::remove_file(state_file().with_file_name("running")).ok();
     }
     fn undo(&self, app: &str) { let mut c = self.core(); if let Some(p) = c.paused.remove(app) { let t = now(); c.undone.push((app.into(), p.program, t)); c.book.note(t, format!("You resumed {app}. {} can't pause it again for ten minutes.", p.name)); } }
 }
@@ -271,12 +312,17 @@ static ANSWER: Mutex<Option<bool>> = Mutex::new(None);
 fn short(m: Strain) -> u64 { floor(m.total).saturating_sub(m.free).max(256) }
 
 impl Core {
-    fn write_down(&mut self) { if !self.rec.flush(&mut self.keep) { keep::log("part of the record couldn't be written") } }
-    /// Which agent this is. A helper answers for whoever started it, and callers nobody can place share one name and one purse.
+    /// Which agent this is, if it has taken part. A helper answers for whoever started it, and callers nobody can place share one name and one purse.
+    fn known(&self, pid: u32, table: &[family::Proc], program: &str) -> Option<Key> {
+        let by: HashMap<u32, &family::Proc> = table.iter().map(|p| (p.pid, p)).collect(); let mut at = by.get(&pid).copied(); for _ in 0..40 { let Some(p) = at else { break }; if let Some(k) = self.fam.owner((p.pid, p.start)) { return Some(k) } at = by.get(&p.up).copied().filter(|u| u.start <= p.start); }
+        if program == "?" { self.book.agents.iter().find(|a| a.1.program == "?").map(|a| *a.0) } else { None }
+    }
+    /// The same, and it's remembered from now on. If what started it has gone, it carries on in its place.
     fn know(&mut self, pid: u32, table: &[family::Proc], root: Id, name: &str, program: &str) -> Key {
-        let by: HashMap<u32, &family::Proc> = table.iter().map(|p| (p.pid, p)).collect(); let mut at = by.get(&pid).copied(); for _ in 0..40 { let Some(p) = at else { break }; if let Some(k) = self.fam.owner((p.pid, p.start)) { return k } at = by.get(&p.up).copied().filter(|u| u.start <= p.start); }
-        if program == "?" { if let Some(k) = self.book.agents.iter().find(|a| a.1.program == "?").map(|a| *a.0) { self.fam.adopt(k, root); if let Some(a) = self.book.agents.get_mut(&k) { a.gone = false } return k } }
-        let k = self.book.meet(name, program, self.set.never_bid.iter().any(|p| p == program)); self.fam.adopt(k, root); self.fam.see(table, &Real); self.look(Some(table)); self.begin(k); k
+        if let Some(k) = self.known(pid, table, program) { let whose = self.fam.owner(root); if !self.fam.alive(k) || whose.is_none() && program == "?" { self.fam.adopt(k, root); if let Some(a) = self.book.agents.get_mut(&k) { a.gone = false } } return k }
+        // Someone whose starter has gone could be one of those already here. One that hangs from a terminal, or from any other program, isn't.
+        let up = table.iter().find(|p| (p.pid, p.start) == root).and_then(|p| table.iter().find(|u| u.pid == p.up && u.start <= p.start)); let lost = up.is_none_or(|u| u.pid == 1 || family::file(u.pid).is_some_and(|e| family::stem(&e).starts_with("systemd")));
+        let may = if lost { self.fam.strays(root, table, &Real) } else { vec![] }; let k = self.book.meet(name, program, self.set.never_bid.iter().any(|p| p == program)); self.book.shares_purse(k, &may, now()); self.fam.adopt(k, root); self.fam.see(table, &Real); self.look(Some(table)); self.begin(k); k
     }
     /// Everything it has running now isn't part of the work it's about to start.
     fn begin(&mut self, k: Key) { self.standing.insert(k, self.fam.helpers(k).into_iter().collect()); }
@@ -289,13 +335,28 @@ impl Core {
         } out
     }
 }
-/// Freezes these, on the record first. Never TheGuard, a shell or terminal, or a program that is protected and really is what its name says.
-fn freeze_all(ids: &[Id], who: &str, never: &[String]) -> Vec<Id> {
-    let me = std::env::current_exe().ok(); let ok: Vec<(Id, String)> = ids.iter().filter_map(|id| { let (e, _) = family::about(id.0)?; let n = family::stem(&e); let l = n.to_lowercase(); let spared = me.as_ref() == Some(&e) || l == "theguard" || crate::SHELLS.contains(&l.as_str()) || crate::a_place_to_type(&l) || crate::PROTECTED.contains(&l.as_str()) && family::installed(&e) || never.iter().any(|p| p.eq_ignore_ascii_case(&n)); (!spared && family::start(id.0) == Some(id.1)).then_some((*id, n)) }).collect(); if ok.is_empty() { return vec![] }
+/// Is this left running whatever happens? TheGuard, a shell or terminal that someone could be in, what is protected, and what the person said never to pause.
+/// A name alone proves nothing, because anyone can call a file "bash": it also has to be where such a program belongs. And something big is only called a shell.
+fn spared(e: &Path, mb: u64, never: &[String]) -> bool {
+    let n = family::stem(e); let l = n.to_lowercase(); let small = mb < 512; let (shell, place, guarded) = (crate::SHELLS.contains(&l.as_str()), crate::a_place_to_type(&l), l != "theguard" && crate::PROTECTED.contains(&l.as_str()));
+    if never.iter().any(|p| p.eq_ignore_ascii_case(&n)) { return true } if family::us(e) { return small } if !e.is_absolute() { return small && (shell || place || guarded) }      // where it is can't be read
+    if shell { return small && family::trusted(e, false) } place && small && family::trusted(e, true) || (place || guarded) && family::installed(e)
+}
+/// Lets go of an app that an agent paused, unless the person or an emergency has paused it since.
+fn let_app_go(app: &str) -> bool { let v: crate::Exactly = crate::held().into_iter().filter(|(_, k)| k.1 == app && k.2.starts_with("agent:")).map(|(p, k)| (sysinfo::Pid::from_u32(p), k.0)).collect(); !v.is_empty() && crate::change_these(false, app, Some(&v), "")["ok"] == true }
+/// Did this program, or something it started, start that one?
+fn under(pid: u32, root: Id, table: &[family::Proc]) -> bool { let mut at = table.iter().find(|p| p.pid == pid); for _ in 0..40 { let Some(p) = at else { return false }; if (p.pid, p.start) == root { return true } at = table.iter().find(|u| u.pid == p.up && u.start <= p.start && u.pid != p.pid) } false }
+/// The terminal this runs in, if it does.
+fn terminal(pid: u32, table: &[family::Proc]) -> Option<Id> { let mut at = table.iter().find(|p| p.pid == pid)?; for _ in 0..40 { at = table.iter().find(|u| u.pid == at.up && u.pid > 1 && u.start <= at.start && u.pid != at.pid)?; if family::file(at.pid).is_some_and(|e| crate::a_terminal(&family::stem(&e).to_lowercase())) { return Some((at.pid, at.start)) } } None }
+/// Freezes these, on the record first. What an agent had paused of its own is taken over, so it can't let that go while it's on hold. Returns what is held now, and the names of what was taken over.
+fn freeze_all(ids: &[(Id, u64)], who: &str, never: &[String]) -> (Vec<Id>, Vec<String>) {
+    let ok: Vec<(Id, String)> = ids.iter().filter(|(id, _)| !crate::ancestors().contains(&sysinfo::Pid::from_u32(id.0))).filter_map(|(id, mb)| { let e = family::file(id.0)?; (!spared(&e, *mb, never) && family::start(id.0) == Some(id.1)).then(|| (*id, family::stem(&e))) }).collect(); if ok.is_empty() { return Default::default() }
     let pids: Vec<sysinfo::Pid> = ok.iter().map(|x| sysinfo::Pid::from_u32(x.0 .0)).collect(); let mut sys = sysinfo::System::new(); sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing());
     crate::alone(|| {
-        let mut h = crate::held(); let new: Vec<(Id, String, String)> = ok.into_iter().filter(|(id, _)| !h.contains_key(&id.0)).filter_map(|(id, n)| Some((id, n, crate::proof(&sys, sysinfo::Pid::from_u32(id.0))?))).collect(); for (id, n, p) in &new { h.insert(id.0, Kept(p.clone(), format!("{} for {who}", crate::clean(n)), format!("hold:{who}"))); } if new.is_empty() || !hold(&h) { return vec![] }
-        let hit: Vec<Id> = new.iter().map(|x| x.0).filter(|id| family::start(id.0) == Some(id.1) && crate::freeze(id.0, true)).collect(); if hit.len() < new.len() { for (id, ..) in &new { if !hit.contains(id) { h.remove(&id.0); } } hold(&h); } hit
+        if STOP.load(SeqCst) { return Default::default() } let mut h = crate::held(); let (its, ok): (Vec<_>, Vec<_>) = ok.into_iter().filter(|(id, _)| h.get(&id.0).is_none_or(|k| k.2.starts_with("agent:"))).partition(|(id, _)| h.contains_key(&id.0));
+        let its: Vec<(Id, String, String)> = its.into_iter().filter_map(|(id, n)| { let k = h.get_mut(&id.0)?; if Some(&k.0) != crate::proof(&sys, sysinfo::Pid::from_u32(id.0)).as_ref() { return None } let was = std::mem::replace(&mut k.1, format!("{} for {who}", crate::clean(&n))); k.2 = format!("hold:{who}"); Some((id, n, was)) }).collect();
+        let new: Vec<(Id, String, String)> = ok.into_iter().filter_map(|(id, n)| Some((id, n, crate::proof(&sys, sysinfo::Pid::from_u32(id.0))?))).collect(); for (id, n, p) in &new { h.insert(id.0, Kept(p.clone(), format!("{} for {who}", crate::clean(n)), format!("hold:{who}"))); } if new.is_empty() && its.is_empty() || !hold(&h) { return Default::default() }
+        let mut hit: Vec<Id> = new.iter().map(|x| x.0).filter(|id| family::start(id.0) == Some(id.1) && crate::freeze(id.0, true)).collect(); if hit.len() < new.len() { for (id, ..) in &new { if !hit.contains(id) { h.remove(&id.0); } } hold(&h); } hit.extend(its.iter().map(|x| x.0)); let mut names: Vec<String> = its.into_iter().map(|x| x.2).collect(); names.sort(); names.dedup(); (hit, names)
     }).unwrap_or_default()
 }
 /// Lets these go. Returns any that wouldn't.
@@ -309,7 +370,7 @@ impl Act for Guard {
     fn pause(&self, app: &str) -> Done { let r = done(change(true, app, "")); self.retake(); r }
     fn resume(&self, app: &str) -> Done {
         // Letting an agent's held work go is a decision about the agent, or it would be held again at once.
-        if let Some(who) = crate::held().values().find(|k| k.1.eq_ignore_ascii_case(app)).and_then(|k| k.2.strip_prefix("hold:").map(String::from)) { { let mut c = self.core(); let k = c.book.agents.iter().find(|a| a.1.name == who).map(|a| *a.0); if let Some(k) = k { c.book.let_go(k, now()) } } self.enact(); self.retake(); return did(true, format!("{app} is running again.")) }
+        if let Some(who) = crate::held().values().find(|k| k.1.eq_ignore_ascii_case(app)).and_then(|k| k.2.strip_prefix("hold:").map(String::from)) { { let mut c = self.core(); let v: Vec<Key> = c.book.agents.iter().filter(|a| a.1.name == who).map(|a| *a.0).collect(); for k in v { c.book.let_go(k, now()) } } self.enact(); self.retake(); return did(true, format!("{app} is running again.")) }
         let r = done(change(false, app, "")); if r.ok { self.undo(app) } self.retake(); r
     }
     fn quit_app(&self, app: &str) -> Done {
@@ -319,18 +380,18 @@ impl Act for Guard {
     fn protect(&self, app: &str, on: bool) -> Done { let n = app.split(" (").next().unwrap_or(app).to_string(); let mut s = self.settings(); s.protected.retain(|p| !p.eq_ignore_ascii_case(&n)); if on { s.protected.push(n) } let r = self.set(s); self.retake(); r }
     fn snooze(&self, m: u64) { self.core().snooze = if m == 0 { 0 } else { now() + m * 60 }; self.publish() }
     fn agent(&self, id: u32, act: AgentAct) -> Done {
-        let r = { let mut c = self.core(); let c = &mut *c; let r = c.book.act(id, act, now()); if act == AgentAct::NeverBid && r.is_ok() { if let Some(a) = c.book.work.iter().find(|w| w.claim.id == id).and_then(|w| c.book.agents.get(&w.claim.agent())) { c.set.never_bid.retain(|p| *p != a.program); if a.never_bid && a.program != "?" { c.set.never_bid.push(a.program.clone()) } save_settings(&mut c.keep, &c.set); } } r };
+        let r = { let mut k = (act == AgentAct::NeverBid).then(|| self.disk()); let (r, new) = { let mut c = self.core(); let c = &mut *c; let r = c.book.act(id, act, now()); let mut new = None; if act == AgentAct::NeverBid && r.is_ok() { if let Some(a) = c.book.work.iter().find(|w| w.claim.id == id).and_then(|w| c.book.agents.get(&w.claim.agent())) { c.set.never_bid.retain(|p| *p != a.program); if a.never_bid && a.program != "?" { c.set.never_bid.push(a.program.clone()) } new = Some(c.set.clone()) } } (r, new) }; if let (Some(k), Some(s)) = (&mut k, new) { save_settings(k, &s); } r };
         self.enact(); self.publish(); match r { Ok(m) => did(true, m), Err(m) => did(false, m) }
     }
-    fn judged(&self, id: &str, worth: bool) { let mut c = self.core(); let c = &mut *c; let t = now(); if let Some((agent, seen)) = c.book.judged(id, worth, t) { c.settled.push(Minute { agent: agent.clone(), seen: seen.clone(), harm: Some(worth) }); c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), harm: Some(worth), ..Default::default() }); c.week = replay(&c.rules, &c.settled); c.write_down(); } self.nudge() }
+    fn judged(&self, id: &str, worth: bool) { let mut write = false; { let mut c = self.core(); let c = &mut *c; let t = now(); if let Some((agent, seen)) = c.book.judged(id, worth, t) { c.settled.push(Minute { agent: agent.clone(), seen: seen.clone(), harm: Some(worth) }); c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), harm: Some(worth), ..Default::default() }); c.week = replay(&c.rules, &c.settled); write = true } } if write { self.later(Guard::write_down) } self.nudge() }
     fn trial(&self, new: &Rubric) -> Result<(Trial, Trial), Vec<String>> { let (old, s) = { let c = self.core(); (c.rules.clone(), c.settled.clone()) }; adopt(&old, &Rubric { version: old.version + 1, ..new.clone() }, &s) }
     fn propose(&self, new: Rubric) -> Result<Trial, Vec<String>> {
-        let mut c = self.core(); let c = &mut *c; if !c.outside.is_empty() { return Err(vec!["Choose what to do about the outside change first.".into()]) } let new = tame(Rubric { version: c.rules.version + 1, ..new }); let (_, is) = adopt(&c.rules, &new, &c.settled)?;
-        if !save_rules(&mut c.keep, &new) { return Err(vec!["The new rules couldn't be saved, so the old ones are still in use.".into()]) } c.book.note(now(), format!("You changed the rubric. Version {} is in use.", new.version)); c.rules = new; c.week = is; self.nudge(); Ok(is)
+        let mut k = self.disk(); let (old, settled) = { let c = self.core(); if !c.outside.is_empty() { return Err(vec!["Choose what to do about the outside change first.".into()]) } (c.rules.clone(), c.settled.clone()) }; let new = tame(Rubric { version: old.version + 1, ..new }); let (_, is) = adopt(&old, &new, &settled)?;
+        if !save_rules(&mut k, &new) { return Err(vec!["The new rules couldn't be saved, so the old ones are still in use.".into()]) } let mut c = self.core(); c.book.note(now(), format!("You changed the rubric. Version {} is in use.", new.version)); c.rules = new; c.week = is; drop(c); self.nudge(); Ok(is)
     }
     fn settings(&self) -> Settings { self.core().set.clone() }
     fn set(&self, s: Settings) -> Done {
-        let was = { let mut c = self.core(); let c = &mut *c; if !c.outside.is_empty() { return did(false, "TheGuard's files were changed from outside. Choose what to do about that first.") } let mut s = s; if ![0, 10, 15, 20].contains(&s.keep_free) { s.keep_free = 0 } if !save_settings(&mut c.keep, &s) { return did(false, "The settings couldn't be saved.") } std::mem::replace(&mut c.set, s) };
+        let was = { let mut k = self.disk(); if !self.core().outside.is_empty() { return did(false, "TheGuard's files were changed from outside. Choose what to do about that first.") } let mut s = s; if ![0, 10, 15, 20].contains(&s.keep_free) { s.keep_free = 0 } if !save_settings(&mut k, &s) { return did(false, "The settings couldn't be saved.") } std::mem::replace(&mut self.core().set, s) };
         self.apply(); let on = self.core().set.open_at_login; let ok = on == was.open_at_login || desk::at_login(on); self.nudge(); did(ok, if ok { "Saved." } else { "Saved, but opening at login couldn't be changed." })
     }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let mut k = Keep::peek(folder()); record::samples(&mut k, from, to) }
@@ -339,12 +400,12 @@ impl Act for Guard {
     fn ask_helper(&self, name: &str) { ask_helper(name) }
     fn open_new_version(&self) { updates::open() }
     fn outside(&self, keep: bool) -> Done {
-        let r = { let mut c = self.core(); let c = &mut *c; let files = std::mem::take(&mut c.outside); if files.is_empty() { return did(true, "Nothing needs putting back.") } let mut why = None;
-            let set = keep.then(|| read::<Settings>(&c.keep, "settings.json")).flatten().filter(|_| files.iter().any(|f| f == "settings.json")); let new = keep.then(|| read::<Rubric>(&c.keep, "rubric.json")).flatten().filter(|_| files.iter().any(|f| f == "rubric.json"));
+        let r = { let mut disk = self.disk(); let (files, mut rules, mut now_set, settled) = { let c = self.core(); (c.outside.clone(), c.rules.clone(), c.set.clone(), c.settled.clone()) }; if files.is_empty() { return did(true, "Nothing needs putting back.") } let mut why = None;
+            let set = keep.then(|| read::<Settings>(&disk, "settings.json")).flatten().filter(|_| files.iter().any(|f| f == "settings.json")); let new = keep.then(|| read::<Rubric>(&disk, "rubric.json")).flatten().filter(|_| files.iter().any(|f| f == "rubric.json"));
             // Even the person's own edit has to do no worse than what it replaces.
-            if let Some(n) = new { let n = tame(Rubric { version: c.rules.version + 1, ..n }); match adopt(&c.rules, &n, &c.settled) { Ok(_) => c.rules = n, Err(e) => why = Some(e.join(" ")) } } if let Some(s) = set { c.set = s }
-            if keep { c.keep.accept(&files) } else { let v: Vec<String> = files.iter().filter(|f| !f.starts_with("settings") && *f != "rubric.json").cloned().collect(); c.keep.aside(&v) }
-            save_settings(&mut c.keep, &c.set.clone()); save_rules(&mut c.keep, &c.rules.clone()); c.book.outside = false; c.book.note(now(), if keep { "You kept the change made from outside." } else { "You put TheGuard's files back." }.into()); why };
+            if let Some(n) = new { let n = tame(Rubric { version: rules.version + 1, ..n }); match adopt(&rules, &n, &settled) { Ok(_) => rules = n, Err(e) => why = Some(e.join(" ")) } } if let Some(s) = set { now_set = s }
+            if keep { disk.accept(&files) } else { let v: Vec<String> = files.iter().filter(|f| !f.starts_with("settings") && *f != "rubric.json").cloned().collect(); disk.aside(&v) }
+            save_settings(&mut disk, &now_set); save_rules(&mut disk, &rules); let mut c = self.core(); let c = &mut *c; c.set = now_set; c.rules = rules; c.outside.clear(); c.book.outside = false; c.book.note(now(), if keep { "You kept the change made from outside." } else { "You put TheGuard's files back." }.into()); why };
         self.apply(); self.nudge(); self.fresh.store(true, SeqCst); self.publish(); match r { None => did(true, if keep { "The change is in use." } else { "Everything is as it was." }), Some(w) => did(false, format!("The old rubric is still in use. {w}")) }
     }
     fn held(&self) -> Vec<String> { let mut v: Vec<String> = crate::held().into_values().map(|k| k.1).collect(); v.sort(); v.dedup(); v }
@@ -354,7 +415,8 @@ impl Guard {
     /// Everything it has noticed, not only the few that are shown. For the drill.
     pub fn noticed(&self) -> Vec<crate::state::SignalNote> { self.core().book.signals(usize::MAX).0 }
     /// Puts the settings to work.
-    fn apply(&self) { let mut c = self.core(); let c = &mut *c; crate::keep_this_free(c.set.keep_free); c.book.floor = floor(c.book.mem.total); c.book.by_bid = c.set.turn_order != "asked"; let on = c.set.agents_share; if c.book.sharing && !on { c.book.work.clear(); for a in c.book.agents.values_mut() { a.holds.clear() } c.book.note(now(), "You turned off sharing with agents.".into()) } c.book.sharing = on; for a in c.book.agents.values_mut() { a.never_bid = c.set.never_bid.contains(&a.program) } }
+    fn apply(&self) { let off = { let mut c = self.core(); let c = &mut *c; crate::keep_this_free(c.set.keep_free); c.book.floor = floor(c.book.mem.total); c.book.by_bid = c.set.turn_order != "asked"; let on = c.set.agents_share; let off = c.book.sharing && !on; if off { c.book.stop_sharing(now()) } c.book.sharing = on; for a in c.book.agents.values_mut() { a.never_bid = c.set.never_bid.contains(&a.program) } off };
+        if off { self.enact(); self.give_back(None) } }
     /// Shows a change now, without waiting for a full reading: only what is paused, and what may be.
     fn retake(&self) { let h: HashMap<String, Kept> = crate::held().into_values().map(|k| (k.1.clone(), k)).collect(); { let mut c = self.core(); let never = c.set.protected.clone(); let v: Vec<AppView> = c.apps.iter().cloned().map(|mut a| { let k = h.get(&a.name); if a.paused != k.is_some() { a.paused = k.is_some(); a.can_pause = !a.paused && a.why_not.is_none() } a.paused_by = k.and_then(|k| crate::by(&k.2)); let p = never.iter().any(|n| crate::same_app(n, &a.name)); if p != a.protected { a.protected = p; if p { a.why_not = Some("You asked never to pause it.".into()) } else { a.why_not = None } a.can_pause = !p && !a.paused } a }).collect(); c.apps = Arc::new(v); } self.fresh.store(true, SeqCst); self.publish(); self.nudge() }
 }
@@ -378,7 +440,7 @@ pub fn run(only_for: Option<u64>) {
         if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { let n = begin.elapsed().as_secs(); let me = sysinfo::Pid::from_u32(std::process::id()); let mut y = sysinfo::System::new(); y.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[me]), true, sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory());
             let (ms, mb) = y.process(me).map_or((0, 0), |x| (x.accumulated_cpu_time(), x.memory() >> 20)); println!("watched for {n} seconds, tray: {}, used {:.2}% of a core and {mb} MB", tray.is_some(), ms as f64 / 10.0 / n.max(1) as f64); break }
     }
-    crate::ui::wire::close_all(); g.stop(); DONE.store(true, SeqCst);
+    release(); crate::ui::wire::close_all(); g.stop(); DONE.store(true, SeqCst);
 }
 /// `--forget`: deletes everything it kept, and stops opening at login. For whoever removes the app.
 pub fn forget() {
@@ -395,6 +457,14 @@ pub fn forget() {
         let mut p = Policy::default(); assert_eq!(play(&mut p, 0..40, "critical"), vec![(8, Do::Pause), (34, Do::Pause)]);
         assert_eq!(play(&mut p, 40..44, "normal"), vec![]);                                             // one good moment isn't a recovery
         play(&mut p, 44..48, "critical"); assert_eq!(play(&mut p, 48..90, "normal"), vec![(58, Do::Recovered)]);
+    }
+    #[test] fn a_name_alone_spares_nobody() {
+        let d = std::env::temp_dir().join(format!("tg-names-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); let me = std::env::current_exe().unwrap(); let end = if cfg!(windows) { ".exe" } else { "" };
+        for n in ["bash", "zsh", "theguard", "TheGuard", "kitty", "windowsterminal", "sshd", "explorer"] { let e = d.join(format!("{n}{end}")); fs::copy(&me, &e).unwrap(); assert!(!spared(&e, 40, &[]), "a helper called {n}"); assert!(spared(&e, 40, &[n.into()]), "unless the person said never") } fs::remove_dir_all(&d).ok();
+        assert!(spared(&me, 40, &[]) && !spared(&me, 4_000, &[]), "this very program"); #[cfg(windows)] let real = vec![PathBuf::from(r"C:\Windows\System32\cmd.exe"), r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe".into()];
+        #[cfg(unix)] let real: Vec<PathBuf> = ["/bin/sh".into(), "/bin/bash".into(), std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())].iter().filter_map(|p: &String| fs::canonicalize(p).ok()).collect();
+        for e in real { assert!(spared(&e, 40, &[]), "{} could be someone's", e.display()); assert!(!spared(&e, 4_000, &[]), "{} is far too big for a shell", e.display()) }
+        assert!(spared(Path::new("bash"), 40, &[]), "where it is can't be read, so it could be real");
     }
     #[test] fn warns_rarely() { assert_eq!(play(&mut Policy::default(), 0..3000, "warning").len(), 2); }
 }

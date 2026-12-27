@@ -79,6 +79,8 @@ pub fn look(settle: bool) -> Look {
 /// Terminals, sign-in and the desktop: where a person is, not a program acting for them.
 pub fn a_place_to_type(n: &str) -> bool { TERMINALS.contains(&n) || n.starts_with("systemd") || n.starts_with("gnome-terminal") }
 const TERMINALS: &[&str] = &["init", "login", "sshd", "sudo", "tmux", "screen", "gnome-shell", "plasmashell", "konsole", "kitty", "alacritty", "wezterm-gui", "ghostty", "xterm", "foot", "ptyxis", "ptyxis-agent", "kgx", "terminal", "iterm2", "windowsterminal", "explorer", "services", "svchost", "wininit", "winlogon"];
+/// A window with a terminal in it. What runs in there is used through it.
+pub fn a_terminal(n: &str) -> bool { ["konsole", "kitty", "alacritty", "wezterm-gui", "ghostty", "xterm", "foot", "ptyxis", "kgx", "terminal", "iterm2", "windowsterminal"].contains(&n) || n.starts_with("gnome-terminal") }
 /// What sort of app it is, by name, to gather them. Never used to decide what may be paused.
 pub fn kind(name: &str) -> state::Kind {
     use state::Kind::*; let l = name.split(" (").next().unwrap_or("").to_lowercase(); if privacy::is_ai(&l) { return Ai }
@@ -248,6 +250,7 @@ pub fn find<'a>(l: &'a Look, app: &str) -> Result<&'a App, Value> {
     Err(reply(false, "refused", if like.is_empty() { format!("There's no app called {app}. Use the exact name from the status.") } else { format!("Several are running. Say which: {}.", like.join(", ")) }))
 }
 fn pause(app: &str, agreed: Option<&Exactly>, by: &str) -> Value {
+    if guard::STOP.load(std::sync::atomic::Ordering::SeqCst) { return reply(false, "failed", "TheGuard is closing, so nothing was paused.".into()) }      // everything was let go already
     let l = look(false); let mut h = held();
     let (name, these) = match agreed {
         Some(x) => { // someone said yes to these, and only these
@@ -291,10 +294,12 @@ pub fn holdings() -> HashMap<u32, u64> { let mut s = System::new(); s.refresh_pr
 /// What to pause in an emergency, best first: whatever is growing, then whatever is biggest. It declines, naming the cause, only when
 /// something that can't be paused is growing and nothing else is. Size alone never counts against anything.
 pub fn suspects(before: &HashMap<u32, u64>) -> Result<Vec<(String, u64)>, String> {
-    let l = look(false); let h = held(); let mem = |p: &Pid| l.sys.process(*p).map_or(0, |x| x.memory());
+    let l = look(false); let h = held(); if let Some(o) = only() { return Ok(l.apps.iter().filter(|a| a.name == o && !a.pids.iter().any(|p| h.contains_key(&p.as_u32()))).map(|a| (a.name.clone(), a.memory >> 20)).collect()) } let mem = |p: &Pid| l.sys.process(*p).map_or(0, |x| x.memory());
     let growth = |a: &App| if before.is_empty() { 0 } else { a.pids.iter().map(|p| match before.get(&p.as_u32()) { Some(b) => mem(p).saturating_sub(*b), None if mem(p) >= 2 << 30 => mem(p), None => 0 }).sum::<u64>() };
     rank(l.apps.iter().filter(|a| !a.pids.iter().any(|p| h.contains_key(&p.as_u32()))).map(|a| (a.name.clone(), a.memory, growth(a), why_not(a).is_none())).collect())
 }
+/// The one app a test may pause in a pretended emergency, so nothing of the person's is ever touched.
+pub fn only() -> Option<String> { if cfg!(feature = "unattended") { std::env::var("TG_ONLY").ok() } else { None } }
 fn rank(apps: Vec<(String, u64, u64, bool)>) -> Result<Vec<(String, u64)>, String> {
     let score = |a: &(String, u64, u64, bool)| if a.2 >= 256 << 20 { (1, a.2) } else { (0, a.1) };
     let (mut ok, no): (Vec<_>, Vec<_>) = apps.into_iter().partition(|a| a.3); ok.retain(|a| a.1 >= 1 << 30); ok.sort_by_key(|a| std::cmp::Reverse(score(a)));
@@ -354,17 +359,22 @@ fn request(on: bool, a: &Value) -> Value {
 pub fn clean(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')).map(|c| match c { '\u{201c}' | '\u{201d}' | '"' => '\'', c if c.is_control() => ' ', c => c }).take(140).collect::<String>().trim().to_string()
 }
+/// An agent says hello once to each guard: when it connects, and again if the guard was started anew. Asking something isn't a hello.
+fn greet(first: bool) {
+    static MET: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None); let mut met = MET.lock().unwrap_or_else(|e| e.into_inner()); let guard = fs::read(state_file().with_file_name("running")).unwrap_or_default();
+    if first || met.as_ref().is_some_and(|m| *m != guard) { line::send(&json!({"call": "hello"}), 3); *met = Some(guard) }
+}
 fn answer(line: &str) -> Option<Value> {
     let Ok(m) = serde_json::from_str::<Value>(line) else { return Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Not a JSON-RPC message."}})) };
     let id = m.get("id")?.clone(); let (name, a) = (m["params"]["name"].as_str().unwrap_or(""), &m["params"]["arguments"]);
     let say = |v: Value, bad: bool| json!({"content": [{"type": "text", "text": v.to_string()}], "isError": bad});
     let r = match m["method"].as_str().unwrap_or("") {
-        "initialize" => { line::send(&json!({"call": "hello"}), 3);      // so its work is known from the start. It's fine if nobody is there
+        "initialize" => { greet(true);      // so its work is known from the start. It's fine if nobody is there
             json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": include_str!("agent-prompt.txt")}) }
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
         "tools/call" if tools().as_array().unwrap().iter().any(|t| t["name"] == name) && !keep::settings().agents_share => say(json!({"ok": false, "answer": "none", "status": "off", "message": OFF}), true),
-        "tools/call" => match name {
+        "tools/call" => { greet(false); match name {
             "mac_status" => { let mut s = snapshot(a["limit"].as_u64().unwrap_or(8).clamp(1, 50) as usize); if let Some(t) = line::send(&json!({"call": "status"}), 3).filter(|t| t["turns"].is_array()) { s["agents"] = t } say(s, false) }
             "mac_reports" => say(json!(reports::recent(a["days"].as_u64().unwrap_or(7).clamp(1, 30))), false),
             "mac_history" => say(json!(record::history(a["hours"].as_f64().unwrap_or(1.0).clamp(0.1, 72.0))), false),
@@ -374,7 +384,7 @@ fn answer(line: &str) -> Option<Value> {
                 let r = match line::send(&q, 10) { None => json!({"answer": "none", "status": "not_running", "message": NOT_RUNNING}), Some(Value::Null) => json!({"answer": "none", "status": "no_answer", "message": "TheGuard didn't answer. Try again in a few seconds."}), Some(r) => r }; let bad = r["answer"] == "none"; say(r, bad)
             }
             _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool."}})),
-        },
+        } },
         _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": "No such method."}})),
     };
     Some(json!({"jsonrpc": "2.0", "id": id, "result": r}))
@@ -396,6 +406,7 @@ fn main() {
     else if let Some(s) = after("--set").filter(|_| cfg!(feature = "unattended")) {      // for tests. Released, only a window can change a setting
         let mut k = keep::Keep::open(state_file().parent().unwrap().into()); let mut v = json!(keep::settings()); for (n, x) in serde_json::from_str::<Value>(s).unwrap().as_object().unwrap() { v[n] = x.clone() } assert!(k.write("settings.last.json", v.to_string().as_bytes()) && k.write("settings.json", v.to_string().as_bytes()));
     }
+    else if let Some(q) = after("--line").filter(|_| cfg!(feature = "unattended")) { println!("{}", line::send(&serde_json::from_str(q).unwrap(), 10).unwrap_or(Value::Null)) }
     else if a.iter().any(|x| x == "--drill") { std::process::exit(drill::run()) }
     else if a.iter().any(|x| x == "--forget") { guard::forget() }
     else if a.iter().any(|x| x == "--mcp") {

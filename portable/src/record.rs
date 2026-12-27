@@ -22,6 +22,8 @@ impl Record {
     pub fn add(&mut self, s: Sample) { self.last = Sample { a: None, ..s.clone() }; self.samples.push(s) }
     pub fn event(&mut self, t: u64, e: &str) { self.samples.push(Sample { t, e: Some(e.into()), ..self.last.clone() }) }
     pub fn note(&mut self, e: Entry) { self.entries.push(e) }
+    /// What is waiting, for whoever writes it down.
+    pub fn take(&mut self) -> Record { Record { samples: std::mem::take(&mut self.samples), entries: std::mem::take(&mut self.entries), last: Sample::default() } }
     /// False if part of it couldn't be written. What couldn't be is dropped: it must not pile up in memory.
     pub fn flush(&mut self, k: &mut Keep) -> bool {
         fn text<T: Serialize>(v: &[T]) -> String { v.iter().filter_map(|x| serde_json::to_string(x).ok()).map(|l| l + "\n").collect() }
