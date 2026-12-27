@@ -65,7 +65,7 @@ impl Ui {
         let clip = self.panel.clip.take().unwrap_or(r); let more = self.field.draw(&ui.painter().with_clip_rect(clip), &lines, self.now, still); self.lines = lines;
         if more && self.watched(&ctx) { ctx.request_repaint_after_secs(lines::FRAME as f32) }
         if !self.hovering { self.want = (0, self.now); self.shown = 0 }
-        if let Some(t) = self.tip.take() { self.draw_tip(&ctx, r, t) }
+        if let Some(t) = &self.tip { self.draw_tip(&ctx, r, t) }
         self.draw_said(&ctx, r); self.draw_question(&ctx, r); self.draw_menu(&ctx, r);
     }
     fn watched(&self, ctx: &egui::Context) -> bool { ctx.input(|i| { let v = i.viewport(); v.minimized != Some(true) && v.occluded != Some(true) }) }
@@ -141,7 +141,7 @@ impl Ui {
     }
     fn button(&self, ui: &Egui, r: Rect, name: &str, look: Look) -> Response {
         let (c, p) = (self.c, ui.painter()); if look == Look::Full { p.rect_filled(r, 8.0, c.ink); } else if look == Look::Edge { p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); }
-        let x = self.hit(ui, r, name, name, Role::Button, None, look != Look::Full); if look == Look::Full && x.has_focus() { p.rect_stroke(r.expand(3.0), 10.0, Stroke::new(2.0, c.ink), StrokeKind::Inside); }
+        let x = self.hit(ui, r, (ui.layer_id().order as u8, name), name, Role::Button, None, look != Look::Full); if look == Look::Full && x.has_focus() { p.rect_stroke(r.expand(3.0), 10.0, Stroke::new(2.0, c.ink), StrokeKind::Inside); }
         p.text(r.center(), Align2::CENTER_CENTER, name, finish::medium(13.0), if look == Look::Full { c.ground } else { c.ink }); x
     }
     /// A button as wide as its words, starting or ending at a corner.
@@ -187,7 +187,7 @@ impl Ui {
         if run.is_some() || away { let b = self.menu.take().map(|m| m.back); if let Some(b) = b { ctx.memory_mut(|x| x.request_focus(b)) } } if let Some(d) = run { self.run(ctx, d) }
     }
     /// Never over the row it describes: below it when there is room, above it otherwise.
-    fn draw_tip(&self, ctx: &egui::Context, all: Rect, t: Tip) {
+    fn draw_tip(&self, ctx: &egui::Context, all: Rect, t: &Tip) {
         let c = self.c; let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::unique("tip"))); let w = (all.width() - 32.0).min(284.0); let head = if t.title.is_some() { 20.0 } else { 0.0 };
         let h = 9.0 + head + t.lines.len() as f32 * 20.0 + if t.act.is_empty() { 8.0 } else { 30.0 }; let x = (if all.width() < 400.0 { all.left() + 16.0 } else { t.near.right() + 8.0 }).min(all.right() - w - 8.0); let y = if t.near.bottom() + 6.0 + h < all.bottom() - 6.0 { t.near.bottom() + 6.0 } else { (t.near.top() - h - 6.0).max(all.top() + 4.0) };
         let r = Rect::from_min_size(pos2(x, y), vec2(w, h)); shade(&p, r); p.rect(r, 10.0, c.card, Stroke::new(1.0, c.edge), StrokeKind::Inside); let mut y = r.top() + 9.0;
@@ -205,7 +205,7 @@ impl Ui {
     fn draw_question(&mut self, ctx: &egui::Context, all: Rect) {
         let Some((title, body, yes, run)) = self.question.clone() else { return }; let c = self.c; let mut answer = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)).then_some(false);
         let w = (all.width() - 32.0).min(330.0); egui::Area::new(Id::unique("question")).order(egui::Order::Foreground).fixed_pos(all.min).show(ctx, |ui| {
-            ui.interact(all, Id::unique("question-away"), Sense::click()); ui.painter().rect_filled(all, 0.0, Color32::from_black_alpha(90)); let r = Rect::from_center_size(all.center(), vec2(w, 132.0)); shade(ui.painter(), r); ui.painter().rect(r, 12.0, c.ground, Stroke::new(1.0, c.edge), StrokeKind::Inside);
+            let l = ui.layer_id(); ctx.memory_mut(|m| m.set_modal_layer(l)); ui.interact(all, Id::unique("question-away"), Sense::click()); ui.painter().rect_filled(all, 0.0, Color32::from_black_alpha(90)); let r = Rect::from_center_size(all.center(), vec2(w, 132.0)); shade(ui.painter(), r); ui.painter().rect(r, 12.0, c.ground, Stroke::new(1.0, c.edge), StrokeKind::Inside);
             fit(ui.painter(), r.left() + 16.0, r.top() + 26.0, &title, finish::medium(17.0), c.ink, w - 32.0); para(ui.painter(), r.min + vec2(16.0, 44.0), &body, finish::regular(13.0), c.quiet, w - 32.0);
             let b = Rect::from_min_size(pos2(r.left() + 16.0, r.bottom() - 48.0), vec2((w - 40.0) / 2.0, 32.0)); let no = self.button(ui, b, "Cancel", Look::Full); if no.clicked() { answer = Some(false) } if self.button(ui, b.translate(vec2(b.width() + 8.0, 0.0)), yes, Look::Edge).clicked() { answer = Some(true) }
             if ctx.memory(|m| m.focused()).is_none() { no.request_focus() }

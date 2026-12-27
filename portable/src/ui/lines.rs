@@ -101,9 +101,9 @@ impl Default for Line { fn default() -> Self { Line { id: 0, a: Pos2::ZERO, b: P
 pub fn id(s: &str) -> u64 { s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3)) }
 pub fn seed(s: &str) -> f32 { (id(s) % 1000) as f32 / 1000.0 }
 
-#[derive(Clone)] struct Ease { slot: usize, felt: f32, rise: f32, swing: f32, drop: f32, twist: f32, lifting: bool, trend: Option<Arc<[f32]>>, seen: bool }
+#[derive(Clone)] pub(super) struct Ease { pub(super) slot: usize, pub(super) felt: f32, pub(super) rise: f32, pub(super) swing: f32, pub(super) drop: f32, pub(super) twist: f32, pub(super) lifting: bool, pub(super) trend: Option<Arc<[f32]>>, pub(super) seen: bool }
 /// Keep one for each picture. It costs nothing between frames.
-pub struct Field { lines: Lines, ease: HashMap<u64, Ease>, free: Vec<usize>, last: Option<f64>, list: Vec<(u64, Pos2, Pos2, bool)>, grab: Option<(u64, f32)>, touch: bool }
+pub struct Field { lines: Lines, pub(super) ease: HashMap<u64, Ease>, free: Vec<usize>, last: Option<f64>, list: Vec<(u64, Pos2, Pos2, bool)>, grab: Option<(u64, f32)>, touch: bool }
 const REACH: f32 = 6.0;                                  // how far a line bends before it slips away
 pub const FRAME: f64 = 1.0 / 30.0;
 
