@@ -41,6 +41,7 @@ extension Watch {
             let p = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleURL?.path
             MainActor.assumeIsolated { guard let t else { return }; if let f = t.front { t.lastUsed[f] = Date() }; t.front = p; t.lastUsed = t.lastUsed.filter { Date().timeIntervalSince($0.value) < 700 } }
         })
+        a.look([:], .init(usedMB: Families.usedMB()))       // so there is a true answer from the first moment
         settingsChanged()
         if Prefs.agentsShare, !seal.changed.isEmpty { d.rulesChanged(now: Desk.uptime()) }
         publish()

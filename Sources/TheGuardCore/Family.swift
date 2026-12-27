@@ -228,10 +228,6 @@ public final class Families: @unchecked Sendable {
 
     /// Memory in use, as macOS counts it: what programs hold, what is locked, and what is compressed.
     public static func usedMB() -> Int? {
-        var v = vm_statistics64(), n = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size); let host = mach_host_self(); defer { mach_port_deallocate(mach_task_self_, host) }
-        let r = withUnsafeMutablePointer(to: &v) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { host_statistics64(host, HOST_VM_INFO64, $0, &n) } }
-        guard r == KERN_SUCCESS else { return nil }
-        let held = UInt64(v.internal_page_count), spare = min(held, UInt64(v.purgeable_count))
-        return Int(((held - spare + UInt64(v.wire_count) + UInt64(v.compressor_page_count)) * UInt64(vm_kernel_page_size)) >> 20)       // >> goes before * in Swift
+        let host = mach_host_self(); defer { mach_port_deallocate(mach_task_self_, host) }; return Sensors.memoryUsed(host: host).map { Int($0 >> 20) }       // the same figure people are shown
     }
 }

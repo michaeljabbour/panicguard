@@ -14,6 +14,13 @@ final class FamilyTests: XCTestCase {
         let mb = try (pages("Anonymous pages") + pages("Pages wired down") + pages("Pages occupied by compressor") - pages("Pages purgeable")) * Int(vm_kernel_page_size) / 1_048_576
         let used = try XCTUnwrap(Families.usedMB()); XCTAssertGreaterThan(used, 500); XCTAssertEqual(Double(used), Double(mb), accuracy: Double(mb) * 0.1 + 512)
     }
+    /// Nobody has claimed anything and there is plenty: say how much, and what is kept free.
+    func testRealRoomBeforeAnyoneAsks() throws {
+        let a = Agents(totalMB: 65_536, floorMB: 6_554); a.look([:], .init(usedMB: 20_000)); let s = a.state(); XCTAssertEqual(s.roomMB, 65_536 - 6_554 - 20_000); XCTAssertEqual(s.keptFreeMB, 6_554); XCTAssertTrue(AgentWords.room(s).hasPrefix("Room for"))
+    }
+    func testAgentsSeeTheSamePercentAsPeople() {
+        let r = Reading(freePercent: 90, usedBytes: 40 << 30, totalBytes: 64 << 30), s = Snapshot(r, level: .calm, apps: []); XCTAssertEqual(s.memory_percent, r.usedPercent); XCTAssertEqual(s.memory_percent, 63); XCTAssertEqual(s.memory_pressure, "normal")
+    }
     func testOnlyItsWorkIsHeld() throws {
         let f = Family(agent: me, kin: [kin(100, 1, "/opt/codex", 900, own: true), kin(101, 100, "/bin/zsh", 5), kin(102, 101, "/opt/rustc", 700), kin(103, 102, "/opt/ld", 40), kin(104, 100, "/opt/theguard-line", 9, kept: true), kin(105, 100, "/opt/claude", 4_000), kin(106, 100, "/usr/sbin/x", 800, uid: 0), kin(107, 100, "/opt/tiny", 30)])
         XCTAssertEqual(try XCTUnwrap(f.holdable()).0.pids.sorted(), [102, 103])           // not the agent, its shell, its line to us, Claude, someone else's program, or a small tool
