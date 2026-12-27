@@ -17,7 +17,7 @@ pub type Measured = HashMap<String, f64>;                   // one agent and eve
 pub struct Finding { pub agent: String, pub signal: String, pub step: Step, pub is: Option<f64>, pub points: u32 }
 /// A minute from the record, and what turned out to be true. `None` until a person or a crash settles it.
 #[derive(Clone, Debug)]
-pub struct Minute { pub agent: String, pub seen: Measured, pub harm: Option<bool> }
+pub struct Minute { #[allow(dead_code)] pub agent: String, pub seen: Measured, pub harm: Option<bool> }
 
 impl Signal {
     /// Not being able to see is never the same as fine.

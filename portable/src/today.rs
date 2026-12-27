@@ -31,6 +31,7 @@ impl Today {
         new |= cur != self.on; self.on = cur; new
     }
     pub fn save(&self) { let v: Vec<Value> = self.items.iter().map(|((a, u), (n, t))| json!({"app": a, "uses": u, "ai": privacy::is_ai(a), "count": n, "last": t})).collect(); fs::write(state_file().with_file_name("today.json"), json!({"day": self.day, "items": v}).to_string()).ok(); }
+    pub fn used(&self) -> Vec<crate::state::Used> { let mut v: Vec<_> = self.items.iter().map(|((a, u), (n, t))| crate::state::Used { app: a.clone(), uses: u.clone(), ai: privacy::is_ai(a), count: *n, last: *t }).collect(); v.sort_by(|a, b| b.last.cmp(&a.last).then(a.app.cmp(&b.app))); v }
     /// One line for each, so a glance is enough: who has it now, or who had it last.
     pub fn lines(&self, known: bool) -> Vec<String> {
         let all: &[(&str, &str)] = if cfg!(windows) { &[("microphone", "Microphone"), ("camera", "Camera"), ("screen", "Screen")] } else { &[("microphone", "Microphone"), ("camera", "Camera")] };

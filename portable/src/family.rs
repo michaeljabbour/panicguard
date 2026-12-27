@@ -45,7 +45,7 @@ impl Families {
             let mut k = up.and_then(|u| self.owner((u.pid, u.start)));
             if k.is_none() && up.is_none() { k = self.gone.get(&p.up).filter(|g| g.0 <= p.start).map(|g| g.1) }      // Windows keeps the number of a parent that has gone
             if k.is_none() { k = self.roots.iter().find(|r| p.start >= r.1.id.1 && (r.1.groups.contains(&p.group) || r.1.groups.contains(&p.session))).map(|r| *r.0) }
-            if k.is_none() && !self.not.contains(&id) && up.is_none_or(|u| adopts(u, &by)) { k = self.roots.iter().find(|r| p.start >= r.1.id.1 && eyes.akin(id, r.1.id)).map(|r| *r.0); if k.is_none() { self.not.insert(id); } }
+            if k.is_none() && !self.not.contains(&id) && up.is_none_or(|u| adopts(u, &by)) { let mut like = self.roots.iter().filter(|r| p.start >= r.1.id.1 && eyes.akin(id, r.1.id)); k = like.next().map(|r| *r.0); if like.next().is_some() { k = None }      /* two agents it could belong to: blaming the wrong one is worse */ if k.is_none() { self.not.insert(id); } }
             if let Some(k) = k { self.kin.insert(id, k); }
         }
         // A group or session led by a helper is the agent's. The one its terminal leads is the person's.
