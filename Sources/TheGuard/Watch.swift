@@ -419,6 +419,7 @@ struct AlertItem: Identifiable {
     // MARK: details
 
     private func reportLastCrash() {
+        work.async { Diagnostic.keep() }      // before anything can tidy it away
         // Kept with the data, not the settings, and written before the card appears: each crash is mentioned once, ever.
         let note = folder.appendingPathComponent("last-crash.txt")
         guard let r = PanicReport.latest(), (try? String(contentsOf: note, encoding: .utf8)) != r.file,

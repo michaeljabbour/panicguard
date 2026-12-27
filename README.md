@@ -81,7 +81,7 @@ It can't see an app that gets around the system's own records. On Windows that i
 
 ![The console](docs/console.png)
 
-macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console sorts them by day, explains each in plain words, and keeps the technical text folded away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem.
+macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console sorts them by day, explains each in plain words, and keeps the technical text folded away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem. It keeps its own copy of each Mac crash report, because cleaning apps delete the originals.
 
 ![The timeline](docs/timeline.png)
 

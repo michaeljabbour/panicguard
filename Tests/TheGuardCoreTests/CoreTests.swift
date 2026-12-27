@@ -386,6 +386,15 @@ final class AgentTests: XCTestCase {
     }
 }
 
+final class KeepTests: XCTestCase {
+    func testCrashReportsSurviveACleaner() throws {
+        let t = FileManager.default.temporaryDirectory.appendingPathComponent("pg-\(UUID().uuidString)").path, a = t + "/system", k = t + "/kept"; try FileManager.default.createDirectory(atPath: a, withIntermediateDirectories: true)
+        try #"{"bug_type":"210"}"#.write(toFile: a + "/panic-1.panic", atomically: true, encoding: .utf8); try "x".write(toFile: a + "/other.diag", atomically: true, encoding: .utf8)
+        XCTAssertEqual(Diagnostic.keep(from: a, to: k), 1); XCTAssertEqual(Diagnostic.keep(from: a, to: k), 0); XCTAssertEqual(Diagnostic.all(in: [a, k]).filter { $0.kind == .macCrash }.count, 1, "a copy isn't a second crash")
+        try FileManager.default.removeItem(atPath: a + "/panic-1.panic"); XCTAssertEqual(Diagnostic.all(in: [a, k]).filter { $0.kind == .macCrash }.count, 1)
+    }
+}
+
 final class DiagnosticTests: XCTestCase {
     func d(_ t: String, _ f: String = "/x/a_2026.diag", ago: Double = 0) -> Diagnostic { Diagnostic.parse(t, file: f, date: Date(timeIntervalSince1970: 1e9 - ago)) }
     let disk = "Date/Time:  x\nCommand:          helperd\nPath:             /Applications/Guard.app/Contents/Frameworks/helperd\nEvent:            disk writes\nAction taken:     none\nWrites caused:    2147.48 MB\nDuration:         4338.40s\n"
