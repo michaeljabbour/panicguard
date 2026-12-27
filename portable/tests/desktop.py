@@ -3,7 +3,7 @@ import json, os, shutil, subprocess, sys, tempfile, threading, time
 import dbus, dbus.service, dbus.mainloop.glib
 from gi.repository import GLib
 
-G = os.path.abspath(sys.argv[1]); dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); bus = dbus.SessionBus(); found, notes, say = [], [], ["yes"]
+G = os.path.abspath(sys.argv[1]); dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); bus = dbus.SessionBus(); found, notes, say = [], [], ["yes"]; sys.stdout.reconfigure(line_buffering=True)
 
 class Watcher(dbus.service.Object):
     I = "org.kde.StatusNotifierWatcher"
@@ -83,7 +83,7 @@ def until(what, f, secs=12):
     for _ in range(secs * 10):
         if f(): return
         time.sleep(0.1)
-    raise AssertionError(what)
+    print("WHAT WAS SAID"); [print("   ", n) for n in notes]; raise AssertionError(what)
 def told(d):
     """The other way: agents may act, and the person is told, with one button that undoes it. Then quitting while something is held."""
     home = tempfile.mkdtemp(); os.environ["THEGUARD_FOLDER"] = home; e = "/tmp/tgother"; shutil.copy(d, e); found.clear(); notes.clear(); say[0] = "yes"
@@ -94,7 +94,7 @@ def told(d):
         until("an outside change should be noticed", lambda: any("changed from outside" in n[0] for n in notes)); print("CHANGED FROM OUTSIDE"); print("   ", notes[-1]); assert "Keep the Change" in notes[-1][2]; until("the person kept it", lambda: json.load(open(f))["agentsPause"] == "tell"); time.sleep(2)
         r = agent("pause_app", "The tests need its memory"); print("TOLD"); print("   ", r); until("nobody was told", lambda: any("paused tgdummy" in n[0] for n in notes)); n = next(n for n in notes if "paused tgdummy" in n[0]); print("   ", n)
         assert r["status"] == "paused" and "tests need its memory" in n[1] and "Resume" in n[2]; until("one click should undo it", lambda: state(p) != "T"); r = agent("pause_app", "Again"); print("   ", r); assert r["status"] == "refused" and "Leave it alone" in r["message"] and state(p) != "T"
-        say[0] = "no"; r = agent("pause_app", "This one then", "tgother"); print("   ", r); assert r["status"] == "paused" and state(q) == "T"; time.sleep(1.5); say[0] = "quit"; click(*found[0], "Quit TheGuard"); until("it should ask before quitting", lambda: any(n[0] == "Quit TheGuard?" for n in notes)); print("QUITTING"); print("   ", notes[-1]); assert "tgother" in notes[-1][1]
+        say[0] = "no"; r = agent("pause_app", "This one then", "tgother"); print("   ", r); assert r["status"] == "paused" and state(q) == "T"; time.sleep(1.5); say[0] = "quit"; click(*found[0], "Quit TheGuard"); print("CLICKED, and TheGuard", "is running" if guard.poll() is None else "has gone"); until("it should ask before quitting", lambda: any(n[0] == "Quit TheGuard?" for n in notes)); print("QUITTING"); print("   ", notes[-1]); assert "tgother" in notes[-1][1]
         assert guard.wait(20) == 0 and state(q) != "T"
     finally: p.kill(); q.kill(); guard.kill(); os.unlink(e); shutil.rmtree(home, ignore_errors=True)
-threading.Thread(target=test, daemon=True).start(); GLib.timeout_add_seconds(170, loop.quit); loop.run(); sys.exit(result[0])
+threading.Thread(target=test, daemon=True).start(); GLib.timeout_add_seconds(170, loop.quit); loop.run(); sys.stdout.flush(); os._exit(result[0])      # two D-Bus connections on two threads don't always survive an ordinary exit
