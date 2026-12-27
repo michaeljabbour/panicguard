@@ -36,6 +36,7 @@ struct AlertItem: Identifiable {
     private var met: Set<String> = [], told: [String: Date] = [:]
     var liveOpen = false { didSet { if !demo, liveOpen != oldValue { recent = []; if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
     @Published var today = DayLog()
+    @Published var agents = AgentsState()
     @Published var newer: String?                   // a version that can be downloaded
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     private var updates: NSBackgroundActivityScheduler?
@@ -79,7 +80,7 @@ struct AlertItem: Identifiable {
 
     init(demo: Bool = false) {
         self.demo = demo
-        folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
+        folder = Place.folder
     }
 
     func start() {

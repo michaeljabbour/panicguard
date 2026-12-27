@@ -104,7 +104,7 @@ import SwiftUI
 
 /// The command line and agents read the Mac directly, so looking works even when the app isn't running.
 struct DirectBackend: AgentBackend {
-    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
+    static let folder = Place.folder
     let sensors = Sensors()
     func snapshot(_ limit: Int) -> Snapshot {
         _ = sensors.read(); Thread.sleep(forTimeInterval: 1); let r = sensors.read()
@@ -153,7 +153,7 @@ MainActor.assumeIsolated {
     if args.contains("--resume-all") { _ = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); exit(0) }      // for the uninstaller
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
-        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
+        let folder = Place.folder
         let hours = (value("--report") ?? value("--export")).flatMap(Double.init) ?? 24
         let all = Recorder(folder: folder).samples(since: Date().addingTimeInterval(-hours * 3600))
         if args.contains("--report") { print(Recorder.report(all)); exit(0) }

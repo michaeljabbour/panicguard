@@ -1,0 +1,101 @@
+import SwiftUI
+import TheGuardCore
+
+/// One line to draw. `id` must stay the same from frame to frame, so felt and touch carry on.
+struct LineSpec: Identifiable, Equatable {
+    let id: String
+    var from: CGPoint, to: CGPoint, width: Double, color: Color
+    var swing = 0.0                       // Lines.swing(load:)
+    var felt = false, feltAt = 0.88, feltColor = Color.clear, feltSize = CGSize(width: 28, height: 11)
+    var bead = false, beadColor = Color.clear
+    var trend: [Double]?, height = 0.0    // 0 to 1 each. The line rises into this chart, `height` points tall
+    var strands = 1                       // more than one twists into a cord
+}
+
+/// Remembers how each line is moving. Keep one per window in a `@State`.
+final class LineModel {
+    private var kernel = Lines(300), slots: [String: Int] = [:], free = Array((0..<300).reversed()), last: Date?
+    private struct Ease { var felt = 0.0, rise = 0.0, swing = 0.0, lifting = false }
+    private var ease: [Int: Ease] = [:]
+    private let began = Date()
+    private(set) var settling = false
+    private var buffer = [Float](repeating: 0, count: Lines.points)
+    var resting: Bool { kernel.resting && !settling }
+
+    func slot(_ id: String) -> Int { if let s = slots[id] { return s }; let s = free.popLast() ?? 0; slots[id] = s; return s }
+    func pluck(_ id: String, at: Double, pull: Double = 6) { let s = slot(id); if (ease[s]?.felt ?? 0) < 0.5 { kernel.pluck(s, at: Float(at), pull: Float(pull)) } }
+    /// Moves everything on to `now`. With `still`, every change is finished at once.
+    func step(to now: Date, _ lines: [LineSpec], still: Bool) {
+        let dt = min(0.1, max(0, now.timeIntervalSince(last ?? now))); last = now
+        let here = Set(lines.map(\.id)); for (k, s) in slots where !here.contains(k) { slots[k] = nil; ease[s] = nil; kernel.still(s); free.append(s) }
+        settling = false
+        for l in lines {
+            let s = slot(l.id), new = ease[s] == nil; var e = ease[s] ?? Ease()
+            let want = (l.felt ? 1.0 : 0, l.trend == nil ? 0.0 : 1, l.felt ? 0 : l.swing)
+            if new || still { e = Ease(felt: want.0, rise: new && !still ? 0 : want.1, swing: want.2) } else {
+                if want.0 == 0, e.felt > 0.6 { e.lifting = true }
+                e.felt += (want.0 - e.felt) * (1 - exp(-dt * 16)); e.rise += (want.1 - e.rise) * (1 - exp(-dt * 10)); e.swing += (want.2 - e.swing) * (1 - exp(-dt * (l.felt ? 9 : 4)))
+                if e.lifting, e.felt < 0.45 { e.lifting = false; kernel.pluck(s, at: Float(l.feltAt), pull: 6) }
+            }
+            if l.felt { kernel.still(s) }
+            if abs(want.0 - e.felt) > 0.01 || abs(want.1 - e.rise) > 0.01 { settling = true } else { e.felt = want.0; e.rise = want.1 }
+            ease[s] = e
+        }
+        if !still { kernel.step(Float(dt)) }
+    }
+    func felt(_ id: String) -> Double { slots[id].flatMap { ease[$0]?.felt } ?? 0 }
+    /// The points of one line now. With `still` it is straight, or its chart.
+    func points(_ l: LineSpec, at now: Date, still: Bool, strand: Int = 0) -> [CGPoint] {
+        let s = slot(l.id), e = ease[s] ?? Ease(), t = now.timeIntervalSince(began), n = Lines.points
+        kernel.offsets(s, Float(t) + Float(strand) * 0.7, swing: still ? 0 : Float(e.swing), &buffer)
+        let dx = l.to.x - l.from.x, dy = l.to.y - l.from.y, len = max(1, hypot(dx, dy))
+        let count = l.strands > 1 ? 97 : n, amp = l.strands > 1 ? 1.6 + l.width * 0.5 : 0
+        return (0..<count).map { i in
+            let f = Double(i) / Double(count - 1), x = f * Double(n - 1), a = min(n - 2, Int(x)), mix = x - Double(a)
+            var o = Double(buffer[a]) * (1 - mix) + Double(buffer[a + 1]) * mix
+            if amp > 0 { o += amp * sin(f * len / 18 + Double(strand) * 2 * .pi / Double(l.strands)) * min(1, min(f, 1 - f) * 20) }
+            if let v = l.trend, v.count > 1, e.rise > 0 { let y = f * Double(v.count - 1), b = min(v.count - 2, Int(y)), h = v[b] + (v[b + 1] - v[b]) * (y - Double(b)); o = o * (1 - 0.7 * e.rise) - h * l.height * e.rise }
+            return CGPoint(x: l.from.x + dx * f - dy / len * o, y: l.from.y + dy * f + dx / len * o)
+        }
+    }
+}
+
+/// All the lines in one Canvas. It asks for frames only while something should move and someone can see it.
+struct LineField: View {
+    let lines: [LineSpec]
+    let model: LineModel
+    var visible = true
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @AppStorage("movement") private var movement = true
+    @State private var awake = 0          // raised by a touch, so a resting field starts drawing again
+    private struct Look: Hashable { let width: Double, color: Color }
+
+    var body: some View {
+        let still = reduce || !movement, moving = visible && !still && (awake > 0 || lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { frame in
+            Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
+                let now = still || !moving ? Date() : frame.date
+                model.step(to: now, lines, still: still || !moving)
+                // Lines that look the same share one path, so 256 lines take two or three strokes instead of 256.
+                var paths: [Look: Path] = [:]
+                for l in lines { for s in 0..<max(1, l.strands) { paths[Look(width: l.width, color: l.color), default: Path()].addLines(model.points(l, at: now, still: still, strand: s)) } }
+                for (k, p) in paths { c.stroke(p, with: .color(k.color), style: StrokeStyle(lineWidth: k.width, lineCap: .round, lineJoin: .round)) }
+                for l in lines {
+                    if l.bead { let f = still ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
+                    let f = model.felt(l.id); if f > 0.02 {
+                        let x = l.from.x + (l.to.x - l.from.x) * l.feltAt, y = l.from.y + (l.to.y - l.from.y) * l.feltAt - (1 - f) * 16
+                        c.opacity = min(1, f * 1.4); c.fill(Path(roundedRect: CGRect(x: x - l.feltSize.width / 2, y: y - l.feltSize.height / 2, width: l.feltSize.width, height: l.feltSize.height), cornerRadius: 2), with: .color(l.feltColor)); c.opacity = 1
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)        // the row beside each line already says it in words
+        // A change of felt or height needs a moment of frames even when nothing swings.
+        .onChange(of: lines.map { [$0.id, "\($0.felt)", "\($0.trend != nil)"] }) { _, _ in rouse(1.5) }
+        .onReceive(NotificationCenter.default.publisher(for: Self.touched, object: model)) { _ in rouse(4.5) }
+    }
+    static let touched = Notification.Name("theguard.line.touched")
+    /// Call this, not the model, when the pointer crosses a line.
+    static func touch(_ m: LineModel, _ id: String, at: Double, pull: Double = 6) { m.pluck(id, at: at, pull: pull); NotificationCenter.default.post(name: touched, object: m) }
+    private func rouse(_ s: Double) { guard !reduce, movement else { return }; awake += 1; DispatchQueue.main.asyncAfter(deadline: .now() + s) { awake = max(0, awake - 1) } }
+}

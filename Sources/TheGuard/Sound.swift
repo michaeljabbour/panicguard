@@ -27,7 +27,8 @@ import TheGuardCore
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "updates": true, "privacy": "first", "protected": [String]()])
+        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "updates": true, "privacy": "first", "protected": [String](),
+                             "finish": "system", "movement": true, "lineSound": false, "grouped": true, "agentsShare": true, "keepFree": 0, "turnOrder": "bid"])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
@@ -35,7 +36,16 @@ enum Prefs {
     static var autoPause: Bool { d.bool(forKey: "autoPause") }
     static var privacy: String { d.string(forKey: "privacy") ?? "first" }
     static var updates: Bool { d.bool(forKey: "updates") }
-    static var agentsAct: Bool { d.bool(forKey: "agentsAct") }
+    static var agentsAct: Bool { agentsPause == "tell" }
+    /// "never", "ask" or "tell". Someone who chose before keeps their choice. Everyone else is asked first until they have seen the first-run page, which says what agents may do.
+    static var agentsPause: String {
+        get { d.string(forKey: "agentsPause") ?? ((d.object(forKey: "agentsAct") as? Bool).map { $0 ? "tell" : "ask" } ?? (welcomed ? "tell" : "ask")) }
+        set { d.set(newValue, forKey: "agentsPause") }
+    }
+    static var welcomed: Bool { get { d.bool(forKey: "welcomed") } set { d.set(newValue, forKey: "welcomed") } }
+    static var agentsShare: Bool { d.bool(forKey: "agentsShare") }
+    static var keepFree: Int { d.integer(forKey: "keepFree") }           // percent; 0 is automatic
+    static var turnOrder: String { d.string(forKey: "turnOrder") ?? "bid" }
     static var captureCheck: Bool { d.bool(forKey: "captureCheck") }
     static var protected: [String] {
         get { d.stringArray(forKey: "protected") ?? [] }
