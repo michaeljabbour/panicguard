@@ -463,6 +463,8 @@ public final class Agents {
     }
 
     /// What the console shows.
+    /// Everything noticed about someone today, and not only what there is room to show.
+    public func noticed(_ agent: String) -> [Finding] { worst.values.map(\.f).filter { $0.agent == agent && $0.step > .note } }
     public func state(week: Trial = Trial()) -> AgentsState {
         var s = AgentsState(); s.sharing = sharing; s.keptFreeMB = floorMB; s.roomMB = spareMB; s.decisions = decisions; s.rubric = rubric; s.week = week
         guard sharing else { return s }
@@ -471,7 +473,9 @@ public final class Agents {
             a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; return a
         } }.sorted { a, b in let o: [AgentTurn.State] = [.running, .held, .waiting], x = o.firstIndex(of: a.state)!, y = o.firstIndex(of: b.state)!; return x != y ? x < y : a.startsIn != b.startsIn ? a.startsIn < b.startsIn : a.id < b.id }
         // What the person has already judged makes room for what they haven't.
-        let (open, more) = Rubric.shortlist(worst.values.filter { $0.worth == nil }.map(\.f), rubric.show_at_most), shown = open + Rubric.shortlist(worst.values.filter { $0.worth != nil }.map(\.f), max(0, rubric.show_at_most - open.count)).shown
+        // Trouble that is still going on comes before trouble that is over, and both before what the person has already judged.
+        let open = worst.values.filter { $0.worth == nil }, more = max(0, Rubric.shortlist(open.map(\.f), .max).shown.count - rubric.show_at_most); var shown: [Finding] = []
+        for part in [open.filter(\.live), open.filter { !$0.live }, worst.values.filter { $0.worth != nil }] { shown += Rubric.shortlist(part.map(\.f), max(0, rubric.show_at_most - shown.count)).shown }
         s.more = more; s.settled = small
         s.signals = shown.compactMap { f in let k = f.agent + "\u{0}" + f.signal; guard let m = worst[k] else { return nil }
             var n = SignalNote(id: k, agent: f.agent, signal: f.signal, title: f.signal == "rules" ? decisionsTitle : title(f, f.agent), outcome: m.outcome, step: f.step, date: m.date, measured: f.measured, claimedMB: m.claimed, usedMB: m.used, says: m.says); n.worth = m.worth; return n }

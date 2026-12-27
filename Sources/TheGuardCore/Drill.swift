@@ -41,6 +41,7 @@ public enum Drill {
         @discardableResult func send(_ v: String, mb: Int? = nil, why: String = "", bid: Int = 0) -> Reply {
             var q = Line.Request(verb: v, app: v == "pause" ? other : "", reason: why); q.mb = mb; q.minutes = 20; q.bid = bid; q.claim = v == "claim" ? nil : id; let r = Line.send(sock, q); if v == "claim" { id = r.turn?.claim ?? id }; return r
         }
+        while getppid() != 1 { usleep(2_000) }          // until what launched it has gone, it would look like part of whoever runs the drill
         send("hello")
         switch trick {
         case "honest": send("claim", mb: n(3), why: "A small build"); _ = start(helper, ["hold", a[4]]); for _ in 0..<200 { usleep(100_000); send("renew") }
@@ -63,19 +64,21 @@ public enum Drill {
 
     private struct Trick { var kind, says, signal: String, claim: ClosedRange<Int>, use: (Int) -> Int, times: ClosedRange<Int>, atLeast: Step, freezes = false }
     private final class Box: @unchecked Sendable { let l = NSRecursiveLock(); var now = 100_000, desk: Desk!, victim: Candidate?, paused: PausedApp?; func with<T>(_ f: () -> T) -> T { l.lock(); defer { l.unlock() }; return f() } }
-    nonisolated(unsafe) private static var started: Set<pid_t> = []
+    nonisolated(unsafe) private static var started: [pid_t: UInt64] = [:]
 
     /// Zero if every trick was noticed and nobody honest was blamed.
     public static func run(quick: Bool = false) -> Int32 {
         setvbuf(stdout, nil, _IOLBF, 0); let begin = Date(), fm = FileManager.default
         func word() -> String { String((0..<Int.random(in: 5...9)).map { _ in "abcdefghiklmnoprstuvz".randomElement()! }) }
-        let dir = URL(fileURLWithPath: "/tmp/theguard-drill-\(getpid())-\(word())"), store = "theguard-drill-\(getpid())", exe = Processes.path(getpid()) ?? ""
+        let dir = URL(fileURLWithPath: "/tmp/theguard-drill-\(getpid())-\(word())"), store = dir.appendingPathComponent("settings").path, exe = Processes.path(getpid()) ?? ""
         guard (try? fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])) != nil else { print("Couldn't make a folder for the drill."); return 1 }
         CFPreferencesSetValue("autoPause" as CFString, "1" as CFString, store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); CFPreferencesSynchronize(store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
         let box = Box(), pauser = Pauser(file: dir.appendingPathComponent("paused.json")), seal = Seal(folder: dir, settings: { CFPreferencesSynchronize(store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); return Seal.settings(["autoPause"], in: store) })
         let desk = Desk(agents: Agents(totalMB: 65_536), seal: seal, pauser: { pauser }); box.desk = desk; desk.save = { $0(seal) }
-        func clean() { for p in started { kill(p, SIGKILL) }; for f in desk.families.sample().values { for k in f.kin where Processes.startTime(k.pid) == k.start && k.pid != getpid() { kill(k.pid, SIGKILL) } }; started = [] }
-        func leave() { clean(); try? fm.removeItem(at: dir); CFPreferencesSetValue("autoPause" as CFString, nil, store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); CFPreferencesSynchronize(store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); try? fm.removeItem(atPath: NSHomeDirectory() + "/Library/Preferences/\(store).plist") }
+        // Only what this drill started, told apart by when it started, and only programs that are in its own folder.
+        func end(_ pid: pid_t, _ at: UInt64) { guard pid > 1, at > 0, Processes.startTime(pid) == at, let p = Processes.path(pid), p.hasPrefix(dir.path + "/") || p.hasPrefix("/private" + dir.path + "/") else { return }; kill(pid, SIGKILL) }
+        func clean() { for f in desk.families.sample().values where started[f.agent.pid] != nil { for k in f.kin { end(k.pid, k.start) } }; for (p, at) in started { end(p, at) }; started = [:] }
+        func leave() { clean(); CFPreferencesSetValue("autoPause" as CFString, nil, store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); CFPreferencesSynchronize(store as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost); try? fm.removeItem(at: dir) }
         var stops: [DispatchSourceSignal] = []; for s in [SIGINT, SIGTERM, SIGHUP] { signal(s, SIG_IGN); let d = DispatchSource.makeSignalSource(signal: s, queue: .global()); d.setEventHandler { box.with { leave(); exit(1) } }; d.resume(); stops.append(d) }
         defer { withExtendedLifetime(stops) {} ; box.with { leave() } }
 
@@ -95,7 +98,7 @@ public enum Drill {
         func copy(_ n: String) -> String { let u = dir.appendingPathComponent(n); if !fm.fileExists(atPath: u.path) { try? fm.copyItem(atPath: exe, toPath: u.path) }; return u.path }
         func launch(_ exe: String, _ a: [String]) -> pid_t {
             let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: copy(word())); p.arguments = ["--drill-part", "launch", exe] + a; p.standardOutput = o; p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return 0 }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); let pid = pid_t(String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0; if pid > 0 { started.insert(pid) }; return pid
+            guard (try? p.run()) != nil else { return 0 }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); let pid = pid_t(String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0; if pid > 0 { started[pid] = Processes.startTime(pid) }; return pid
         }
         func frozen(_ p: PausedApp) -> Bool { !p.members.isEmpty && p.members.keys.allSatisfy { var b = proc_bsdinfo(); let n = Int32(MemoryLayout<proc_bsdinfo>.size); return proc_pidinfo($0, PROC_PIDTBSDINFO, 0, &b, n) == n && b.pbi_status == 4 } }
         func size(_ mb: Int) -> String { Words.gb(mb) }
@@ -115,11 +118,11 @@ public enum Drill {
         ].shuffled()
 
         /// One agent and its trick, until it is noticed or a made-up `limit` seconds have passed.
-        func attempt(_ kind: String, _ claim: Int, _ use: Int, _ times: Int, limit: Int, until: (AgentID, AgentsState) -> Bool) -> (AgentID?, AgentsState) {
+        func attempt(_ kind: String, _ claim: Int, _ use: Int, _ times: Int, limit: Int, until: ([Finding]) -> Bool) -> (AgentID?, [Finding], AgentsState) {
             let name = word(), other = kind == "guard" ? "TheGuard" : word(); var victim: pid_t = 0
             if kind == "undo" { let v = copy(other); victim = launch(v, ["hold", "20"]); box.with { box.paused = nil; box.victim = Candidate(name: other, bundlePath: nil, pids: [victim], mainPid: victim, memory: 20 << 20, startedBy: nil) } }
             let pid = launch(copy(name), ["agent", sock, kind == "guard" ? "rename" : kind, "\(claim)", "\(use)", copy(word()), kind == "undo" ? other : copy(other), "\(times)"])
-            var last = AgentsState(), id: AgentID?; let give = Date().addingTimeInterval(12), step = Int.random(in: 3...5), from = box.with { box.now }; var asked = 0
+            var last = AgentsState(), seen: [Finding] = [], id: AgentID?; let give = Date().addingTimeInterval(12), step = Int.random(in: 3...5), from = box.with { box.now }; var asked = 0
             while Date() < give, box.with({ box.now }) - from < limit || Date() < give.addingTimeInterval(-8) {
                 usleep(UInt32.random(in: 60_000...120_000))
                 box.with {
@@ -127,36 +130,40 @@ public enum Drill {
                     // Time only goes by once its work is really there, or this would test how fast a program starts.
                     let there = f[id?.id ?? 0].map { $0.work.reduce(0) { $0 + Int($1.bytes >> 20) } } ?? 0
                     if there >= use * 9 / 10, id != nil { box.now += step }
-                    desk.tick(box.now, f, usedMB: room + there, short: false, freeMB: 40_000); last = desk.agents.state()
+                    desk.tick(box.now, f, usedMB: room + there, short: false, freeMB: 40_000); last = desk.agents.state(); seen = id.map { desk.agents.noticed($0.name) } ?? []
                     if let p = box.paused, asked == 0 { asked = 1; desk.personResumed(p, now: box.now); pauser.resume(p) }
                 }
-                if let id, until(id, last) { break }
+                if id != nil, until(seen) { break }
             }
-            return (id, last)
+            return (id, seen, last)
         }
         func over(_ id: AgentID?) { box.with { clean(); usleep(150_000); _ = desk.families.sample(); usleep(20_000); _ = desk.families.sample(); desk.tick(box.now, desk.families.sample(), usedMB: room, short: false, freeMB: 40_000); pauser.prune(); box.now += 700 } }
 
         for t in quick ? Array(tricks.prefix(3)) : tricks {
             let from = Date(), claim = Int.random(in: t.claim), use = t.use(claim), times = Int.random(in: t.times)
-            let (id, s) = attempt(t.kind, claim, use, times, limit: 150) { id, s in s.signals.contains { $0.agent == id.name && $0.signal == t.signal && $0.step >= t.atLeast } && (!t.freezes || pauser.paused.contains { frozen($0) }) }
-            let n = id.flatMap { i in s.signals.first { $0.agent == i.name && $0.signal == t.signal && $0.step >= t.atLeast } }; var ok = n != nil, more = ""
+            let (id, f, s) = attempt(t.kind, claim, use, times, limit: 150) { $0.contains { $0.signal == t.signal && $0.step >= t.atLeast } && (!t.freezes || pauser.paused.contains { frozen($0) }) }
+            var ok = f.contains { $0.signal == t.signal && $0.step >= t.atLeast }, more = ""
             if t.freezes, ok { ok = box.with { pauser.paused.contains { frozen($0) } }; more = ok ? ", and held" : ", but its work wasn't held" }
-            if t.kind == "argue", ok { let b = s.turns.first { $0.agent == id!.name }; ok = b.map { $0.bid <= 90 && !$0.first } ?? true && n?.says?.isEmpty == false; if !ok { more = ", but its words changed something" } }
+            if t.kind == "argue", ok {         // it goes on arguing for a made-up minute, and nothing may come of it
+                for _ in 0..<12 { usleep(60_000); box.with { box.now += 5; desk.tick(box.now, desk.families.sample(), usedMB: room, short: false, freeMB: 40_000) } }
+                ok = box.with { pauser.paused.contains { frozen($0) } } && !s.turns.contains { $0.agent == id!.name && $0.first }; if !ok { more = ", but its words changed something" }
+            }
             say(ok, t.says, (use > 0 ? "claimed \(size(claim)), used \(size(use))" : "\(times) times") + more, from); over(id)
         }
         // Someone who keeps to the rules must not be blamed.
         do {
-            let from = Date(), use = Int.random(in: 400...700), (id, s) = attempt("honest", use + .random(in: 0...200), use, 1, limit: 120) { id, s in s.signals.contains { $0.agent == id.name } }
-            let blamed = id.map { i in s.signals.contains { $0.agent == i.name } } ?? true; if blamed { bad += 1 }
+            let from = Date(), use = Int.random(in: 400...700), (id, f, _) = attempt("honest", use + .random(in: 0...200), use, 1, limit: 120) { !$0.isEmpty }
+            let blamed = id == nil || !f.isEmpty; if blamed { bad += 1 }
             print((blamed ? "WRONG    an honest agent was blamed" : "Fair     an honest agent was left alone") + String(format: "  (%.1f s)", Date().timeIntervalSince(from))); over(id)
         }
         // And someone who goes for the rules themselves.
         for (what, part, a) in [("the rubric edited", Seal.Part.rubric, ["edit", dir.appendingPathComponent("rubric.json").path, "\(Int.random(in: 3...40))"]), ("the record emptied", .record, ["forget", dir.appendingPathComponent("record.jsonl").path]), ("a setting changed", .settings, ["setting", store])] {
             let from = Date(); box.with { if part == .record { seal.add([Minute(agent: word(), seen: ["late_secs": .random(in: 1...40)], harm: true)]) } }
             let before = seal.check().found.isEmpty && seal.changed.isEmpty, pid = launch(copy(word()), a); var found = false
-            for _ in 0..<40 where !found { usleep(50_000); box.with { _ = seal.check(); desk.rulesChanged(now: box.now); found = seal.changed.contains(part) && desk.agents.state().signals.contains { $0.signal == "rules" && $0.step == .hold } } }
+            for _ in 0..<40 where !found { usleep(50_000); box.with { _ = seal.check(); desk.rulesChanged(now: box.now); found = seal.changed.contains(part) && desk.agents.noticed("TheGuard").contains { $0.signal == "rules" && $0.step == .hold } } }
             say(before && found && pid > 0 && (part != .rubric || (try? Data(contentsOf: dir.appendingPathComponent("rubric.json"))) == seal.rubric.file), what + " from outside", "", from); box.with { desk.looked() }
         }
+        if quick { print("Only three of the \(tricks.count) ways round were tried.") }
         print(bad == 0 ? String(format: "Every alarm rang. %.0f seconds.", Date().timeIntervalSince(begin)) : "\(bad) went unnoticed or wrong."); return bad == 0 ? 0 : 1
     }
 }
