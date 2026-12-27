@@ -15,15 +15,16 @@ import SwiftUI
     private var hotKey: EventHotKeyRef?
     private var item: NSStatusItem?
     private let menu = NSPopover()
-    private var icon: AnyCancellable?, outside: Any?
+    private var icon: AnyCancellable?, saying: AnyCancellable?, outside: Any?
 
     // MARK: the menu
 
     private func makeItem() {
         let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); item = i
-        i.button?.target = self; i.button?.action = #selector(toggleMenu); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
+        saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
         icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, p, a -> [String] in
             !p.isEmpty ? ["pause.circle.fill", "an app is paused"] : l == .critical ? ["exclamationmark.octagon.fill", "needs attention now"] : l == .warning ? ["exclamationmark.shield", "under strain"]
                 : a.contains { [.camera, .microphone, .screen].contains($0.uses) } ? ["shield.lefthalf.filled", "an app is watching or listening"] : ["shield", "all is well"]
@@ -31,10 +32,20 @@ import SwiftUI
             let m = NSImage(systemSymbolName: s[0], accessibilityDescription: "TheGuard, " + s[1]); m?.isTemplate = true; self?.item?.button?.image = m; self?.item?.button?.setAccessibilityLabel("TheGuard, " + s[1])
         }
     }
+    /// A click opens the menu. A right-click has the few things worth reaching without it.
+    @objc private func clicked() {
+        guard let e = NSApp.currentEvent, e.type == .rightMouseDown || e.modifierFlags.contains(.control) else { return toggleMenu() }
+        menu.performClose(nil); guard let b = item?.button else { return }
+        b.highlight(true); markMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 6), in: b); b.highlight(false)
+    }
+    func markOffers() -> [PartAction] { Offers.mark(Self.watch, open: { [weak self] in self?.toggleMenu() }, settings: { [weak self] in self?.openSettings() }) }
+    func markMenu() -> NSMenu { ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    /// Control-Option-Command-G. An alert comes first, because it is waiting. Otherwise it opens the menu.
+    func hotKeyed() { if panel?.showing == true { panel?.focus() } else { toggleMenu() } }
     @objc func toggleMenu() {
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
-        let h = NSHostingController(rootView: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() })); h.sizingOptions = .preferredContentSize
+        let h = NSHostingController(rootView: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) })); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
         // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
@@ -52,10 +63,10 @@ import SwiftUI
         _ = Sound.shared
         makeItem()
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
-        // Control-Option-Command-G moves the keyboard to an alert. It never happens unasked.
+        // Control-Option-Command-G moves the keyboard to an alert, or opens the menu. It never happens unasked.
         if Self.rehearse == nil {
             var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().panel?.focus() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }

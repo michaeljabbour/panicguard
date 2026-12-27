@@ -7,15 +7,16 @@ struct LineSpec: Identifiable, Equatable {
     var from: CGPoint, to: CGPoint, width: Double, color: Color
     var swing = 0.0                       // Lines.swing(load:)
     var felt = false, feltAt = 0.88, feltColor = Color.clear, feltSize = CGSize(width: 28, height: 11)
-    var bead = false, beadColor = Color.clear
+    var bead = false, beadColor = Color.clear, beadRim = Color.clear     // the rim shows on a line of the bead's own colour
     var trend: [Double]?, height = 0.0    // 0 to 1 each. The line rises into this chart, `height` points tall
     var strands = 1                       // more than one twists into a cord
+    var glides = false, start: CGFloat?   // moves to a new height instead of jumping. A new line sets out from `start`
 }
 
 /// Remembers how each line is moving. Keep one per window in a `@State`.
 final class LineModel {
     private var kernel = Lines(300), slots: [String: Int] = [:], free = Array((0..<300).reversed()), last: Date?
-    private struct Ease { var felt = 0.0, rise = 0.0, swing = 0.0, lifting = false }
+    private struct Ease { var felt = 0.0, rise = 0.0, swing = 0.0, lifting = false, y: Double?, chart: [Double]? }
     private var ease: [Int: Ease] = [:]
     private let began = Date()
     private(set) var settling = false
@@ -38,6 +39,8 @@ final class LineModel {
                 if e.lifting, e.felt < 0.45 { e.lifting = false; kernel.pluck(s, at: Float(l.feltAt), pull: 6) }
             }
             if l.felt { kernel.still(s) }
+            if l.trend != nil { e.chart = l.trend } else if e.rise == 0 { e.chart = nil }       // kept while the line comes down
+            if l.glides { let y = still ? l.from.y : e.y ?? l.start ?? l.from.y; e.y = abs(l.from.y - y) < 0.2 ? l.from.y : y + (l.from.y - y) * (1 - exp(-dt * 13)); if e.y != l.from.y { settling = true } }
             if abs(want.0 - e.felt) > 0.01 || abs(want.1 - e.rise) > 0.01 { settling = true } else { e.felt = want.0; e.rise = want.1 }
             ease[s] = e
         }
@@ -50,12 +53,13 @@ final class LineModel {
         kernel.offsets(s, Float(t) + Float(strand) * 0.7, swing: still ? 0 : Float(e.swing), &buffer)
         let dx = l.to.x - l.from.x, dy = l.to.y - l.from.y, len = max(1, hypot(dx, dy))
         let count = l.strands > 1 ? 97 : n, amp = l.strands > 1 ? 1.6 + l.width * 0.5 : 0
+        let drift = l.glides ? (e.y ?? l.from.y) - l.from.y : 0
         return (0..<count).map { i in
             let f = Double(i) / Double(count - 1), x = f * Double(n - 1), a = min(n - 2, Int(x)), mix = x - Double(a)
             var o = Double(buffer[a]) * (1 - mix) + Double(buffer[a + 1]) * mix
             if amp > 0 { o += amp * sin(f * len / 18 + Double(strand) * 2 * .pi / Double(l.strands)) * min(1, min(f, 1 - f) * 20) }
-            if let v = l.trend, v.count > 1, e.rise > 0 { let y = f * Double(v.count - 1), b = min(v.count - 2, Int(y)), h = v[b] + (v[b + 1] - v[b]) * (y - Double(b)); o = o * (1 - 0.7 * e.rise) - h * l.height * e.rise }
-            return CGPoint(x: l.from.x + dx * f - dy / len * o, y: l.from.y + dy * f + dx / len * o)
+            if let v = l.trend ?? e.chart, v.count > 1, e.rise > 0 { let y = f * Double(v.count - 1), b = min(v.count - 2, Int(y)), h = v[b] + (v[b + 1] - v[b]) * (y - Double(b)); o = o * (1 - 0.7 * e.rise) - h * l.height * e.rise }
+            return CGPoint(x: l.from.x + dx * f - dy / len * o, y: l.from.y + drift + dy * f + dx / len * o)
         }
     }
 }
@@ -81,9 +85,9 @@ struct LineField: View {
                 for l in lines { for s in 0..<max(1, l.strands) { paths[Look(width: l.width, color: l.color), default: Path()].addLines(model.points(l, at: now, still: still, strand: s)) } }
                 for (k, p) in paths { c.stroke(p, with: .color(k.color), style: StrokeStyle(lineWidth: k.width, lineCap: .round, lineJoin: .round)) }
                 for l in lines {
-                    if l.bead { let f = still ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
+                    if l.bead { let f = still ? 0.2 : 0.5 - 0.48 * cos(now.timeIntervalSinceReferenceDate * 0.35), p = model.points(l, at: now, still: still), q = p[min(p.count - 1, Int(f * Double(p.count - 1)))]; c.fill(Path(ellipseIn: CGRect(x: q.x - 6, y: q.y - 6, width: 12, height: 12)), with: .color(l.beadRim)); c.fill(Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8)), with: .color(l.beadColor)) }
                     let f = model.felt(l.id); if f > 0.02 {
-                        let x = l.from.x + (l.to.x - l.from.x) * l.feltAt, y = l.from.y + (l.to.y - l.from.y) * l.feltAt - (1 - f) * 16
+                        let q = model.points(l, at: now, still: true), z = q[Int((l.feltAt * Double(q.count - 1)).rounded())], x = l.from.x + (l.to.x - l.from.x) * l.feltAt, y = z.y - (1 - f) * 16        // on the line, even when it's raised
                         c.opacity = min(1, f * 1.4); c.fill(Path(roundedRect: CGRect(x: x - l.feltSize.width / 2, y: y - l.feltSize.height / 2, width: l.feltSize.width, height: l.feltSize.height), cornerRadius: 2), with: .color(l.feltColor)); c.opacity = 1
                     }
                 }
@@ -92,6 +96,7 @@ struct LineField: View {
         .allowsHitTesting(false).accessibilityHidden(true)        // the row beside each line already says it in words
         // A change of felt or height needs a moment of frames even when nothing swings.
         .onChange(of: lines.map { [$0.id, "\($0.felt)", "\($0.trend != nil)"] }) { _, _ in rouse(1.5) }
+        .onChange(of: lines.map { $0.glides ? $0.from.y : 0 }) { _, _ in rouse(0.6) }
         .onReceive(NotificationCenter.default.publisher(for: Self.touched, object: model)) { _ in rouse(4.5) }
     }
     static let touched = Notification.Name("theguard.line.touched")

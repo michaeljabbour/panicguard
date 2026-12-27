@@ -17,11 +17,12 @@ import SwiftUI
         case "crash": let r = PanicReport(file: "/", date: Date(), process: "Safari", summary: ""); return AlertItem(kind: .crash(r), message: Words.crashed(r, before: Sample(Reading(freePercent: 70))))
         case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: app, reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
         case "privacy": let x = Access(app: "Claude", uses: .screen, ai: true, since: 0); return AlertItem(kind: .privacy(x), message: Words.access(x, first: true), iconPath: "/Applications/Claude.app")
+        case "agent-paused", "quit": return StudioMenu.alert(name)
         case "capture": return AlertItem(kind: .capture, message: Words.captureStuck)
         default: return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
         }
     }
-    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy"]
+    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy", "agent-paused", "quit"]
 
     static func panelWatch(_ state: Level, paused: Bool = false) -> Watch {
         let w = Watch(demo: true)
@@ -58,13 +59,6 @@ import SwiftUI
         m.same = "Both crashes took exactly the same path through macOS, so it's one problem happening again, not several."
         m.period = .day; m.loaded = true; return m
     }
-    static func groupShot(_ dir: URL) {
-        Prefs.d.set(true, forKey: "grouped"); Prefs.d.set("ai,creative", forKey: "openGroups"); defer { Prefs.d.removeObject(forKey: "grouped"); Prefs.d.removeObject(forKey: "openGroups") }
-        let w = panelWatch(.calm); func a(_ n: String, _ p: String?, _ mb: Int, _ m: Int, _ why: String? = nil) -> AppLoad { AppLoad(name: n, rag: Loads.rag(memory: m, cpu: 0, gpu: 0), memoryMB: mb, memory: m, cpu: 1, gpu: 0, whyNot: why, path: p) }
-        w.apps += [a("Claude", "/Applications/Claude.app", 1800, 11), a("ChatGPT", "/Applications/ChatGPT.app", 1300, 8), a("Microsoft Defender", "/Applications/Microsoft Defender.app", 1700, 10, "x"), a("Safari", "/Applications/Safari.app", 2100, 13), a("mds_stores", nil, 900, 5, "x"), a("Slack", "/Applications/Slack.app", 600, 4)]
-        NSApp.appearance = NSAppearance(named: .darkAqua); write(MenuPanel(watch: w).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14)).padding(24).background(Color(white: 0.28)).environment(\.colorScheme, .dark), dir.appendingPathComponent("groups.png"))
-    }
-    static func busyWatch() -> Watch { let w = panelWatch(.calm); w.reading.cpu = 100; w.apps = w.apps.map { var a = $0; if a.name == "Preview" { a.cpu_percent = 71; a.rag = .amber }; return a }; return w }
     static func write<V: View>(_ v: V, _ url: URL, scale: CGFloat = 2) {
         let host = NSHostingView(rootView: v), size = host.fittingSize
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -78,23 +72,7 @@ import SwiftUI
     }
     static func snapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        for scheme in [ColorScheme.light, .dark] {
-            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            NSApp.appearance!.performAsCurrentDrawingAppearance {
-                let back = scheme == .dark ? Color(white: 0.28) : Color(white: 0.8)
-                let w = Watch(demo: true)
-                write(VStack(spacing: 14) {
-                    ForEach(names, id: \.self) { AlertCard(watch: w, item: sample($0), opaque: true) }
-                    AlertCard(watch: w, item: sample("critical"), opaque: true, confirming: true)
-                }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("alerts-\(scheme).png"))
-                write(HStack(alignment: .top, spacing: 20) {
-                    ForEach(0..<3) { i in
-                        MenuPanel(watch: i == 0 ? busyWatch() : panelWatch(.warning, paused: i == 2)).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
-                    }
-                }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("menu-\(scheme).png"))
-            }
-        }
-        groupShot(dir)
+        StudioMenu.pictures(to: dir)
         NSApp.appearance = NSAppearance(named: .aqua)
         for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.calm), tab: i).frame(width: 900, height: 640).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
@@ -162,7 +140,7 @@ import SwiftUI
     private func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
     /// A closed menu must cost nothing. It once went on updating for ever, because nothing told it that it had closed.
     private func menuCloses() async {
-        let w = Studio.panelWatch(.warning), win = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 344, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let w = Studio.panelWatch(.warning), win = NSPanel(contentRect: NSRect(x: 100, y: 100, width: 316, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.contentView = NSHostingView(rootView: MenuPanel(watch: w)); win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .statusBar; win.orderFrontRegardless(); await wait(1)
         check("menu: knows it's open", w.popoverOpen); win.orderOut(nil); await wait(1); check("menu: knows it has closed", !w.popoverOpen)
         let a = cpu(); await wait(4); let used = (cpu() - a) / 4 * 100; check(String(format: "menu: closed, it uses %.2f%% of a core", used), used < 1)
@@ -187,7 +165,7 @@ import SwiftUI
         let asked = watch.asked(.init(verb: "pause", app: "Drill", reason: "Testing\nthe request"), by: "Test Agent", Processes.snapshot(cpu: false)); await wait()
         check("agent: a pause waits for the person", asked.status == "asked" && !state(p).hasPrefix("T"))
         check("agent: a second request is held off", watch.asked(.init(verb: "pause", app: "Drill", reason: ""), by: "Other", Processes.snapshot(cpu: false)).status == "busy")
-        _ = await press("Don't Allow"); await wait(); check("agent: no means no", !state(p).hasPrefix("T") && watch.alerts.isEmpty)
+        _ = await press("Don’t allow"); await wait(); check("agent: no means no", !state(p).hasPrefix("T") && watch.alerts.isEmpty)
         check("agent: no is respected for a while", watch.asked(.init(verb: "pause", app: "Drill", reason: "Please"), by: "Test Agent", Processes.snapshot(cpu: false)).status == "refused" && watch.alerts.isEmpty); watch.forgetRefusals()
         _ = watch.asked(.init(verb: "pause", app: "Drill", reason: "Again"), by: "Test Agent", Processes.snapshot(cpu: false)); await wait()
         _ = await press("Pause"); await wait(); check("agent: yes pauses it, and says who asked", state(p).hasPrefix("T") && watch.paused.first?.askedBy == "Test Agent")
@@ -196,7 +174,7 @@ import SwiftUI
         check("agent: quitting isn't possible", watch.asked(.init(verb: "quit", app: "Drill", reason: ""), by: "Test Agent", Processes.snapshot(cpu: false)).status == "invalid")
         feed(4, seconds: 12); await wait(1.5)
         check("drill: a second emergency pauses it again", state(p).hasPrefix("T"))
-        _ = await press("Quit…"); await wait(); _ = await press("Quit Drill"); await wait(2.5)
+        _ = await press("Quit it…"); await wait(); _ = await press("Quit Drill"); await wait(2.5)
         check("drill: quitting works from paused", !p.isRunning && watch.alerts.isEmpty && watch.paused.isEmpty)
     }
 
@@ -212,13 +190,13 @@ import SwiftUI
             check("\(name): fits on the screen", s.insetBy(dx: -1, dy: -1).contains(f) && f.height > 100)
             if name == "critical" {
                 check("critical: can take the keyboard when asked", panel?.canBecomeKey == true)
-                let q = await press("Quit…"); check("critical: Quit asks first", q); await wait(); shoot("critical-confirm")
+                let q = await press("Quit it…"); check("critical: Quit asks first", q); await wait(); shoot("critical-confirm")
                 let c = await labels(); check("critical: Cancel is offered", c.contains("Cancel") && watch.alerts.count == 1)
                 _ = await press("Cancel"); await wait()
-                let k = await press("Keep Paused"); check("critical: Keep Paused closes the card", k)
+                let k = await press("Keep paused"); check("critical: Keep paused closes the card", k)
             } else if name == "recovered" {
-                check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not Yet"); watch.paused = []
-            } else { let o = await press(name == "capture" ? "Not Now" : name == "agent" ? "Don't Allow" : "OK"); check("\(name): closes", o) }
+                check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not yet"); watch.paused = []
+            } else { let o = await press(name == "capture" ? "Not now" : name == "agent" ? "Don’t allow" : name == "quit" ? "Cancel" : "OK"); check("\(name): closes", o) }
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()
@@ -251,7 +229,7 @@ import SwiftUI
 @MainActor enum MenuCost {
     static func measure(_ seconds: Double, every: Double) async {
         let w = Studio.panelWatch(.calm); w.access = [Access(app: "Music", uses: .microphone, ai: false, since: 0)]
-        let win = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 344, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let win = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 316, height: 700), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.contentView = NSHostingView(rootView: MenuPanel(watch: w)); win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .floating; win.orderFrontRegardless()
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         try? await Task.sleep(for: .seconds(2)); let a = cpu(), end = Date().addingTimeInterval(seconds)

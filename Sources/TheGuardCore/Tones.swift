@@ -39,8 +39,14 @@ public enum Tone: String, CaseIterable {
         return out.map { $0 / peak * target }
     }
 
-    public func wav() -> Data {
-        let s = samples(), rate: UInt32 = 44_100
+    public func wav() -> Data { Self.wav(samples()) }
+    /// A plucked string (Karplus and Strong): a burst of noise, going round a loop the length of one wave and softening each time.
+    public static func pluck(hz: Double, seconds: Double = 1.4) -> Data {
+        var g = SystemRandomNumberGenerator(), loop = (0..<Int(44_100 / hz)).map { _ in Double.random(in: -1...1, using: &g) }
+        return wav((0..<Int(seconds * 44_100)).map { i in let j = i % loop.count, x = loop[j]; loop[j] = (x + loop[(j + 1) % loop.count]) * 0.4975; return x * 0.35 * min(1, Double(i) / 40) })
+    }
+    static func wav(_ s: [Double]) -> Data {
+        let rate: UInt32 = 44_100
         var d = Data()
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         d.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + s.count * 2)); d.append(contentsOf: Array("WAVEfmt ".utf8))
