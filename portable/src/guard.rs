@@ -48,7 +48,7 @@ static DONE: AtomicBool = AtomicBool::new(false);
 const WEEK: u64 = 7 * 86_400;
 struct Paused { key: Key, name: String, program: String }
 struct Core {
-    book: Book, fam: Families, keep: Keep, rec: Record, set: Settings, rules: Rubric,
+    book: Book, fam: Families, callers: family::Callers, keep: Keep, rec: Record, set: Settings, rules: Rubric,
     helpers: BTreeMap<Key, Vec<(Id, u64)>>, standing: HashMap<Key, HashSet<Id>>, frozen: BTreeMap<Key, Vec<Id>>,      // `standing`: helpers from before this work began, such as its own small servers
     paused: HashMap<String, Paused>, undone: Vec<(String, String, u64)>,                                              // apps agents paused, and those the person let go again
     settled: Vec<Minute>, week: Trial, outside: Vec<String>, snooze: u64,
@@ -85,7 +85,7 @@ pub fn start() -> Option<Arc<Guard>> {
     }
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
-    let core = Core { book, fam: Families::default(), keep: k, rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0 };
+    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), keep: k, rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0 };
     let g = Arc::new(Guard { core: Mutex::new(core), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None) });
     if !outside.is_empty() { g.rang(outside) }
     // The guard outlives its line, so the line holds it weakly.
@@ -211,7 +211,7 @@ impl Guard {
     fn answer(self: &Arc<Self>, pid: u32, q: &Value) -> Value {
         let call = q["call"].as_str().unwrap_or(""); let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
         if !self.core().set.agents_share { return json!({"answer": "none", "ok": false, "status": "off", "message": crate::OFF}) }
-        let Some((root, name, program)) = family::caller(pid, &table) else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) };
+        let Some((root, name, program)) = self.core().callers.who(pid, &table, || family::caller(pid, &table)) else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) };
         let k = { let mut c = self.core(); let c = &mut *c; c.fam.see(&table, &Real); let k = c.know(pid, &table, root, &name, &program); let m = strain(); c.book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; k };
         let n = |k: &str| q[k].as_f64().filter(|x| x.is_finite() && *x > 0.0).unwrap_or(0.0) as u64; let id = n("claim").min(u32::MAX as u64) as u32;
         let r = match call {

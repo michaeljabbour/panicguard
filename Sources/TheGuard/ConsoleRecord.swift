@@ -62,7 +62,7 @@ struct ConsoleRecord: View {
                 var line = Path(), fill = Path(), was: (Double, Double)?
                 for s in model.points { let x = (Double(s.t) - from) / span * w, q = CGPoint(x: x, y: y(s))
                     if let a = was, (x - a.0) / w * span <= gap { line.addLine(to: q); fill.addLine(to: q) } else { if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }; line.move(to: q); fill.move(to: CGPoint(x: x, y: y0 + h)); fill.addLine(to: q) }
-                    was = (x, q.y) }
+                    was = (x, Double(q.y)) }
                 if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }
                 c.fill(fill, with: .color(p.wash)); c.stroke(line, with: .color(p.strong), style: StrokeStyle(lineWidth: i == 2 ? 2.2 : 1.3, lineJoin: .round))
             }
