@@ -13,6 +13,10 @@ The person reading an alert is in the middle of something else, on a Mac that ha
 7. **Say it once.** A crash is mentioned one time, even after an update or reinstall. Routine reports never interrupt anyone; they wait in the console.
 8. **Never blame wrongly.** After a crash it says what was running, and that this doesn't make it guilty.
 
+## Lines
+
+Thickness is memory. Movement is work. Felt holds a line still, and is the only green. A bead is watching or listening. Two or more strands twisted together are a kind of app. Strain is amber with a triangle and danger is ember with a dot, so neither depends on color. There are four finishes: black, stone, navy and rust. When memory runs out, the whole menu turns ember, and that's the only time it does. With Reduce Motion every line is straight and still, and the numbers say who is working.
+
 ## Sound
 
 Three sounds, generated in code, told apart by rhythm and direction rather than pitch alone:

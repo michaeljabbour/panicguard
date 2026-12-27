@@ -1,14 +1,14 @@
 # TheGuard
 
-**See what's using your computer, and who's watching or listening. Pause anything that gets out of hand.**
+**See what's using your computer, and who's watching. A steady hand on a busy machine.**
 
 ![The menu](docs/menu.png)
 
 A small menu for Mac, Windows and Linux. It names the app in plain words, pauses a runaway one before it takes the computer down, and tells you when an app uses your camera, microphone or screen, with AI apps marked.
 
 - **No account, and nothing about you leaves your computer** unless you press Ask, which hands app names, readings and crash reports to the AI tool you choose. Once a day it asks GitHub for the newest version number, and you can turn that off. On a Mac it asks for no permissions.
-- Red, amber or green for every app, by shape as well as colour, with a pause button beside it.
-- AI agents can check on the computer, and must ask before they pause anything.
+- Every app is a line. Thicker holds more memory, moving is working, and a bead is watching or listening. Color and a shape appear only when something needs you.
+- AI agents take turns with the computer's memory instead of all starting at once. They may pause an app you aren't using, you're told each time, and one click undoes it. You can make them ask first, or never.
 - Uses the menus and alerts each system already has. No browser inside.
 
 | | Mac | Windows | Linux |
@@ -17,10 +17,11 @@ A small menu for Mac, Windows and Linux. It names the app in plain words, pauses
 | Pauses the biggest app in an emergency | Yes | Yes | Yes |
 | Camera and microphone use | Yes | Yes | Yes |
 | Screen use | Yes | Yes, for apps Windows records | Not yet |
-| Agents can look, and ask | Yes | Yes | Yes |
+| Agents can look, take turns and pause | Yes | Yes | Yes |
 | Crash reports | Explained | Listed | Listed |
 | Graphics use, heat | Yes | Not yet | On most hardware |
-| Live view, timeline, sounds | Yes | Not yet | Not yet |
+| The console and its time record | Yes | Yes | Yes |
+| Sounds | Yes | Not yet | Not yet |
 
 ## Install
 
@@ -31,7 +32,7 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 ./scripts/install.sh
 ```
 
-`./scripts/uninstall.sh` removes everything.
+The first time, four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes everything.
 
 ## What it does
 
@@ -49,15 +50,17 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 
 **Pausing isn't free.** An app keeps its windows and memory, but the outside world doesn't wait: calls, downloads and connections can drop, and anything relying on that app waits too. That's why it happens by itself only when the alternative is losing everything.
 
-It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If TheGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
-
-![The menu](docs/menu.png)
+It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If TheGuard quits, everything it paused resumes. It asks first if something is paused. If it is killed outright, that happens the next time it opens, and it says so.
 
 ## For AI agents
 
-![An agent asking](docs/agent.png)
+![Agents taking turns](docs/agents.png)
 
-An agent can check how busy your Mac is before starting a build, and ask to pause something. You see which agent is asking and why, and you decide. It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows. See [how to connect one](docs/AGENTS.md).
+An agent says how much memory its work needs, and starts when there's room. If several want it, the highest bid goes first, and nobody waits forever. A share is always kept free for you, and no bid can buy it. TheGuard measures what each agent really uses, whatever it says. Work that goes past its limits is held, and when memory runs short agents give way before your apps do.
+
+![An agent paused an app](docs/agent.png)
+
+You see which agent did what, and why it says it did. No agent can quit an app or change a setting. It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows. See [how to connect one](docs/AGENTS.md).
 
 ## Windows and Linux
 
@@ -70,18 +73,15 @@ It sits in the tray. Without `--guard` it prints the same facts and exits. Linux
 
 ## Who's watching
 
-![The live view](docs/live.png)
-
 TheGuard doesn't guess. It reads what the system itself records. The menu always shows who is using the microphone, camera and screen now, or who used each one last today, with a count behind it. On a Mac it also lists the apps that can follow your keyboard and mouse. The first time an app uses the camera, microphone or screen, you're told.
 
 It can't see an app that gets around the system's own records. On Windows that includes older ways of reading the screen; on Linux, apps that reach the camera through PipeWire show as "An app". When it can't tell, it says so.
-
 
 ## The console
 
 ![The console](docs/console.png)
 
-All of the memory is 256 lines. The long ones are in use, grouped by app at true scale, and the large number is what's left. Reports and settings are in the same window.
+All of the memory is 256 lines. The long ones are in use, grouped by app at true scale, and the large number is what's left. Agents, reports and settings are in the same window.
 
 macOS leaves dozens of reports behind, and most are notes about busy programs, not crashes. The console draws the week as a line that breaks on the day of a crash, explains each report in plain words, and keeps the technical text one click away. When your Mac has crashed more than once, it compares the crashes and tells you if they're the same problem. It keeps its own copy of each Mac crash report, because cleaning apps delete the originals.
 
@@ -112,6 +112,7 @@ PG=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 $PG --status      # one reading in the terminal
 $PG --report 24   # what this Mac has been doing for the last day
 $PG --demo all    # every alert, made up, with sound
+$PG --drill       # every known way round the agents' rules, tried on throwaway programs
 ```
 
 See [how it's designed](docs/DESIGN.md), [why it's Swift and not Rust](docs/WHY-SWIFT.md), [what's next](docs/ROADMAP.md) and [how to help](CONTRIBUTING.md). MIT licensed.
