@@ -41,7 +41,8 @@ public struct Candidate: Equatable, Sendable {
 public final class Holdings: @unchecked Sendable {
     private var past: [(Date, [Int32: UInt64])] = []
     public init() {}
-    public var earlier: [Int32: UInt64] { past.first?.1 ?? [:] }
+    /// Nothing older than a minute. What the Mac held hours ago says nothing about now.
+    public var earlier: [Int32: UInt64] { past.first { Date().timeIntervalSince($0.0) <= 60 }?.1 ?? [:] }
     public func note() {
         if let l = past.last, Date().timeIntervalSince(l.0) < 8 { return }
         past.append((Date(), Processes.snapshot(cpu: false).mapValues(\.memory))); past.removeAll { Date().timeIntervalSince($0.0) > 40 }
@@ -164,8 +165,8 @@ public enum Processes {
             let o = owner(p, all); var b = bundle(p.path), key = b ?? "pid \(p.pid)"
             if b == nil, let ob = bundle(o.path), !isSystem(o.path), !shielded(name(o.path)), o.uid == me, !excluding.contains(o.pid) {
                 b = ob; key = ob               // a tool an app started is part of that app: pausing an editor without its compiler helps nobody
-            } else if b == nil, let up = all[p.ppid], up.pid > 1, !shells.contains(name(up.path)), !shielded(name(up.path)) {
-                key = "\(p.path) under \(p.ppid)"      // the workers of one build
+            } else if b == nil, let boss = boss(p, all), !shielded(name(boss.path)) {
+                key = "\(p.path) under \(boss.pid)"     // the workers of one build
             }
             if var u = units[key] {
                 u.pids.append(p.pid); u.memory += p.memory
@@ -182,23 +183,33 @@ public enum Processes {
             .filter { $0.memory >= atLeast }.sorted { ($0.memory, $1.mainPid) > ($1.memory, $0.mainPid) }
     }
 
+    /// What started a program, looking past any shell in between: `make` runs its compilers through one.
+    static func boss(_ p: Proc, _ all: ProcessTable) -> Proc? {
+        var c = p, n = 0
+        while let up = all[c.ppid], up.pid > 1, n < 10 { if !shells.contains(name(up.path)) { return up }; c = up; n += 1 }
+        return nil
+    }
+
     /// What to do when memory is nearly gone.
     public enum Rescue: Equatable { case pause([Candidate]), blame(String), nothing }
-    /// Whatever is growing is the problem. Pausing something large but steady frees nothing, so if the real cause can't be paused, say so
-    /// rather than freeze a bystander. `before` is what each process held a little earlier.
+    /// Whatever is growing is the problem, so that goes first. Failing that, the biggest: a pause can be undone, and a Mac that has run out can't.
+    /// It only declines when the cause is plain and can't be paused: something protected is growing and nothing else is.
+    /// Size alone never counts against anything, because a virtual machine sitting on 8 GB is not a leak.
     public static func rescue(_ all: ProcessTable, before: [Int32: UInt64], me: UInt32 = getuid(), selfPid: Int32 = getpid(), protected: Set<String> = [], excluding: Set<Int32> = []) -> Rescue {
-        func score(_ pids: [Int32]) -> (Int, UInt64) {
-            let now = pids.reduce(0) { $0 + (all[$1]?.memory ?? 0) }, was = pids.reduce(0) { $0 + (before[$1] ?? 0) }
-            return !before.isEmpty && now > was + 256 << 20 ? (1, now - was) : (0, now)
+        func memory(_ p: [Int32]) -> UInt64 { p.reduce(0) { $0 + (all[$1]?.memory ?? 0) } }
+        /// A process that wasn't there before is only a sign of trouble once it's large. A new browser tab isn't a leak.
+        func growth(_ p: [Int32]) -> UInt64 {
+            guard !before.isEmpty else { return 0 }
+            return p.reduce(0) { t, i in let now = all[i]?.memory ?? 0; guard let was = before[i] else { return t + (now >= 2 << 30 ? now : 0) }; return t + (now > was ? now - was : 0) }
         }
-        let c = candidates(all, me: me, selfPid: selfPid, protected: protected, excluding: excluding, atLeast: 1 << 30).map { ($0, score($0.pids)) }.sorted { $0.1 > $1.1 }
+        let c = candidates(all, me: me, selfPid: selfPid, protected: protected, excluding: excluding, atLeast: 1 << 30)
+            .map { c in let g = growth(c.pids); return (c, g >= 256 << 20 ? (1, g) : (0, c.memory)) }.sorted { $0.1 > $1.1 }
         let ours = Set(candidates(all, me: me, selfPid: selfPid, protected: protected, excluding: excluding, atLeast: 0).flatMap(\.pids)).union(excluding)
-        let others = Dictionary(grouping: all.values.filter { !ours.contains($0.pid) }) { name(owner($0, all).path) }.map { ($0.key, score($0.value.map(\.pid)), $0.value.reduce(0) { $0 + $1.memory }) }
-        if let w = others.max(by: { $0.1 < $1.1 }), w.2 >= 1 << 30 {
-            guard let best = c.first else { return .blame(w.0) }
-            if w.1.0 > best.1.0 || w.1.0 == best.1.0 && w.1.1 > best.1.1 * 2 { return .blame(w.0) }
-        }
-        return c.isEmpty ? .nothing : .pause(c.map(\.0))
+        let others = Dictionary(grouping: all.values.filter { !ours.contains($0.pid) }) { name(owner($0, all).path) }.mapValues { $0.map(\.pid) }
+        if let w = others.map({ ($0.key, growth($0.value)) }).max(by: { $0.1 < $1.1 }), w.1 >= 512 << 20, c.first.map({ $0.1.0 == 0 }) ?? true { return .blame(w.0) }
+        if !c.isEmpty { return .pause(c.map(\.0)) }
+        if let w = others.map({ ($0.key, memory($0.value)) }).max(by: { $0.1 < $1.1 }), w.1 >= 1 << 30 { return .blame(w.0) }
+        return .nothing
     }
 
     /// Who is really asking. The nearest program that isn't us or a shell, where it runs, and where it lives if that isn't a normal place.

@@ -4,7 +4,8 @@ import TheGuardCore
 
 /// Listens to macOS announce who is using the camera, microphone and screen. Costs almost nothing: it sleeps until something changes.
 final class PrivacyWatch: @unchecked Sendable {
-    private var p: Process?, stopped = false, tries = 0, heard = false
+    private var p: Process?, stopped = false, tries = 0, heard = false, live = false
+    private let lock = NSLock()
     private let changed: @Sendable ([(Sense, String)], Int32?) -> Void, working: @Sendable (Bool) -> Void
     private var rest = Data(), capture: (pid: Int32, at: Date)?
 
@@ -15,7 +16,10 @@ final class PrivacyWatch: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).async { [self] in
             for back in ["15m", "12h"] {      // something may have been running for a long time
                 let s = Processes.run("/usr/bin/log", ["show", "--last", back, "--style", "compact", "--predicate", Privacy.filter])
-                if let l = s.split(separator: "\n").last(where: { $0.contains("Active activity") }), let a = Privacy.parse(String(l)) { changed(a, nil); return }
+                if let l = s.split(separator: "\n").last(where: { $0.contains("Active activity") }), let a = Privacy.parse(String(l)) { 
+                    lock.lock(); let late = live; lock.unlock()
+                    if !late { changed(a, nil) }; return      // anything heard live is newer than this
+                }
             }
         }
         listen()
@@ -40,7 +44,7 @@ final class PrivacyWatch: @unchecked Sendable {
         while let i = rest.firstIndex(of: 10) {
             let l = String(decoding: rest[rest.startIndex..<i], as: UTF8.self); rest.removeSubrange(rest.startIndex...i)
             if let pid = Privacy.capturePid(l) { capture = (pid, Date()) }
-            else if let a = Privacy.parse(l) { changed(a, capture.flatMap { Date().timeIntervalSince($0.at) < 10 ? $0.pid : nil }) }
+            else if let a = Privacy.parse(l) { lock.lock(); live = true; lock.unlock(); changed(a, capture.flatMap { Date().timeIntervalSince($0.at) < 10 ? $0.pid : nil }) }
         }
     }
     func stop() { stopped = true; p?.terminate() }

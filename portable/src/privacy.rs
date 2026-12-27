@@ -14,22 +14,29 @@ pub fn now() -> Option<Vec<Value>> {
 #[cfg(windows)] fn uses() -> Option<Vec<(String, &'static str)>> {
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     let base = RegKey::predef(HKEY_CURRENT_USER).open_subkey(r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore").ok()?;
-    let mut out = vec![];
+    let mut out = vec![]; let mut here: Option<Vec<String>> = None;
     for (key, name) in [("webcam", "camera"), ("microphone", "microphone"), ("graphicsCaptureProgrammatic", "screen"), ("graphicsCaptureWithoutBorder", "screen")] {
         let Ok(k) = base.open_subkey(key) else { continue };
-        let mut check = |k: &RegKey, id: &str| if let Ok(x) = k.open_subkey(id).map_err(|_| ()).and_then(|x| if running(id) { Ok(x) } else { Err(()) }) {
-            if x.get_value::<u64, _>("LastUsedTimeStart").unwrap_or(0) > 0 && x.get_value::<u64, _>("LastUsedTimeStop").unwrap_or(1) == 0 { out.push((tidy(id), name)) }
+        let mut check = |k: &RegKey, id: &str| if let Ok(x) = k.open_subkey(id) {
+            // Most records are old, so look at the times first and only then for the program.
+            if x.get_value::<u64, _>("LastUsedTimeStart").unwrap_or(0) > 0 && x.get_value::<u64, _>("LastUsedTimeStop").unwrap_or(1) == 0 && here.get_or_insert_with(programs).iter().any(|e| is_it(id, e)) { out.push((tidy(id), name)) }
         };
         for id in k.enum_keys().flatten().filter(|i| i != "NonPackaged") { check(&k, &id) }
         if let Ok(n) = k.open_subkey("NonPackaged") { for id in n.enum_keys().flatten() { check(&n, &id) } }
     }
     Some(out)
 }
-/// An app that crashed never gets a stop time, so check it's still there.
-#[cfg(windows)] fn running(id: &str) -> bool {
-    if !id.contains('#') { return true } let want = id.replace('#', "\\").to_lowercase();
+/// Every program running now, looked up once at most.
+#[cfg(windows)] fn programs() -> Vec<String> {
     let mut s = sysinfo::System::new(); s.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing().with_exe(sysinfo::UpdateKind::Always));
-    s.processes().values().any(|p| p.exe().is_some_and(|e| e.to_string_lossy().to_lowercase() == want))
+    s.processes().values().filter_map(|p| p.exe()).map(|e| e.to_string_lossy().to_lowercase()).collect()
+}
+/// An app that crashed never gets a stop time, so its record only counts while it's running. Store apps live in a folder named after them.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_it(id: &str, exe: &str) -> bool {
+    if id.contains('#') { return exe == id.replace('#', "\\").to_lowercase() }
+    let (n, maker) = id.split_once('_').unwrap_or((id, "")); let (n, maker) = (n.to_lowercase(), maker.to_lowercase());
+    exe.split('\\').any(|d| d.starts_with(&format!("{n}_")) && d.ends_with(&maker)) || exe.contains("\\systemapps\\") && exe.contains(&n)
 }
 /// "C:#Program Files#App#app.exe" and "Maker.App_8wekyb3d8bbwe" both become "App".
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -65,6 +72,10 @@ fn recording(json: &[u8]) -> Vec<(String, &'static str)> {
 #[cfg(test)] mod tests {
     use super::*;
     #[test] fn names() { assert_eq!(tidy("C:#Program Files#Zoom#bin#Zoom.exe"), "Zoom"); assert_eq!(tidy("Microsoft.WindowsCamera_8wekyb3d8bbwe"), "WindowsCamera"); }
+    #[test] fn finds_the_program_behind_a_record() {
+        assert!(is_it("C:#Tools#Claude.exe", r"c:\tools\claude.exe") && !is_it("C:#Tools#Claude.exe", r"c:\other\claude.exe"));
+        let e = r"c:\program files\windowsapps\microsoft.windowscamera_2026.1.0_x64__8wekyb3d8bbwe\camera.exe"; assert!(is_it("Microsoft.WindowsCamera_8wekyb3d8bbwe", e) && !is_it("Microsoft.Other_8wekyb3d8bbwe", e));
+    }
     #[test] fn ai() { assert!(is_ai("Claude")); assert!(is_ai("wispr-flow")); assert!(!is_ai("Museum")); assert!(!is_ai("firefox")); }
     #[test] fn who_is_recording() {
         let j = br#"[{"corked":false,"properties":{"application.name":"Zoom","media.name":"Record"}},{"corked":true,"properties":{"application.name":"Idle"}},{"corked":false,"properties":{"application.name":"Volume"},"resample_method":"peaks"},{"corked":false,"properties":{"application.name":"Sneaky","media.name":"Peak detect"},"resample_method":"copy"}]"#;

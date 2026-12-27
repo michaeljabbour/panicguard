@@ -34,15 +34,16 @@ public struct Visits: Sendable {
 }
 
 public extension Privacy {
-    /// Names for what macOS reported. "Unknown" keeps a name learned moments ago for the same sense, and is never lent the name of another app
-    /// that happens to be using it too: two programs watching must look like two.
-    static func resolve(_ a: [(Sense, String)], capturer: String?, learned: inout [Sense: String], name: (String) -> String) -> [(Sense, String, String)] {
-        for s in Array(learned.keys) where !a.contains(where: { $0.0 == s && $0.1 == "Unknown" }) { learned[s] = nil }
+    /// Names for what macOS reported. For the screen it sometimes says only "Unknown", and the capture service tells us separately who connected.
+    /// Those names are kept in order while the same number are watching. If one of several leaves, there's no telling which, so none is named.
+    static func resolve(_ a: [(Sense, String)], capturer: String?, learned: inout [String], name: (String) -> String) -> [(Sense, String, String)] {
+        let n = a.filter { $0.0 == .screen && $0.1 == "Unknown" }.count
+        if let capturer, n > 0, learned.last != capturer { learned = Array((learned + [capturer]).suffix(n)) } else if n < learned.count { learned = [] }
+        var names = learned[...]
         return a.map { s, id in
             if isOwnScreenshot(s, id) { return (s, ownScreenshot, id) }
             guard id == "Unknown" else { return (s, name(id), id) }
-            if s == .screen, let capturer { learned[s] = capturer }        // the capture service only knows about screens
-            return (s, learned[s] ?? "A background program", id)
+            return (s, s == .screen ? names.popFirst() ?? "A background program" : "A background program", id)
         }
     }
 }

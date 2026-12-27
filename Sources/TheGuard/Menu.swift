@@ -13,11 +13,12 @@ private func rag(_ l: Level) -> Rag { l == .calm ? .green : l == .warning ? .amb
 struct RoundButton: ButtonStyle {
     var on = false
     @State private var over = false
+    @Environment(\.isFocused) private var focused
     func makeBody(configuration c: Configuration) -> some View {
         c.label.font(.system(size: 9.5, weight: .semibold)).frame(width: 22, height: 22)
             .foregroundStyle(on ? Color(nsColor: .windowBackgroundColor) : .primary)
             .background(on ? AnyShapeStyle(Color.primary) : AnyShapeStyle(Color.primary.opacity(over ? 0.18 : 0.1)), in: Circle())
-            .opacity(c.isPressed ? 0.6 : 1).contentShape(Circle()).onHover { over = $0 }
+            .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: focused ? 2 : 0)).opacity(c.isPressed ? 0.6 : 1).contentShape(Circle()).onHover { over = $0 }
     }
 }
 
@@ -90,6 +91,7 @@ struct MenuPanel: View {
             if case .ask(let r) = a.kind {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(a.message.title).font(.system(size: 12.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(a.message.body).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack { Spacer(); Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(a.id, r, true) }.buttonStyle(PlainButton()); Button("Don't Allow") { watch.answer(a.id, r, false) }.buttonStyle(PlainButton(prominent: true)) }
                 }.padding(12).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 10).padding(.bottom, 8)
             }

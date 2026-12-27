@@ -25,6 +25,9 @@ struct PlainButton: ButtonStyle {
 
 // MARK: the alert
 
+/// Escape gives the safe answer, on one card at a time.
+struct Escape: ViewModifier { let on: Bool; func body(content: Content) -> some View { if on { content.keyboardShortcut(.cancelAction) } else { content } } }
+
 struct AlertCard: View {
     @ObservedObject var watch: Watch
     let item: AlertItem
@@ -36,6 +39,7 @@ struct AlertCard: View {
 
     /// "Safe to resume" is a question while something is still paused, so it stays.
     private var waiting: Bool { if case .good = item.kind { return !watch.paused.isEmpty }; return false }
+    private var first: Bool { watch.alerts.first?.id == item.id }
     private var app: PausedApp? { if case .paused(let a) = item.kind { return a }; return nil }
     private var badge: (String, Color) {
         switch item.kind {
@@ -72,6 +76,7 @@ struct AlertCard: View {
             }
             HStack(spacing: 8) {
                 if watch.demo { Text("Example").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary) }
+                else if first && !item.fades { Text("⌃⌥⌘G for keyboard").font(.system(size: 10.5)).foregroundStyle(.tertiary).lineLimit(1).accessibilityHidden(true) }
                 Spacer(minLength: 0); buttons
             }
         }
@@ -113,40 +118,40 @@ struct AlertCard: View {
         if let a = app {
             if watch.stubborn.contains(a.id) {
                 Button("Force Quit") { watch.forceQuit(a) }.buttonStyle(PlainButton(danger: true))
-                Button("Leave It Open") { watch.quitting.remove(a.id); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+                Button("Leave It Open") { watch.quitting.remove(a.id); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
             } else if watch.quitting.contains(a.id) {
                 ProgressView().controlSize(.small)
             } else if confirming {
                 Button("Quit \(a.name)") { watch.quit(a) }.buttonStyle(PlainButton(danger: true))
-                Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+                Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
             } else {
                 Button("Quit…") { confirming = true }.buttonStyle(PlainButton())
                 Button("Resume") { watch.resume(a) }.buttonStyle(PlainButton())
-                Button("Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+                Button("Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
                     .accessibilityHint("You can resume it later from the menu bar")
             }
         } else if case .crash = item.kind {
             Button("See Details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         } else if case .privacy(let a) = item.kind {
             Button("Open Settings") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         } else if case .ask(let r) = item.kind {
             Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(item.id, r, true) }.buttonStyle(PlainButton())
-            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         } else if case .capture = item.kind {
-            Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
             Button("Snooze for an Hour") { watch.snoozedUntil = Date().addingTimeInterval(3600); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         } else if case .good = item.kind, !watch.paused.isEmpty {
-            Button("Not Yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            Button("Not Yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
             Button(watch.paused.count == 1 ? "Resume \(watch.paused[0].name)" : "Resume All") {
                 watch.paused.forEach(watch.resume); watch.dismiss(item.id)
             }.buttonStyle(PlainButton(prominent: true))
         } else {
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))
         }
     }
 }

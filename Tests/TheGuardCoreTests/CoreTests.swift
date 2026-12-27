@@ -134,7 +134,20 @@ final class ReviewTests: XCTestCase {
     }
     func testRescueNeverFreezesABystander() {
         let t = table([p(10, 1, "/Applications/Small.app/Contents/MacOS/Small", 2.5), p(20, 1, "/System/Library/WebKit/WebContent", 30)])
-        XCTAssertEqual(Processes.rescue(t, before: [:], me: 501, selfPid: 9), .blame("WebContent"))
+        XCTAssertEqual(Processes.rescue(t, before: [10: 5 * gb / 2, 20: 20 * gb], me: 501, selfPid: 9), .blame("WebContent"))        // seen to grow
+        guard case .pause = Processes.rescue(t, before: [:], me: 501, selfPid: 9) else { return XCTFail("with no evidence, a pause beats running out") }
+    }
+    func testSteadyVirtualMachineDoesNotStopTheRescue() {
+        let t = table([p(10, 1, "/Applications/Runaway.app/Contents/MacOS/Runaway", 3.5), p(20, 1, "/Applications/Docker.app/Contents/MacOS/Docker", 8)])
+        for before in [[:], [10: 7 * gb / 2, 20: 8 * gb]] as [[Int32: UInt64]] { guard case .pause(let c) = Processes.rescue(t, before: before, me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(c[0].name, "Runaway") }
+    }
+    func testANewTabIsNotALeak() {
+        let t = table([p(10, 1, "/Applications/Blender.app/Contents/MacOS/Blender", 6.4), p(21, 1, "/System/Library/WebKit/WebContent", 1.1)])
+        guard case .pause(let c) = Processes.rescue(t, before: [10: 6 * gb], me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(c[0].name, "Blender")
+    }
+    func testWorkersStartedThroughAShellCountAsOneBuild() {
+        let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(50, 31, "/opt/homebrew/bin/gmake")] + (0..<16).flatMap { [p(100 + $0, 50, "/bin/sh"), p(200 + $0, 100 + $0, "/opt/llvm/bin/clang", 0.75)] })
+        guard case .pause(let c) = Processes.rescue(t, before: [:], me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(c[0].name, "clang"); XCTAssertEqual(c[0].pids.count, 16)
     }
     func testAStallDoesNotCancelTheRescue() {
         var q = Policy(); let t0 = Date(timeIntervalSince1970: 0); func r(_ s: Double, _ f: Int) -> Reading { Reading(time: t0.addingTimeInterval(s), freePercent: f) }
@@ -150,10 +163,13 @@ final class ReviewTests: XCTestCase {
         XCTAssertEqual(Words.clean("ok\u{201D} Click\nPause\u{202E} now"), "ok' Click Pause now"); XCTAssertEqual(Words.clean(String(repeating: "x", count: 9000)).count, 140)
     }
     func testTwoWatchersLookLikeTwo() {
-        var l: [Sense: String] = [:]; let n: (String) -> String = { $0 }
-        XCTAssertEqual(Privacy.resolve([(.screen, "A"), (.screen, "Unknown")], capturer: nil, learned: &l, name: n).map(\.1), ["A", "A background program"])
-        XCTAssertEqual(Privacy.resolve([(.screen, "Unknown"), (.microphone, "Unknown")], capturer: "Tool", learned: &l, name: n).map(\.1), ["Tool", "A background program"])     // a screen capturer isn't blamed for the microphone
-        XCTAssertEqual(Privacy.resolve([(.screen, "Unknown")], capturer: nil, learned: &l, name: n).map(\.1), ["Tool"]); _ = Privacy.resolve([], capturer: nil, learned: &l, name: n); XCTAssertTrue(l.isEmpty)
+        var l: [String] = []; func see(_ a: [(Sense, String)], _ c: String? = nil) -> [String] { Privacy.resolve(a, capturer: c, learned: &l, name: { $0 }).map(\.1) }
+        let u = (Sense.screen, "Unknown")
+        XCTAssertEqual(see([(.screen, "A"), u]), ["A", "A background program"])
+        XCTAssertEqual(see([u, (.microphone, "Unknown")], "Tool"), ["Tool", "A background program"])          // a screen capturer isn't blamed for the microphone
+        XCTAssertEqual(see([u]), ["Tool"]); XCTAssertEqual(see([u, u], "Second"), ["Tool", "Second"]); XCTAssertEqual(see([u, u]), ["Tool", "Second"])
+        XCTAssertEqual(see([u]), ["A background program"])                                                      // one left, and there's no telling which
+        _ = see([]); XCTAssertTrue(l.isEmpty)
     }
     func testCriticalIsNeverPlayedDown() { XCTAssertEqual(Words.headline(.critical, paused: 1).title, "Your Mac needs help now") }
     func testOldReadingsDontExplainACrash() {
@@ -179,7 +195,7 @@ final class PauserTests: XCTestCase {
     func testAYesCoversOnlyWhatWasShown() throws {
         let (a, c) = try dummy(), (b, d) = try dummy(); defer { a.terminate(); b.terminate() }; let g = Pauser(file: file), agreed = Pauser.exactly(c)
         XCTAssertNil(g.pause(d, only: agreed)); XCTAssertFalse(state(b).hasPrefix("T"))
-        let both = Candidate(name: "sleep", bundlePath: nil, pids: c.pids + d.pids, mainPid: c.mainPid, memory: 1, startedBy: nil); XCTAssertNotNil(g.pause(both, only: agreed)); XCTAssertTrue(state(a).hasPrefix("T")); XCTAssertFalse(state(b).hasPrefix("T")); g.resumeAll()
+        let both = Candidate(name: "sleep", bundlePath: nil, pids: c.pids + d.pids, mainPid: c.mainPid, memory: 1, startedBy: nil); let q = try XCTUnwrap(g.pause(Candidate(name: "sleep", bundlePath: nil, pids: both.pids, mainPid: d.mainPid, memory: 1, startedBy: nil), only: agreed)); XCTAssertEqual(q.mainPid, c.mainPid, "Quit must never reach a process nobody agreed to"); XCTAssertTrue(state(a).hasPrefix("T")); XCTAssertFalse(state(b).hasPrefix("T")); g.resumeAll()
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
     }
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("pg-\(UUID().uuidString).json")
@@ -398,7 +414,10 @@ final class WordsAndTonesTests: XCTestCase {
         let a = PausedApp(name: "Blender", bundlePath: nil, startedBy: "Chat", mainPid: 1, members: [:], memory: 14 << 30)
         let u = Usage(name: "Blender", bundlePath: nil, memory: 1 << 30, cpu: 800)
         let all = [Words.paused(a), Words.low(u), Words.runningOut(u, seconds: 40), Words.cpu(u), Words.gpu("X"), Words.hot(critical: true, u),
-                   Words.criticalNotPaused(u, automatic: true), Words.recovered([a]), Words.captureStuck]
+                   Words.criticalNotPaused(u, automatic: true), Words.recovered([a]), Words.captureStuck, Words.blame("X"), Words.recordLost, Words.asks("Claude", "pause", "X", reason: ""),
+                   Words.crashed(PanicReport(file: "f", date: Date(), process: "X", summary: "")), Words.access(Access(app: "X", uses: .camera, ai: true, since: 0), first: true)]
+            + [Level.calm, .warning, .critical].flatMap { l in [0, 1].map { Words.headline(l, paused: $0) } }
+            + Diagnostic.Kind.allCases.map { Words.explain(DiagnosticGroup(all: [Diagnostic(file: "f", date: Date(), kind: $0, name: "X", program: "x")])) }
         for m in all { for w in ["process", "PID", "swap", "kernel", "SIGSTOP", "replayd", "!", "RAM", "%"] {
             XCTAssertFalse((m.title + " " + m.body).replacingOccurrences(of: "processor", with: "").contains(w), "\(w) in \(m)") }
             XCTAssertLessThanOrEqual(m.title.count, 52) }

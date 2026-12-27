@@ -53,7 +53,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             let mut v = vec![say(&self.m.summary), say(&self.m.figures)]; v.extend(self.m.privacy.iter().map(|p| say(p))); v.push(MenuItem::Separator);
             for (n, l, on, can) in &self.m.apps { v.push(if *on || *can { SubMenu { label: l.replace('_', "__"), submenu: vec![act(if *on { "Resume".into() } else { "Pause".into() }, Act::Toggle(n.clone()))], ..Default::default() }.into() } else { say(l) }) }
             v.push(MenuItem::Separator);
-            if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
+            if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent (sends app names and readings)".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
             v.push(act("Open System Monitor".into(), Act::Monitor)); v.push(act("Quit TheGuard".into(), Act::Quit)); v
         }
     }
@@ -62,6 +62,17 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
     impl Tray { pub fn show(&mut self, m: Menu) { self.0.update(|t| t.m = m); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() { for c in ["gnome-system-monitor", "plasma-systemmonitor", "mate-system-monitor", "xfce4-taskmanager", "missioncenter"] { if std::process::Command::new(c).spawn().is_ok() { return } } }
     pub fn terminal(line: &[String]) -> bool { [("ptyxis", "--"), ("kgx", "--"), ("gnome-terminal", "--"), ("ghostty", "-e"), ("wezterm", "start"), ("foot", "--"), ("konsole", "-e"), ("kitty", "--"), ("alacritty", "-e"), ("xterm", "-e")].iter().any(|(t, f)| std::process::Command::new(t).arg(f).args(line).spawn().is_ok()) }
+}
+
+/// A window nobody sees, because Windows only tells windows that it's shutting down. Frozen apps would otherwise hold up the log out.
+#[cfg(windows)] pub fn on_logout(f: fn()) {
+    use windows_sys::Win32::{Foundation::{HWND, LPARAM, LRESULT, WPARAM}, UI::WindowsAndMessaging::*};
+    static F: std::sync::OnceLock<fn()> = std::sync::OnceLock::new(); F.set(f).ok();
+    unsafe extern "system" fn p(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { match m { WM_QUERYENDSESSION => { if let Some(f) = F.get() { f() } 1 } WM_ENDSESSION => 0, _ => unsafe { DefWindowProcW(h, m, w, l) } } }
+    unsafe {
+        let n: Vec<u16> = "TheGuardSession\0".encode_utf16().collect(); let c = WNDCLASSW { lpfnWndProc: Some(p), lpszClassName: n.as_ptr(), ..std::mem::zeroed() };
+        if RegisterClassW(&c) != 0 { CreateWindowExW(0, n.as_ptr(), n.as_ptr(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null()); }
+    }
 }
 
 #[cfg(windows)] mod imp {
@@ -93,7 +104,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             for s in [&m.summary, &m.figures].into_iter().chain(&m.privacy) { menu.append(&say(s)).ok(); } menu.append(&Sep::separator()).ok();
             for (n, l, on, can) in &m.apps { if *on || *can { let s = Submenu::new(esc(l), true); s.append(&act(if *on { "Resume" } else { "Pause" }, Act::Toggle(n.clone()))).ok(); menu.append(&s).ok(); } else { menu.append(&say(l)).ok(); } }
             menu.append(&Sep::separator()).ok();
-            if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
+            if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent (sends app names and readings)", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
             menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
             self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(format!("TheGuard: {}", m.summary))).ok(); self.acts = acts;
             if self.last != m.rag { self.t.set_icon(Icon::from_rgba(picture(&m.rag), 32, 32).ok()).ok(); self.last = m.rag }

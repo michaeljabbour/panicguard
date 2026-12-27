@@ -36,7 +36,7 @@ struct LiveView: View {
 
     /// One bar is all of the memory. Each piece is an app, at its true size.
     private var memory: some View {
-        let used = 100 - watch.reading.freePercent, top = Array(watch.apps.sorted { $0.memory_mb > $1.memory_mb }.prefix(6)), sum = top.reduce(0) { $0 + $1.memory_mb }
+        let used = 100 - watch.reading.freePercent, top = Array(watch.apps.sorted { $0.memory_mb > $1.memory_mb }.prefix(5)), sum = top.reduce(0) { $0 + $1.memory_mb }
         // Compressed and swapped memory can add up to more than the Mac has, so the bar is as long as the larger of the two.
         let total = Double(max(1, watch.totalMB, sum)), other = max(0, Double(used) / 100 * total - Double(sum))
         return VStack(alignment: .leading, spacing: 8) {
@@ -56,7 +56,7 @@ struct LiveView: View {
                 }.frame(maxHeight: .infinity).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
             }.frame(height: 54)
             HStack(spacing: 14) {
-                ForEach(Array(top.prefix(5).enumerated()), id: \.element.id) { i, a in
+                ForEach(Array(top.enumerated()), id: \.element.id) { i, a in
                     HStack(spacing: 5) { Text("\(i + 1)").font(.system(size: 8.5, weight: .bold)).foregroundStyle(.white).frame(width: 14, height: 14).background(tints[i % tints.count], in: Circle()); Text(a.name).lineLimit(1); Text(Words.size(UInt64(a.memory_mb) << 20)).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
                 }
             }.font(.system(size: 11.5))

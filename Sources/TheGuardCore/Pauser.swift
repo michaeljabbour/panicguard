@@ -40,13 +40,14 @@ public final class Pauser {
     @discardableResult
     public func pause(_ c: Candidate, askedBy: String? = nil, only: [Int32: UInt64]? = nil) -> PausedApp? {
         let m = Self.exactly(c).filter { only == nil || only![$0.key] == $0.value }
-        guard !m.isEmpty else { return nil }
-        var app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: c.mainPid, members: m, memory: c.memory)
+        // Quit is sent to the main process, so that has to be one of those agreed to.
+        guard let main = m[c.mainPid] != nil ? c.mainPid : m.keys.min() else { return nil }
+        var app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: main, members: m, memory: c.memory)
         app.askedBy = askedBy
         paused.append(app)
         guard save() else { paused.removeLast(); return nil }
         // Main process first, so it cannot react to its helpers stopping.
-        let order = [c.mainPid] + m.keys.filter { $0 != c.mainPid }
+        let order = [main] + m.keys.filter { $0 != main }
         let hit = order.filter { signal(app, $0, SIGSTOP) }
         if hit.isEmpty { paused.removeLast(); save(); return nil }
         return app

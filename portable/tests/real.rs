@@ -1,4 +1,5 @@
 //! Runs the real program against a real process, on whichever system this is.
+#![cfg(feature = "unattended")]
 use serde_json::Value;
 use std::{io::Write, process::{Child, Command, Stdio}, thread::sleep, time::Duration};
 const PG: &str = env!("CARGO_BIN_EXE_theguard");

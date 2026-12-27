@@ -41,11 +41,11 @@ struct ConsoleView: View {
     @State var tab = 0
     @State private var showRoutine = false
     var body: some View {
-        let s = tab == 0 ? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow) : Words.summary(model.reports), ready = tab == 0 || model.loaded
+        let s = tab == 2 ? Message("What your Mac has been doing", "Recorded on this Mac, and kept for a few days.") : tab == 0 ? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow) : Words.summary(model.reports), ready = tab != 1 || model.loaded
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(ready ? s.title + (tab == 0 ? "" : " in the past week") : "Reading reports…").font(.system(size: 18, weight: .semibold))
+                    Text(ready ? s.title + (tab == 1 ? " in the past week" : "") : "Reading reports…").font(.system(size: 18, weight: .semibold))
                     Text(ready ? s.body : " ").font(.system(size: 13)).foregroundStyle(.secondary)
                 }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)

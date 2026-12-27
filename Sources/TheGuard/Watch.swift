@@ -31,7 +31,7 @@ struct AlertItem: Identifiable {
     @Published var recent: [Reading] = []           // the last minute, while the live view is open
     var totalMB: Int { demo ? 16_384 : Int(ProcessInfo.processInfo.physicalMemory >> 20) }
     private var privacy: PrivacyWatch?
-    private var learned: [Sense: String] = [:]
+    private var learned: [String] = []
     private var using: [Access] = [], fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
     var liveOpen = false { didSet { if !demo { recent = []; if liveOpen { reading = latest; refreshUsage() }; pace() } } }
@@ -55,6 +55,7 @@ struct AlertItem: Identifiable {
     private var pauser: Pauser?
     private var policy = Policy()
     private let sensors = Sensors()
+    private var gpuShare: [Int32: Double] = [:]
     /// The rescue has a lane of its own. Nothing here writes to disk or starts another program, so nothing can be ahead of it in the queue.
     private let lane = DispatchQueue(label: "theguard.rescue", qos: .userInteractive)
     private let work = DispatchQueue(label: "theguard.details", qos: .utility)
@@ -86,8 +87,8 @@ struct AlertItem: Identifiable {
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder)
         let s = sensors, look: @Sendable () -> Void = { [weak self] in
-            let r = s.read(), g = s.busiestGPUProcess
-            Task { @MainActor in self?.take(r, gpuPid: g) }
+            let r = s.read(), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
+            Task { @MainActor in self?.gpuShare = share; self?.take(r, gpuPid: g) }
         }
         let t = DispatchSource.makeTimerSource(queue: lane)
         t.setEventHandler(handler: look); timer = t; pace(); t.resume()
@@ -359,15 +360,16 @@ struct AlertItem: Identifiable {
     }
     private func act(_ r: AgentAsk) -> Reply {
         if r.verb == "pause" {
-            // The processes they were shown, not whatever has that name by now.
-            let c = Candidate(name: r.app, bundlePath: alertIcon(r), pids: Array(r.exactly.keys), mainPid: r.exactly.keys.min() ?? 0, memory: 0, startedBy: nil)
-            let now = choice(r.app, Processes.snapshot(cpu: false)), same = now.map { !Set($0.pids).isDisjoint(with: c.pids) } ?? false
-            return freeze(same ? now! : c, by: r.who, only: r.exactly)
+            // Only the processes they were shown, and only if it may still be paused: they may have protected it while the question was open.
+            let all = Processes.snapshot(cpu: false)
+            guard let c = Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).first(where: { !Set($0.pids).isDisjoint(with: r.exactly.keys) }) else {
+                return Reply(false, "refused", "\(r.app) has closed or changed since you were asked, or is protected now.")
+            }
+            return freeze(c, by: r.who, only: r.exactly)
         }
         guard let p = paused.first(where: { $0.name == r.app && $0.members == r.exactly }) else { return Reply(false, "refused", "\(r.app) isn't paused.") }
         close(p); pauser?.resume(p); paused = pauser?.paused ?? []; mark(); note("\(r.who) resumed \(r.app)"); return Reply(true, "resumed", "\(r.app) is running again.")
     }
-    private func alertIcon(_ r: AgentAsk) -> String? { NSRunningApplication(processIdentifier: r.exactly.keys.min() ?? 0)?.bundleURL?.path }
     func answer(_ id: UUID, _ r: AgentAsk, _ yes: Bool) {
         dismiss(id); said[r.app] = yes || r.verb != "pause" ? nil : Date(); guard !demo || pauser != nil else { return }
         if yes { let x = act(r); if !x.ok { note(x.message) } } else { note("You told \(r.who) not to \(r.verb) \(r.app)") }
@@ -407,9 +409,9 @@ struct AlertItem: Identifiable {
     private func refreshUsage() {
         guard !busy, !demo, Date().timeIntervalSince(lastUsage) > 3.5 else { return }
         busy = true; lastUsage = Date()
-        let s = sensors, keep = Set(Prefs.protected), held = paused
+        let share = gpuShare, keep = Set(Prefs.protected), held = paused
         work.async {
-            let all = Processes.snapshot(cpu: true), l = Loads.list(all, gpu: s.gpuShare, protected: keep, paused: held), u = Processes.usage(all)
+            let all = Processes.snapshot(cpu: true), l = Loads.list(all, gpu: share, protected: keep, paused: held), u = Processes.usage(all)
             Task { @MainActor in self.took(l, u) }
         }
     }

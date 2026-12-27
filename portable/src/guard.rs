@@ -1,5 +1,5 @@
 //! The part that stays running: looks every few seconds, keeps the menu current, warns, and pauses the biggest app when memory is nearly gone.
-use crate::{change, desk::{self, Act, Menu}, now, release, reports, snapshot, state_file, strain, suspects};
+use crate::{change, holdings, desk::{self, Act, Menu}, now, release, reports, snapshot, state_file, strain, suspects};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, sync::{atomic::{AtomicBool, Ordering::SeqCst}, mpsc::channel}, thread, time::{Duration, Instant}};
 
@@ -30,7 +30,7 @@ impl Policy {
     }
 }
 
-fn emergency(before: &HashMap<String, u64>) {
+fn emergency(before: &HashMap<u32, u64>) {
     let title = "Your computer is almost out of memory";
     if crate::held().values().map(|v| &v.1).collect::<HashSet<_>>().len() >= 3 { return desk::tell(title, "Three apps are already paused. Save your work and quit something now.") }
     let list = match suspects(before) { Ok(l) => l, Err(n) => return desk::tell(title, &format!("{n} is the cause, and it can't be paused safely. Save your work and quit it if you can.")) };
@@ -41,7 +41,13 @@ fn emergency(before: &HashMap<String, u64>) {
 /// Set when we're told to stop, by logging out, Ctrl-C or the system. Whatever is frozen is let go before leaving.
 static STOP: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)] fn listen() { extern "C" fn h(_: i32) { STOP.store(true, SeqCst) } for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, h as extern "C" fn(i32) as libc::sighandler_t); } } }
-#[cfg(windows)] fn listen() { unsafe extern "system" fn h(_: u32) -> i32 { STOP.store(true, SeqCst); release(); 0 } unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(h), 1); } }
+static DONE: AtomicBool = AtomicBool::new(false);
+/// Windows ends us as soon as this returns, so it waits for the main loop to let go and finish.
+#[cfg(windows)] fn listen() {
+    unsafe extern "system" fn h(_: u32) -> i32 { STOP.store(true, SeqCst); for _ in 0..90 { if DONE.load(SeqCst) { break } thread::sleep(Duration::from_millis(50)) } 1 }
+    unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(h), 1); }
+    desk::on_logout(|| { STOP.store(true, SeqCst); release() });      // without a console, logging out is announced to windows instead
+}
 
 fn privacy(s: &Value, met: &mut HashSet<String>, now: &mut HashSet<String>) {
     let cur: HashSet<String> = s["privacy"].as_array().into_iter().flatten().map(|a| format!("{}|{}", a["app"].as_str().unwrap_or(""), a["uses"].as_str().unwrap_or(""))).collect();
@@ -62,10 +68,10 @@ pub fn run(only_for: Option<u64>) {
     let agents: Vec<&'static str> = AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect();
     let mut met: HashSet<String> = fs::read(state_file().with_file_name("met.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let (mut using, mut policy, begin, mut s) = (HashSet::new(), Policy::default(), Instant::now(), json!({}));
-    let mut past: Vec<(u64, HashMap<String, u64>)> = vec![];
+    let mut past: Vec<(u64, HashMap<u32, u64>)> = vec![]; let facts = state_file().with_file_name("facts.json"); fs::remove_file(&facts).ok();
     while !STOP.load(SeqCst) {
         // When memory is nearly gone, nothing runs but the check and the rescue: no scans, no other programs.
-        let (_, p) = strain();
+        let (used, p) = strain(); past.retain(|x| now().saturating_sub(x.0) <= 60);      // older than a minute says nothing about now
         match policy.step(begin.elapsed().as_secs(), p) {
             Some(Do::Pause) => emergency(&past.first().map(|x| x.1.clone()).unwrap_or_default()),
             Some(Do::Warn) => { let a = &s["apps"][0]["name"]; desk::tell("Memory is getting low", &format!("{} is using the most. Quit it if you don't need it.", a.as_str().unwrap_or("Something"))) }
@@ -74,7 +80,8 @@ pub fn run(only_for: Option<u64>) {
         }
         if p != "critical" {
             s = snapshot(60); privacy(&s, &mut met, &mut using);
-            past.push((now(), s["apps"].as_array().into_iter().flatten().filter_map(|a| Some((a["name"].as_str()?.to_string(), a["memory_mb"].as_u64()?))).collect())); past.retain(|x| now().saturating_sub(x.0) <= 40);
+            if used >= 60 && past.last().is_none_or(|x| now().saturating_sub(x.0) >= 8) { past.push((now(), holdings())) }
+            if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
             if let Some(t) = &mut tray { t.show(Menu::from(&s, agents.clone())) }
         }
         let until = Instant::now() + Duration::from_millis(if p == "normal" { 4000 } else { 1000 });
@@ -89,7 +96,7 @@ pub fn run(only_for: Option<u64>) {
         }
         if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { println!("watched for {n} seconds, tray: {}", tray.is_some(), n = begin.elapsed().as_secs()); break }
     }
-    release()
+    fs::remove_file(&facts).ok(); release(); DONE.store(true, SeqCst);
 }
 
 #[cfg(test)] mod tests {

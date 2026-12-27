@@ -34,11 +34,13 @@ fn title(p: &sysinfo::Process) -> String {
 /// The top process of the app this one belongs to. Two unrelated Python programs are two apps, but a browser and its helpers are one,
 /// and so are the workers of one build, if they run the same file.
 fn root(sys: &System, pid: Pid, names: &HashMap<Pid, String>) -> (Pid, bool) {
-    let (mut at, me) = (pid, &names[&pid]); let uid = |p: Pid| sys.process(p).and_then(|x| x.user_id()).cloned();
+    let (mut at, mut shell, me) = (pid, pid, &names[&pid]); let uid = |p: Pid| sys.process(p).and_then(|x| x.user_id()).cloned();
+    let mut past_shell = false;
     for _ in 0..40 {
-        let Some(up) = sys.process(at).and_then(|p| p.parent()).filter(|u| names.contains_key(u) && uid(*u) == uid(pid)) else { return (at, false) };
-        if &names[&up] == me { at = up; continue }
-        let n = names[&up].to_lowercase(); let loose = SHELLS.contains(&n.as_str()) || PROTECTED.contains(&n.as_str()) || n.starts_with("systemd") || up.as_u32() == 1;
+        let Some(up) = sys.process(if past_shell { shell } else { at }).and_then(|p| p.parent()).filter(|u| names.contains_key(u) && uid(*u) == uid(pid)) else { return (at, false) };
+        if &names[&up] == me && !past_shell { at = up; continue }
+        if SHELLS.contains(&names[&up].to_lowercase().as_str()) { shell = up; past_shell = true; continue }      // `make` runs its compilers through a shell
+        let n = names[&up].to_lowercase(); let loose = PROTECTED.contains(&n.as_str()) || n.starts_with("systemd") || up.as_u32() == 1;
         return if loose { (at, false) } else { (up, true) };
     }
     (at, false)
@@ -55,14 +57,16 @@ fn look(settle: bool) -> Look {
     let me = sys.process(Pid::from_u32(std::process::id())).and_then(|p| p.user_id()).cloned();
     let names: HashMap<Pid, String> = sys.processes().iter().filter(|(i, _)| i.as_u32() != 0).map(|(i, p)| (*i, title(p))).collect();
     let mut by: HashMap<(String, Pid, Option<PathBuf>), App> = HashMap::new();
-    for (pid, p) in sys.processes().iter().filter(|(i, p)| i.as_u32() != 0 && p.memory() > 0) {
+    // A paused app can be moved out of memory entirely. It still has to be on the list, or nobody could resume it.
+    let held = held();
+    for (pid, p) in sys.processes().iter().filter(|(i, p)| i.as_u32() != 0 && (p.memory() > 0 || held.contains_key(&i.as_u32()))) {
         let (r, pool) = root(&sys, *pid, &names); let name = names[pid].clone();
         let a = by.entry((name.clone(), r, if pool { p.exe().map(PathBuf::from) } else { None })).or_insert(App { name, pids: vec![], memory: 0, cpu: 0.0, mine: true });
         a.pids.push(*pid); a.memory += p.memory(); a.cpu += p.cpu_usage(); a.mine &= me.is_some() && p.user_id() == me.as_ref();
     }
     // When several share a name, each is numbered, so a request can only ever mean one of them.
     let mut count: HashMap<String, u32> = HashMap::new(); for k in by.keys() { *count.entry(k.0.clone()).or_default() += 1 }
-    let held = held(); let apps = by.into_iter().map(|((n, r, _), mut a)| {
+    let apps = by.into_iter().map(|((n, r, _), mut a)| {
         if count[&n] > 1 { a.name = format!("{n} ({})", a.pids.iter().min().unwrap_or(&r)) }
         if let Some(h) = a.pids.iter().find_map(|p| held.get(&p.as_u32())) { a.name = h.1.clone() }      // keep the name it was paused under
         a
@@ -75,8 +79,14 @@ fn why_not(a: &App) -> Option<&'static str> {
     let plain = a.name.split(" (").next().unwrap_or("").to_lowercase();
     if !a.mine { Some("It belongs to the system or another user.") }
     else if a.name.starts_with('(') || a.name.starts_with("systemd-") || PROTECTED.contains(&plain.as_str()) || a.pids.iter().any(|p| ancestors().contains(p)) { Some("Pausing it could lock you out or break your computer.") }
-    else { None }
+    else if !within_reach(a) { Some("It's running as administrator, so TheGuard can't pause it.") } else { None }
 }
+/// Windows won't let a normal program pause one that runs as administrator. Better to know before an emergency than during one.
+#[cfg(windows)] fn within_reach(a: &App) -> bool {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, PROCESS_SUSPEND_RESUME}};
+    a.pids.iter().take(3).any(|p| unsafe { let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, p.as_u32()); if h.is_null() { false } else { CloseHandle(h); true } })
+}
+#[cfg(not(windows))] fn within_reach(_: &App) -> bool { true }
 /// Whoever is running us must never be frozen by us.
 fn ancestors() -> &'static HashSet<Pid> {
     static A: std::sync::OnceLock<HashSet<Pid>> = std::sync::OnceLock::new();
@@ -145,7 +155,7 @@ type Held = HashMap<u32, (String, String)>;
 pub fn held() -> Held {
     let f = state_file(); let Ok(b) = fs::read(&f) else { return Held::new() };
     serde_json::from_slice(&b).unwrap_or_else(|_| { // never throw away the only record of what is frozen
-        if fs::rename(&f, f.with_file_name(format!("paused.unreadable.{}.json", now()))).is_ok() { eprintln!("TheGuard couldn't read its record of paused apps, and kept a copy. If an app is stuck, restart it.") } Held::new()
+        if fs::rename(&f, f.with_file_name(format!("paused.unreadable.{}.json", now()))).is_ok() { desk::tell("Something may still be paused", "TheGuard's record of paused apps was damaged, and a copy was kept. If an app isn't responding, close it and open it again.") } Held::new()
     })
 }
 fn hold(h: &Held) -> bool {
@@ -153,7 +163,10 @@ fn hold(h: &Held) -> bool {
     serde_json::to_vec(h).ok().and_then(|b| fs::write(&t, b).ok()).and_then(|_| fs::rename(&t, &f).ok()).is_some()
 }
 /// One change at a time, across every copy of TheGuard. Reading the record, freezing and writing it back must not overlap.
-fn alone<T>(f: impl FnOnce() -> T) -> T { let l = fs::File::create(state_file().with_file_name("paused.lock")); if let Ok(l) = &l { let _ = l.lock(); } f() }
+/// If the lock can't be had, nothing is changed: doing it anyway is how apps get lost.
+fn alone<T>(f: impl FnOnce() -> T) -> Option<T> {
+    let l = fs::OpenOptions::new().write(true).create(true).truncate(false).open(state_file().with_file_name("paused.lock")).ok()?; l.lock().ok()?; Some(f())
+}
 
 /// Proof that a process number still means the same process. Linux counts from startup, so correcting the clock can't change it.
 fn proof(sys: &System, pid: Pid) -> Option<String> {
@@ -182,7 +195,7 @@ pub type Exactly = Vec<(Pid, String)>;
 fn exactly(l: &Look, a: &App) -> Exactly { a.pids.iter().filter_map(|p| Some((*p, proof(&l.sys, *p)?))).collect() }
 
 pub fn change(on: bool, app: &str) -> Value { change_these(on, app, None) }
-fn change_these(on: bool, app: &str, agreed: Option<&Exactly>) -> Value { alone(|| if on { pause(app, agreed) } else { resume(app) }) }
+fn change_these(on: bool, app: &str, agreed: Option<&Exactly>) -> Value { alone(|| if on { pause(app, agreed) } else { resume(app, agreed) }).unwrap_or_else(|| reply(false, "failed", "TheGuard couldn't lock its records, so nothing was changed.".into())) }
 fn find<'a>(l: &'a Look, app: &str) -> Result<&'a App, Value> {
     if let Some(a) = l.apps.iter().find(|a| a.name.eq_ignore_ascii_case(app)) { return Ok(a) }
     let like: Vec<_> = l.apps.iter().filter(|a| a.name.to_lowercase().starts_with(&format!("{} (", app.to_lowercase()))).map(|a| a.name.as_str()).take(6).collect();
@@ -206,9 +219,9 @@ fn pause(app: &str, agreed: Option<&Exactly>) -> Value {
     if bad.len() == new.len() { return reply(false, "failed", "The system didn't allow it. It may be running with more rights than TheGuard.".into()) }
     reply(true, "paused", format!("{name} is paused. Its windows stay as they were, but calls, downloads and connections may drop."))
 }
-fn resume(app: &str) -> Value {
+fn resume(app: &str, agreed: Option<&Exactly>) -> Value {
     let mut sys = System::new(); sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
-    let mut h = held(); let mine: Vec<u32> = h.iter().filter(|(_, v)| v.1.eq_ignore_ascii_case(app)).map(|(p, _)| *p).collect();
+    let mut h = held(); let mine: Vec<u32> = h.iter().filter(|(p, v)| v.1.eq_ignore_ascii_case(app) && agreed.is_none_or(|a| a.iter().any(|(q, t)| q.as_u32() == **p && *t == v.0))).map(|(p, _)| *p).collect();
     if mine.is_empty() { return reply(false, "refused", format!("{app} isn't paused.")) }
     let stuck = let_go(&sys, &mut h, |p| mine.contains(&p)); hold(&h);
     if stuck == 0 { reply(true, "resumed", format!("{app} is running again.")) } else { reply(false, "failed", format!("Part of {app} didn't resume. It's still on the list, so you can try again.")) }
@@ -219,18 +232,27 @@ fn let_go(sys: &System, h: &mut Held, which: impl Fn(u32) -> bool) -> usize {
     h.retain(|p, (t, _)| { if !which(*p) { return true } let same = proof(sys, Pid::from_u32(*p)).as_ref() == Some(t); let keep = same && !freeze(*p, false); stuck += keep as usize; keep });
     stuck
 }
-/// Let go of everything, for when the guard stops or starts after a crash.
-pub fn release() { alone(|| { let mut h = held(); if h.is_empty() { return } let mut sys = System::new(); sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let_go(&sys, &mut h, |_| true); hold(&h); }) }
+/// Let go of everything, for when the guard stops or starts after a crash. Waking something up is always safe, so this goes ahead even without the lock.
+pub fn release() {
+    let go = || { let mut h = held(); if h.is_empty() { return } let mut sys = System::new(); sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let_go(&sys, &mut h, |_| true); hold(&h); };
+    if alone(go).is_none() { go() }
+}
 
-/// What to pause in an emergency, best first. `before` is what each app held a little earlier: whatever is growing is the problem,
-/// and pausing something large but steady frees nothing. If something that can't be paused is the real cause, it says so instead.
-pub fn suspects(before: &HashMap<String, u64>) -> Result<Vec<(String, u64)>, String> {
-    let l = look(false); let h = held(); let grew = |a: &App| before.get(&a.name).map_or(0, |b| (a.memory >> 20).saturating_sub(*b));
-    let score = |a: &App| if grew(a) >= 256 { (1, grew(a)) } else { (0, a.memory >> 20) };
-    let mut ok: Vec<&App> = l.apps.iter().filter(|a| why_not(a).is_none() && a.memory >> 20 >= 1024 && !a.pids.iter().any(|p| h.contains_key(&p.as_u32()))).collect(); ok.sort_by_key(|a| std::cmp::Reverse(score(a)));
-    let worst = l.apps.iter().filter(|a| why_not(a).is_some()).max_by_key(|a| score(a));
-    if let Some(w) = worst { if ok.first().is_none_or(|b| score(w).0 > score(b).0 || score(w).0 == score(b).0 && score(w).1 > score(b).1 * 2) && w.memory >> 20 >= 1024 { return Err(w.name.clone()) } }
-    Ok(ok.into_iter().map(|a| (a.name.clone(), a.memory >> 20)).collect())
+/// What each process holds, to tell growth from size.
+pub fn holdings() -> HashMap<u32, u64> { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory()); s.processes().iter().map(|(i, p)| (i.as_u32(), p.memory())).collect() }
+/// What to pause in an emergency, best first: whatever is growing, then whatever is biggest. It declines, naming the cause, only when
+/// something that can't be paused is growing and nothing else is. Size alone never counts against anything.
+pub fn suspects(before: &HashMap<u32, u64>) -> Result<Vec<(String, u64)>, String> {
+    let l = look(false); let h = held(); let mem = |p: &Pid| l.sys.process(*p).map_or(0, |x| x.memory());
+    let growth = |a: &App| if before.is_empty() { 0 } else { a.pids.iter().map(|p| match before.get(&p.as_u32()) { Some(b) => mem(p).saturating_sub(*b), None if mem(p) >= 2 << 30 => mem(p), None => 0 }).sum::<u64>() };
+    rank(l.apps.iter().filter(|a| !a.pids.iter().any(|p| h.contains_key(&p.as_u32()))).map(|a| (a.name.clone(), a.memory, growth(a), why_not(a).is_none())).collect())
+}
+fn rank(apps: Vec<(String, u64, u64, bool)>) -> Result<Vec<(String, u64)>, String> {
+    let score = |a: &(String, u64, u64, bool)| if a.2 >= 256 << 20 { (1, a.2) } else { (0, a.1) };
+    let (mut ok, no): (Vec<_>, Vec<_>) = apps.into_iter().partition(|a| a.3); ok.retain(|a| a.1 >= 1 << 30); ok.sort_by_key(|a| std::cmp::Reverse(score(a)));
+    let growing = no.iter().max_by_key(|a| a.2).filter(|a| a.2 >= 512 << 20 && ok.first().is_none_or(|b| score(b).0 == 0));
+    if let Some(w) = growing.or(if ok.is_empty() { no.iter().max_by_key(|a| a.1).filter(|a| a.1 >= 1 << 30) } else { None }) { return Err(w.0.clone()) }
+    Ok(ok.into_iter().map(|a| (a.0, a.1 >> 20)).collect())
 }
 /// The program that started us, as the system reports it.
 fn caller() -> String {
@@ -259,7 +281,8 @@ fn ask(on: bool, a: &Value) -> Value {
     if app.is_empty() { return reply(false, "invalid", "Say which app.".into()) }
     let l = look(false); let x = match find(&l, app) { Ok(x) => x, Err(r) => return r };
     if let (true, Some(w)) = (on, why_not(x)) { return reply(false, "refused", w.into()) }
-    if !on && !held().values().any(|v| v.1 == x.name) { return reply(false, "refused", format!("{} isn't paused.", x.name)) }
+    if !on && !held().values().any(|v| v.1.eq_ignore_ascii_case(&x.name)) { return reply(false, "refused", format!("{} isn't paused.", x.name)) }
+    if on && held().values().any(|v| v.1.eq_ignore_ascii_case(&x.name)) { return reply(false, "refused", format!("{} is already paused.", x.name)) }
     let these = exactly(&l, x); let turn = fs::File::create(state_file().with_file_name("ask.lock"));
     if turn.as_ref().is_ok_and(|f| f.try_lock().is_err()) { return reply(false, "busy", "The person is already being asked something. Try again shortly.".into()) }
     let nf = state_file().with_file_name("refused.json"); let mut no: HashMap<String, u64> = fs::read(&nf).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
@@ -323,6 +346,12 @@ fn main() {
 
 #[cfg(test)] mod tests {
     use super::*;
+    #[test] fn the_rescue_picks_sensibly() {
+        const G: u64 = 1 << 30; let a = |n: &str, m: u64, g: u64, ok: bool| (n.to_string(), m, g, ok); let first = |v| rank(v).map(|l| l[0].0.clone());
+        assert_eq!(first(vec![a("steady", 12 * G, 0, true), a("leak", 5 * G, 4 * G, true)]), Ok("leak".into()));
+        assert_eq!(first(vec![a("docker", 8 * G, 0, false), a("runaway", 3 * G, 0, true)]), Ok("runaway".into()));      // big isn't guilty
+        assert_eq!(first(vec![a("docker", 8 * G, 3 * G, false), a("bystander", 3 * G, 0, true)]), Err("docker".into())); assert_eq!(rank(vec![]), Ok(vec![]));
+    }
     #[test] fn other_programs_cant_dress_up_their_words() { assert_eq!(clean("hi\u{201d} Click\nPause\u{202e} now\u{200b}"), "hi' Click Pause now"); assert_eq!(clean(&"x".repeat(9000)).len(), 140); }
     #[test] fn proof_is_steady_and_specific() { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let me = Pid::from_u32(std::process::id()); assert!(proof(&s, me).is_some()); assert_eq!(proof(&s, me), proof(&s, me)); assert!(proof(&s, Pid::from_u32(4_000_000)).is_none()); }
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
