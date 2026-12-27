@@ -52,7 +52,7 @@ const N: fn(&mut Ui, &Demo) = |_, _| {};
 }
 #[test] fn a_cord() {
     let mut w = W::new(Which::Panel, Scene::Calm, |_, d| d.set.lock().unwrap().grouped = true); assert!(w.find("Claude").is_none()); let r = w.rect("AI"); w.point(r.center()); w.go(12); assert!(w.tip().contains("3.2 GB") && w.tip().contains("one for each app"), "{}", w.tip());
-    w.click("AI"); assert!(w.find("Claude").is_some()); w.click("AI"); assert!(w.find("Claude").is_none()); w.tab("AI"); w.key(Key::Enter); assert!(w.find("Claude").is_some());
+    let shut = w.rect("AI").left(); w.click("AI"); w.go(12); assert!(w.find("Claude").is_some()); assert_eq!(w.rect("Claude").left(), shut + 20.0, "apps sit inside their group"); w.click("AI"); assert!(w.find("Claude").is_none()); w.tab("AI"); w.key(Key::Enter); assert!(w.find("Claude").is_some());
     assert_eq!(names(&w.right("AI")), ["Close this kind", "Open every kind", "Close every kind", "Show as one list"]); w.click("Open every kind"); w.go(10); assert!(w.find("Music").is_some()); w.right("AI"); w.click("Close every kind"); w.go(10); assert!(w.find("Music").is_none());
     w.right("AI"); w.click("Show as one list"); assert!(!w.d.settings().grouped && w.find("Music").is_some()); w.click("By kind"); assert!(w.d.settings().grouped);      // remembered
 }

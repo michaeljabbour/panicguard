@@ -16,4 +16,4 @@ Plucked strings and felt, all in D. Recorded with ElevenLabs on a paid plan in D
 
 `kimberly-` and `chris-` are the same three lines in the other two voices. All three ship, and people choose one in Settings. Marshall is chosen to begin with.
 
-`mac/` is AAC for the Mac app. Windows and Linux don't play sounds yet.
+`mac/` is AAC for the Mac app. `wav/` holds the same recordings for Windows and Linux, which carry them inside the program.

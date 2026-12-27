@@ -30,7 +30,7 @@ pub struct Readings {
     pub pressure: &'static str,                          // normal, warning or critical
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)] pub enum Kind { Browser, Ai, Building, Talking, Media, Office, System, #[default] Other }
-impl Kind { pub fn title(self) -> &'static str { match self { Kind::Browser => "Browsers", Kind::Ai => "AI", Kind::Building => "Building", Kind::Talking => "Calls and messages", Kind::Media => "Sound and pictures", Kind::Office => "Writing and files", Kind::System => "The system", Kind::Other => "Everything else" } } }
+impl Kind { pub fn title(self) -> &'static str { match self { Kind::Browser => "Web", Kind::Ai => "AI", Kind::Building => "Developer", Kind::Talking => "Messages and calls", Kind::Media => "Creative", Kind::Office => "Work", Kind::System => "The system", Kind::Other => "Everything else" } } }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppView {
     pub name: String,                                    // also what `Act` takes

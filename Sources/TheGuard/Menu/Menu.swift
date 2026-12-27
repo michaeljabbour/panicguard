@@ -120,7 +120,7 @@ struct MenuBody: View {
                     }.frame(height: 26).contentShape(Rectangle())
                 }.buttonStyle(SoftButton(full: true, height: 26, inset: 5)).overlay(ring(.who, 7)).accessibilityLabel(state.says(.who)).accessibilityHint(state.day ? "Closes the list" : "Shows everyone who used it today")
             }.frame(height: 32)
-            if state.day { today(s, now).padding(.leading, 5).padding(.trailing, 5).padding(.top, 4).padding(.bottom, 6).transition(.opacity) }
+            if state.day { today(s, now).padding(.horizontal, 10).padding(.vertical, 5).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.top, 4).padding(.bottom, 6).transition(.opacity) }
         }
     }
     /// Everyone who used it today, when someone opens it. Whoever is using it now comes first.
@@ -152,15 +152,16 @@ struct MenuBody: View {
     // MARK: the list
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height } ?? 60) + 2, room = (NSScreen.main?.visibleFrame.height ?? 900) - 300
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = (NSScreen.main?.visibleFrame.height ?? 900) - 300
         if h > room { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: room).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }
     private func list(_ rows: [MenuState.Row], _ h: Double) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             if rows.isEmpty { Text("Looking\u{2026}").foregroundStyle(p.quiet).frame(maxWidth: .infinity, minHeight: 56) }
-            ForEach(rows) { row($0).id($0.spot).transition(still ? .identity : .opacity) }
+            ForEach(rows) { row($0).padding(.top, $0.lead).padding(.bottom, $0.gap).id($0.spot).transition(still ? .identity : .opacity) }
         }.padding(.top, rows.isEmpty ? 0 : 4).padding(.bottom, 2).frame(width: MenuPanel.width, height: h, alignment: .top)
             .background(alignment: .topLeading) { LineField(lines: lines(rows), model: state.lines, visible: watch.popoverOpen).frame(width: MenuPanel.width, height: h) }
+            .background(alignment: .topLeading) { ForEach(MenuState.trays(rows)) { t in RoundedRectangle(cornerRadius: 10).fill(p.wash).frame(width: MenuPanel.width - 16, height: t.height).offset(x: 8, y: t.top).transition(still ? .identity : .opacity) } }
             .overlay(alignment: .topLeading) { note(rows, h) }
             .contentShape(Rectangle()).onContinuousHover { if case .active(let q) = $0 { state.move(q, rows) } else { state.move(nil, rows) } }
             .animation(settle, value: rows.map { "\($0.id)\(Int($0.height))" })
@@ -174,17 +175,16 @@ struct MenuBody: View {
     private func lines(_ rows: [MenuState.Row]) -> [LineSpec] {
         var out: [LineSpec] = []
         for r in rows {
-            func spec(_ id: String, _ y: Double, _ w: Double, _ c: Color) -> LineSpec { LineSpec(id: id, from: CGPoint(x: 16, y: y), to: CGPoint(x: MenuPanel.width - 16, y: y), width: w, color: c, swing: Lines.swing(load: Double(r.load)), glides: true) }
+            func spec(_ id: String, _ y: Double, _ w: Double, _ c: Color) -> LineSpec { LineSpec(id: id, from: CGPoint(x: 16 + r.inset, y: y), to: CGPoint(x: MenuPanel.width - 16, y: y), width: w, color: c, swing: Lines.swing(load: Double(r.load)), glides: true) }
             let lit = state.hover == r.spot, dim = !lit && state.hover.map { h in rows.contains { $0.spot == h } } == true ? 0.4 : 1.0
             switch r.kind {
             case .app(let a):
                 var l = spec(r.id, r.line, r.width, (lit ? p.ink : a.paused ? p.line : a.rag != .green ? p.color(a.rag) : a.memory_mb > 1024 || r.load > 4 ? p.strong : p.line).opacity(dim)); l.start = r.start.map { CGFloat($0) }
-                l.felt = a.paused; l.feltAt = 278.0 / 284; l.feltColor = p.felt; l.bead = !state.beads(a).isEmpty; l.beadColor = p.ink; if a.rag == .red { l.beadRim = p.ground }; l.height = 44
+                l.felt = a.paused; l.feltAt = (278.0 - r.inset) / (284 - r.inset); l.feltColor = p.felt; l.bead = !state.beads(a).isEmpty; l.beadColor = p.ink; if a.rag == .red { l.beadRim = p.ground }; l.height = 44
                 if state.isOpen(a), watch.trend.count > 2, let top = watch.trend.max(), top > 0 { l.trend = watch.trend.map { Double($0) / Double(top) } }
                 out.append(l)
             case .group(_, let apps, let open):
-                if open { for i in 0..<min(4, max(2, apps.count)) { var l = spec("\(r.id)#\(i)", r.line + (Double(i) - Double(min(4, max(2, apps.count)) - 1) / 2) * 2.4, 1, p.strong.opacity(0.4 * dim)); l.swing = 0.12; l.start = r.line; out.append(l) } }
-                else { var l = spec(r.id, r.line, r.width, (lit ? p.ink : p.strong).opacity(0.9 * dim)); l.strands = min(6, apps.count); l.swing *= 0.8; l.bead = apps.contains { !state.beads($0).isEmpty }; l.beadColor = p.ink; out.append(l) }
+                if !open { var l = spec(r.id, r.line, r.width, (lit ? p.ink : p.strong).opacity(0.9 * dim)); l.strands = min(6, apps.count); l.swing *= 0.8; l.bead = apps.contains { !state.beads($0).isEmpty }; l.beadColor = p.ink; out.append(l) }
             case .more: break
             }
         }
@@ -214,9 +214,9 @@ struct MenuBody: View {
                     Button { state.click(.pause(a.name)) } label: { Image(systemName: a.paused ? "play.fill" : "pause.fill").font(.system(size: 10)).frame(width: 12) }.buttonStyle(SoftButton(height: 26))
                         .accessibilityLabel(state.says(.pause(a.name))).accessibilityHint(a.paused ? "" : "Its calls and downloads may drop")
                 } else { Color.clear.frame(width: 28, height: 26).accessibilityHidden(true) }
-            }.padding(.top, 2).padding(.leading, 16).padding(.trailing, 8).frame(height: 31)
-            if open { details(a).padding(.horizontal, 16).padding(.top, 61 + max(0, r.width - 7)).transition(.opacity) }
-        }.frame(width: MenuPanel.width, height: r.height, alignment: .top).overlay(ring(spot).padding(.horizontal, 8).padding(.bottom, 1).allowsHitTesting(false))
+            }.padding(.top, 2).padding(.leading, 16 + r.inset).padding(.trailing, 8).frame(height: 31)
+            if open { details(a).padding(.leading, 16 + r.inset).padding(.trailing, 16).padding(.top, 61 + max(0, r.width - 7)).transition(.opacity) }
+        }.frame(width: MenuPanel.width, height: r.height, alignment: .top).overlay(ring(spot).padding(.leading, 8 + r.inset).padding(.trailing, 8).padding(.bottom, 1).allowsHitTesting(false))
             .overlay(RightClick(dark: p.finish.isDark, offer: { state.offer(spot) }, made: { state.anchor(spot, $0) }).accessibilityHidden(true))
     }
     private func details(_ a: AppLoad) -> some View {
@@ -235,7 +235,7 @@ struct MenuBody: View {
         return Button { state.click(r.spot) } label: {
             HStack(spacing: 9) {
                 Text(g.title).fontWeight(.semibold).lineLimit(1)
-                HStack(spacing: -4) { ForEach(apps.prefix(4)) { a in AppPicture(path: a.bundlePath, size: 15).background(p.ground, in: RoundedRectangle(cornerRadius: 5).inset(by: -1.5)) } }
+                if !open { HStack(spacing: -4) { ForEach(apps.prefix(4)) { a in AppPicture(path: a.bundlePath, size: 15).background(p.ground, in: RoundedRectangle(cornerRadius: 5).inset(by: -1.5)) } } }      // open, they are listed underneath
                 Spacer(minLength: 6)
                 if held { Image(systemName: "pause.fill").font(.system(size: 9)).foregroundStyle(p.felt) } else if worst != .green { Image(systemName: worst.symbol).font(.system(size: 8)).foregroundStyle(p.color(worst)) }
                 Text(state.by.total(apps)).font(.system(size: 12.5)).foregroundStyle(p.quiet).monospacedDigit()

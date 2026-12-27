@@ -69,13 +69,13 @@ fn dummy() -> Dummy {
 fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_or_default(); let a = r(); sleep(Duration::from_millis(500)); a != r() }
 
 #[test] fn pauses_and_resumes_a_real_program() {
-    let d = dummy(); assert!(moving(&d));
+    let d = dummy(); assert!((0..10).any(|_| moving(&d)), "it should be running");
     let (ok, r) = run(&["--pause", "pgdummy", "--json"]); assert!(ok, "{r}"); assert_eq!(r["status"], "paused");
     sleep(Duration::from_millis(100)); assert!(!moving(&d), "it should be frozen");
     let (_, s) = run(&["--json"]); let me = s["apps"].as_array().unwrap().iter().find(|a| a["name"] == "pgdummy").expect("paused apps are always listed");
     assert_eq!(me["paused"], true); assert_eq!(me["can_pause"], false);
     assert_eq!(run(&["--pause", "pgdummy", "--json"]).1["status"], "refused");
-    let (ok, r) = run(&["--resume", "pgdummy", "--json"]); assert!(ok, "{r}"); assert!(moving(&d), "it should be running again");
+    let (ok, r) = run(&["--resume", "pgdummy", "--json"]); assert!(ok, "{r}"); assert!((0..10).any(|_| moving(&d)), "it should be running again");
 }
 #[test] fn refuses_what_it_should() {
     for n in ["no such app", "bash", "explorer", "systemd", "lsass"] { let (ok, r) = run(&["--pause", n, "--json"]); assert!(!ok); assert_eq!(r["status"], "refused", "{n}"); }

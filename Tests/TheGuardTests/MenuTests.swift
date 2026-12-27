@@ -129,6 +129,20 @@ import XCTest
         for a in w.apps { XCTAssertTrue(m.says(.app(a.name)).contains(a.name) && m.says(.app(a.name)).contains(Words.size(UInt64(a.memory_mb) << 20))) }
         let widths = r.map(\.width); XCTAssertEqual(widths, widths.sorted(by: >)); m.key = true; XCTAssertEqual(m.rows().count, 10)
     }
+    /// What belongs to an open group is easy to see: set in, on a tray that holds the group and nothing else.
+    func testAnOpenGroupIsATray() {
+        let (_, m) = menu(.calm); m.grouped = true; m.opened = []; XCTAssertTrue(MenuState.trays(m.rows()).isEmpty)
+        for open in [Set(["ai"]), Set(AppGroup.allCases.map(\.rawValue))] {
+            m.opened = open; let r = m.rows(), t = MenuState.trays(r); XCTAssertEqual(t.count, r.filter { if case .group(_, _, true) = $0.kind { return true }; return false }.count); XCTAssertFalse(t.isEmpty)
+            for (a, b) in zip(t, t.dropFirst()) { XCTAssertGreaterThan(b.top, a.top + a.height) }
+            var y = 4.0; for x in r { XCTAssertEqual(x.top, y + x.lead, accuracy: 0.01); y = x.top + x.height + x.gap }      // as they are drawn
+            for x in r {
+                let held = t.filter { x.top >= $0.top && x.top + x.height <= $0.top + $0.height }, app: Bool = { if case .app = x.kind { return true }; return false }()
+                XCTAssertEqual(x.inset, app ? MenuState.step : 0); if app { XCTAssertEqual(held.count, 1, x.id) } else if !open.contains(String(x.id.dropFirst(2))) { XCTAssertTrue(t.allSatisfy { x.line + 3 < $0.top || x.top > $0.top + $0.height }, x.id) }
+            }
+        }
+        m.grouped = false; XCTAssertTrue(m.rows().allSatisfy { $0.inset == 0 && $0.gap == 0 })
+    }
     /// Never on the row it explains, whichever row that is.
     func testTheNoteNeverCoversItsRow() {
         for scene in StudioMenu.Scene.allCases { for kinds in [false, true] { let (_, m) = menu(scene); m.grouped = kinds; m.opened = Set(AppGroup.allCases.map(\.rawValue)); let r = m.rows(), h = r.last!.top + r.last!.height + 2

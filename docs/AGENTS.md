@@ -22,7 +22,7 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 | `mac_status` | Memory, processor, graphics, heat, and the busiest apps | Yes | Yes. Graphics and heat depend on the hardware |
 | `mac_reports` | This week's crash reports | Grouped and explained | Listed |
 | `mac_history` | The flight recorder | Yes | Yes |
-| `pause_app`, `resume_app` | Asks the person, then freezes or releases an app | Yes | Yes, through a notification. Waits up to a minute for the answer |
+| `pause_app`, `resume_app` | Asks the person, then freezes or releases an app | Yes | Yes, through a notification. Waits up to two minutes for the answer |
 | `claim`, `renew`, `release` | Take turns with other agents, below | Yes, unless sharing is turned off | The same |
 | `send_feedback`, `feedback_status` | Write a report about TheGuard for the person to send, and see what came of it, below | Yes | Yes |
 

@@ -68,24 +68,31 @@ struct Note: Equatable {
 
     struct Row: Identifiable, Equatable {
         enum Kind: Equatable { case app(AppLoad), group(AppGroup, [AppLoad], Bool), more(Int) }
-        let kind: Kind, id: String; var top = 0.0, height = 36.0, line = 0.0, width = 0.0, load = 0, start: Double?
+        let kind: Kind, id: String; var top = 0.0, height = 36.0, line = 0.0, width = 0.0, load = 0, start: Double?, inset = 0.0, lead = 0.0, gap = 0.0      // an open group: how far in its apps are, and the space before and after it
         var spot: Spot { switch kind { case .app(let a): return .app(a.name); case .group(let g, _, _): return .group(g); case .more: return .more } }
     }
-    static let cap = 9
+    static let cap = 9, step = 20.0
+    /// An open group is a tray: its name on top, and its apps set in under it.
+    struct Tray: Identifiable, Equatable { let id: String, top: Double, height: Double }
+    static func trays(_ rows: [Row]) -> [Tray] {
+        var out: [Tray] = [], from: Row?
+        for r in rows { if case .group(_, _, true) = r.kind { from = r }; if r.gap > 0, let g = from { out.append(Tray(id: g.id, top: g.top - 2, height: r.top + r.height + 8 - g.top)); from = nil } }
+        return out
+    }
     func isOpen(_ a: AppLoad) -> Bool { watch.open == a.name }
     func rows() -> [Row] {
         let m = by, total = Double(max(1, watch.totalMB)) / 1024; var out: [Row] = [], y = 4.0
         func rank(_ l: [AppLoad]) -> [AppLoad] { l.sorted { a, b in a.paused != b.paused ? a.paused : (m.of(a), a.memory_mb, b.name) > (m.of(b), b.memory_mb, a.name) } }     // paused ones are waiting for an answer
-        func add(_ a: AppLoad, _ from: Double? = nil) {
-            let w = Lines.width(gb: Double(a.memory_mb) / 1024, total: total), x = max(0, w - 7), open = isOpen(a), h = 36 + x + (open ? 114 + Self.high(story(a)) : 0)
-            out.append(Row(kind: .app(a), id: a.name, top: y, height: h, line: y + (open ? 86 : 32) + x / 2, width: w, load: max(a.cpu_percent, a.gpu_percent), start: from)); y += h
+        func add(_ a: AppLoad, _ from: Double? = nil, last: Bool = false) {
+            let w = Lines.width(gb: Double(a.memory_mb) / 1024, total: total), x = max(0, w - 7), open = isOpen(a), h = 36 + x + (open ? 114 + Self.high(story(a), from == nil ? 0 : Self.step) : 0), gap = last ? 14.0 : 0
+            out.append(Row(kind: .app(a), id: a.name, top: y, height: h, line: y + (open ? 86 : 32) + x / 2, width: w, load: max(a.cpu_percent, a.gpu_percent), start: from, inset: from == nil ? 0 : Self.step, gap: gap)); y += h + gap
         }
         if grouped {
             let kinds = Dictionary(grouping: watch.apps) { AppGroup.of($0.name, path: $0.bundlePath) }, sum = kinds.mapValues { $0.reduce(0) { $0 + m.of($1) } }
             for g in kinds.keys.sorted(by: { a, b in (a == .system ? 0 : 1, sum[a]!, b.rawValue) > (b == .system ? 0 : 1, sum[b]!, a.rawValue) }) {
-                let l = rank(kinds[g]!), open = opened.contains(g.rawValue), at = y + 32
-                out.append(Row(kind: .group(g, l, open), id: "g:" + g.rawValue, top: y, line: at, width: 1.1, load: l.map { max($0.cpu_percent, $0.gpu_percent) }.max() ?? 0)); y += 36
-                if open { for a in l { add(a, at) } }
+                let l = rank(kinds[g]!), open = opened.contains(g.rawValue), lead = open && !out.isEmpty && out.last?.gap == 0 ? 8.0 : 0; y += lead; let at = y + 32
+                out.append(Row(kind: .group(g, l, open), id: "g:" + g.rawValue, top: y, line: at, width: 1.1, load: l.map { max($0.cpu_percent, $0.gpu_percent) }.max() ?? 0, lead: lead)); y += 36
+                if open { for a in l { add(a, at, last: a.name == l.last?.name) } }
             }
         } else {
             let l = rank(watch.apps); for a in l.prefix(more ? 99 : Self.cap) { add(a) }
@@ -101,8 +108,8 @@ struct Note: Equatable {
         if let w = a.why_not { s.append(w) }
         return s
     }
-    static func high(_ s: [String]) -> Double {
-        let box = NSSize(width: 278, height: 400), font: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12)]; var sum = 0.0
+    static func high(_ s: [String], _ inset: Double = 0) -> Double {
+        let box = NSSize(width: 278 - inset, height: 400), font: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12)]; var sum = 0.0
         for t in s { let h = Double((t as NSString).boundingRect(with: box, options: .usesLineFragmentOrigin, attributes: font).height), lines = (h / 14.5).rounded(); sum += max(1.0, lines) * 17.0 }
         return sum
     }
@@ -165,7 +172,7 @@ struct Note: Equatable {
         defer { was = p }; guard let p else { LineField.drag(lines, from: was, to: nil, []); return point(at: nil) }
         let r = rows.first { p.y >= $0.top && p.y < $0.top + $0.height }
         if let r, case .app(let a) = r.kind { point(at: isOpen(a) && p.y > r.top + 36 ? nil : p.x > 276 && (a.paused || a.can_pause) ? .pause(a.name) : isOpen(a) ? nil : .app(a.name)) } else if let r, case .group = r.kind { point(at: r.spot) } else { point(at: nil) }
-        LineField.drag(lines, from: was, to: p, rows.compactMap { r in if case .more = r.kind { return nil }; return .init(r.id, CGPoint(x: 16, y: r.line), CGPoint(x: MenuPanel.width - 16, y: r.line), r.width) })
+        LineField.drag(lines, from: was, to: p, rows.compactMap { r in if case .more = r.kind { return nil }; return .init(r.id, CGPoint(x: 16 + r.inset, y: r.line), CGPoint(x: MenuPanel.width - 16, y: r.line), r.width) })
     }
     func note(_ s: Spot) -> Note? {
         let r = watch.reading, more = "Right-click for more."

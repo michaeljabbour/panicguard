@@ -6,6 +6,8 @@ pub struct State { pub by: By, pub app: Option<String>, pub open: HashSet<Kind>,
 impl State { pub fn new(_: &Settings) -> State { State { by: By::Memory, app: None, open: HashSet::new(), more: false, key: false, sense: None, leaving: false, clip: None } } }
 const CAP: usize = 9;
 const W: f32 = 316.0;
+/// How far in an app sits inside an open group, and the space before and after the group's tray.
+const STEP: f32 = 20.0; const LEAD: f32 = 8.0; const AFTER: f32 = 14.0;
 
 /// One part of the list, and how tall it is.
 enum Row { App(AppView, Option<Kind>), Cord(Kind, Vec<AppView>), More(usize) }
@@ -106,11 +108,15 @@ impl Ui {
     fn list(&mut self, ui: &mut Egui, y: f32, ctx: &egui::Context) -> f32 {
         let o = ui.max_rect().min; let rows = self.rows(); let total = self.v.now.total_mb; let gb = |m: u64| m as f32 / 1024.0;
         let thick = |a: &AppView| lines::width(gb(a.memory_mb), gb(total)); let tall = |s: &Self, r: &Row| match r { Row::App(a, _) => 36.0 + (thick(a) - 7.0).max(0.0) + if s.panel.app.as_ref() == Some(&a.name) { 128.0 } else { 0.0 }, Row::Cord(..) => 36.0, Row::More(_) => 32.0 };
-        let full: f32 = 6.0 + rows.iter().map(|r| tall(self, r)).sum::<f32>(); let room = (self.limit - y - 50.0).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
+        let inside = |i: usize| matches!(rows.get(i), Some(Row::App(_, Some(_)))); let begins = |i: usize| matches!(rows[i], Row::Cord(..)) && inside(i + 1); let ends = |i: usize| inside(i) && !inside(i + 1);
+        let lead = |i: usize| if begins(i) && i > 0 && !ends(i - 1) { LEAD } else { 0.0 }; let after = |i: usize| if ends(i) { AFTER } else { 0.0 };
+        let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 50.0).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r)); inner.set_clip_rect(r.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical().max_height(view).auto_shrink([false, false]).scroll_bar_visibility(if full > view + 1.0 { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden }).show(&mut inner, |ui| {
             let (space, _) = ui.allocate_exact_size(vec2(W, full), Sense::hover()); let mut top = 4.0; let mut order: Vec<Id> = vec![]; let mut cord = None; let shown = self.shown;
-            for row in &rows {
+            for (i, row) in rows.iter().enumerate() {
+                // An open group is a tray: its name on top, and its apps set in under it.
+                top += lead(i); if begins(i) { let n = rows[i + 1..].iter().take_while(|r| matches!(r, Row::App(_, Some(_)))).count(); let high: f32 = rows[i..=i + n].iter().map(|r| tall(self, r)).sum(); ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(8.0, top - 2.0), vec2(W - 16.0, high + 10.0)), 10.0, self.c.wash); }
                 let h = tall(self, row); let key = match row { Row::App(a, _) => a.name.clone(), Row::Cord(k, _) => format!("kind {k:?}"), Row::More(_) => "more".into() }; let id = lines::id(&key);
                 let ty = if self.still { top } else { ctx.animate_value_with_time(Id::unique(("top", &key)), top, 0.18) }; let r = Rect::from_min_size(space.min + vec2(0.0, ty), vec2(W, h));
                 match row {
@@ -118,7 +124,7 @@ impl Ui {
                     Row::Cord(k, l) => { cord = Some(r.top() + 32.0); order.push(self.cord_row(ui, r, *k, l, id, shown)) }
                     Row::More(n) => { let b = self.sized(ui, r.min + vec2(8.0, 2.0), false, 28.0, &if self.panel.more { "Show fewer".to_string() } else { format!("Show {n} more") }, Look::Plain); if b.clicked() { self.panel.more = !self.panel.more } order.push(b.id) }
                 }
-                top += h;
+                top += h + after(i);
             }
             // Up and Down move from row to row, not to the small buttons beside them.
             let at = ctx.memory(|m| m.focused()).and_then(|f| order.iter().position(|i| *i == f)); let step = ctx.input_mut(|i| if i.consume_key(Modifiers::NONE, Key::ArrowDown) { 1i32 } else if i.consume_key(Modifiers::NONE, Key::ArrowUp) { -1 } else { 0 });
@@ -127,26 +133,26 @@ impl Ui {
         y + view
     }
     fn app_row(&mut self, ui: &mut Egui, r: Rect, a: &AppView, id: u64, from: Option<f32>, w: f32, shown: u64) -> Id {
-        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let mid = r.top() + 16.5; let open = self.panel.app.as_ref() == Some(&a.name); let heavy = weight(a, self.v.now.total_mb); let can = a.can_pause || a.paused;
+        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let inset = if from.is_some() { STEP } else { 0.0 }; let mid = r.top() + 16.5; let open = self.panel.app.as_ref() == Some(&a.name); let heavy = weight(a, self.v.now.total_mb); let can = a.can_pause || a.paused;
         let color = if a.paused { c.line } else { match heavy { Level::Critical => c.very, Level::Strained => c.heavy, _ if gb1(a.memory_mb) > 1.0 || load(a) > 4.0 => c.strong, _ => c.line } }; let color = if shown == id && !a.paused && heavy == Level::Fine { c.ink } else { color };
         let value = if !a.paused { self.figure(self.worth(a)) } else if let Some(b) = &a.paused_by { format!("Paused by {b}") } else { format!("Paused, {}", size(a.memory_mb)) };
         let name = format!("{}, {value}{}{}", a.name, match heavy { _ if a.paused => "", Level::Critical => ", very heavy", Level::Strained => ", heavy", _ => "" }, if load(a) >= 1.0 && !a.paused { format!(", working at {}%", load(a)) } else { String::new() });
-        let hit = Rect::from_min_max(pos2(r.left() + 8.0, r.top()), pos2(r.right() - 40.0, r.top() + 36.0)); let space = ctx.memory(|m| m.has_focus(Id::unique(("tg", ("app", id))))) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
+        let hit = Rect::from_min_max(pos2(r.left() + 8.0 + inset, r.top()), pos2(r.right() - 40.0, r.top() + 36.0)); let space = ctx.memory(|m| m.has_focus(Id::unique(("tg", ("app", id))))) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Space));
         let x = self.hit(ui, hit, ("app", id), &name, Role::Button, Some(open), false); if x.has_focus() { ctx.memory_mut(|m| m.set_focus_lock_filter(x.id, egui::EventFilter { vertical_arrows: true, escape: true, ..Default::default() })) }
         if space && can { self.run(&ctx, if a.paused { Do::Resume(a.name.clone()) } else { Do::Pause(a.name.clone()) }) } else if x.clicked() { self.run(&ctx, Do::Hour(a.name.clone())) }
         self.right(&x, |s| s.app_items(&a.name, true, false)); if !open { let near = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 36.0 + (w - 7.0).max(0.0))); self.explain(&x, id, near, |s| s.app_tip(a)); }
-        self.icon(&p, Rect::from_center_size(pos2(r.left() + 24.5, mid), vec2(17.0, 17.0)), a);
+        self.icon(&p, Rect::from_center_size(pos2(r.left() + 24.5 + inset, mid), vec2(17.0, 17.0)), a);
         let mut right = r.right() - 40.0; let vw = width(&p, &value, regular(12.5)); p.text(pos2(right, mid), Align2::RIGHT_CENTER, &value, regular(12.5), c.quiet); right -= vw + 8.0; if !a.paused && heavy != Level::Fine { mark(&p, pos2(right - 5.0, mid), heavy == Level::Critical, color); right -= 16.0 }
-        fit(&p, r.left() + 42.0, mid, &a.name, regular(13.0), c.ink, right - r.left() - 48.0);
+        fit(&p, r.left() + 42.0 + inset, mid, &a.name, regular(13.0), c.ink, right - r.left() - 48.0 - inset);
         if can { let b = Rect::from_center_size(pos2(r.right() - 22.0, mid), vec2(28.0, 26.0)); let word = format!("{} {}", if a.paused { "Resume" } else { "Pause" }, a.name); let q = self.hit(ui, b, ("pause", id), &word, Role::Button, None, true); if a.paused { play(&p, b.center(), c.ink) } else { bars(&p, b.center(), c.ink) }
             if q.clicked() { self.run(&ctx, if a.paused { Do::Resume(a.name.clone()) } else { Do::Pause(a.name.clone()) }) } self.right(&q, |s| s.app_items(&a.name, true, false)); let near = Rect::from_min_max(r.min, pos2(r.right(), r.top() + 36.0)); let on = a.paused; self.explain(&q, id ^ 1, near, |_| Tip { near, title: Some(word), lines: vec![(TipLine::Plain, if on { "It carries on from where it was." } else { "Calls and downloads may drop while it\u{2019}s paused." }.into())], act: "" }); }
         let hour = if open { self.hour(&a.name) } else { None }; let peak = hour.as_ref().map(|h| h.1); let ly = if open { r.top() + 86.0 } else { r.top() + 32.0 + (w - 7.0).max(0.0) / 2.0 };
         let dim = if shown != id && self.tip_is_row(shown) { 0.35 } else { 1.0 };
-        self.lines.push(Line { id, a: pos2(r.left() + 16.0, ly), b: pos2(r.right() - 16.0, ly), width: w, color: color.gamma_multiply(dim), swing: if self.set.movement { lines::swing(load(a)) } else { 0.0 }, held: a.paused, felt: Some(Felt { at: (W - 38.0) / (W - 32.0), size: vec2(28.0, 11.0), color: c.felt }),
+        self.lines.push(Line { id, a: pos2(r.left() + 16.0 + inset, ly), b: pos2(r.right() - 16.0, ly), width: w, color: color.gamma_multiply(dim), swing: if self.set.movement { lines::swing(load(a)) } else { 0.0 }, held: a.paused, felt: Some(Felt { at: (W - 38.0 - inset) / (W - 32.0 - inset), size: vec2(28.0, 11.0), color: c.felt }),
             bead: (!self.uses(&a.name).is_empty()).then_some(c.ink), trend: hour.map(|h| h.0), height: 42.0, from, ..Default::default() });
         if open {
-            let o = r.min + vec2(16.0, 92.0); p.text(o + vec2(0.0, 8.0), Align2::LEFT_CENTER, peak.map_or("No history for it yet".into(), |m| format!("Last hour, highest {}", size(m))), regular(12.0), c.quiet); let share = a.memory_mb * 100 / self.v.now.total_mb.max(1);
-            let story = if share >= 25 { format!("Using {share}% of the memory.") } else if load(a) >= 50.0 { format!("Using {}% of the {}.", load(a), if a.gpu_percent > a.cpu_percent { "graphics" } else { "processor" }) } else { format!("{}% CPU{}. Nothing to worry about.", a.cpu_percent, self.v.now.gpu_percent.map_or(String::new(), |_| format!(", {}% GPU", a.gpu_percent))) }; fit(&p, o.x, o.y + 31.0, &story, regular(12.0), c.ink, W - 32.0);
+            let o = r.min + vec2(16.0 + inset, 92.0); p.text(o + vec2(0.0, 8.0), Align2::LEFT_CENTER, peak.map_or("No history for it yet".into(), |m| format!("Last hour, highest {}", size(m))), regular(12.0), c.quiet); let share = a.memory_mb * 100 / self.v.now.total_mb.max(1);
+            let story = if share >= 25 { format!("Using {share}% of the memory.") } else if load(a) >= 50.0 { format!("Using {}% of the {}.", load(a), if a.gpu_percent > a.cpu_percent { "graphics" } else { "processor" }) } else { format!("{}% CPU{}. Nothing to worry about.", a.cpu_percent, self.v.now.gpu_percent.map_or(String::new(), |_| format!(", {}% GPU", a.gpu_percent))) }; fit(&p, o.x, o.y + 31.0, &story, regular(12.0), c.ink, W - 32.0 - inset);
             let mut bx = o.x - 8.0; if self.helper().is_some() { let b = self.sized(ui, pos2(bx, o.y + 47.0), false, 26.0, "Ask about it", Look::Plain); if b.clicked() { self.run(&ctx, Do::Ask) } bx = b.rect.right() + 6.0 }
             if can || a.protected { let (on, word) = (a.protected, if a.protected { "Allow pausing it" } else { "Never pause it" }); if self.sized(ui, pos2(bx, o.y + 47.0), false, 26.0, word, Look::Plain).clicked() { self.run(&ctx, Do::Protect(a.name.clone(), !on)) } }
         }
@@ -158,10 +164,10 @@ impl Ui {
         let hit = Rect::from_min_max(pos2(r.left() + 8.0, r.top()), pos2(r.right() - 8.0, r.top() + 36.0)); let x = self.hit(ui, hit, ("kind", id), &format!("{}, {}, {value}", k.title(), finish::count(l.len(), "app", "apps").to_lowercase()), Role::Button, Some(open), false);
         if x.has_focus() { ctx.memory_mut(|m| m.set_focus_lock_filter(x.id, egui::EventFilter { vertical_arrows: true, escape: true, ..Default::default() })) } if x.clicked() { self.run(&ctx, Do::Kind(k)) } self.right(&x, |s| s.kind_items(k));
         let n = l.len(); self.explain(&x, id, hit, |_| Tip { near: hit, title: None, lines: vec![(TipLine::Thick(1.6), if n == 1 { "One line, for one app".into() } else { format!("{n} lines twisted together, one for each app") }), (TipLine::Thick(4.0), format!("Together they hold {} of memory", size(held)))], act: if open { "Click to close. Right-click for more." } else { "Click to open. Right-click for more." } });
-        let w = fit(&p, r.left() + 16.0, mid, k.title(), medium(13.0), c.ink, 150.0); for (i, a) in l.iter().take(4).enumerate() { let b = Rect::from_center_size(pos2(r.left() + 32.0 + w + i as f32 * 11.0, mid), vec2(15.0, 15.0)); p.rect_filled(b.expand(1.5), 5.0, c.ground); self.icon(&p, b, a); }
+        let w = fit(&p, r.left() + 16.0, mid, k.title(), medium(13.0), c.ink, 150.0); for (i, a) in l.iter().take(if open { 0 } else { 4 }).enumerate() { let b = Rect::from_center_size(pos2(r.left() + 32.0 + w + i as f32 * 11.0, mid), vec2(15.0, 15.0)); p.rect_filled(b.expand(1.5), 5.0, c.ground); self.icon(&p, b, a); }
         p.text(pos2(r.right() - 40.0, mid), Align2::RIGHT_CENTER, value, regular(12.5), c.quiet); let turn = if self.still { open as u8 as f32 } else { ctx.animate_bool_with_time(x.id.with("turn"), open, 0.2) }; chevron(&p, pos2(r.right() - 22.0, mid), turn, c.quiet);
-        let busy = l.iter().map(load).fold(0.0, f32::max); let dim = if shown != 0 && shown != id && self.tip_is_row(shown) { 0.3 } else if open { 0.4 } else { 0.9 };
-        self.lines.push(Line { id, a: pos2(r.left() + 16.0, r.top() + 32.0), b: pos2(r.right() - 16.0, r.top() + 32.0), width: 1.1, color: if shown == id { c.ink } else { c.strong }.gamma_multiply(dim), swing: if open || !self.set.movement { 0.12 } else { lines::swing(busy) * 0.8 }, strands: n.clamp(1, 6), twist: !open, bead: (!open && l.iter().any(|a| !self.uses(&a.name).is_empty())).then_some(c.ink), ..Default::default() }); x.id
+        let busy = l.iter().map(load).fold(0.0, f32::max); let dim = if shown != 0 && shown != id && self.tip_is_row(shown) { 0.3 } else { 0.9 };
+        if !open { self.lines.push(Line { id, a: pos2(r.left() + 16.0, r.top() + 32.0), b: pos2(r.right() - 16.0, r.top() + 32.0), width: 1.1, color: if shown == id { c.ink } else { c.strong }.gamma_multiply(dim), swing: if !self.set.movement { 0.12 } else { lines::swing(busy) * 0.8 }, strands: n.clamp(1, 6), twist: true, bead: l.iter().any(|a| !self.uses(&a.name).is_empty()).then_some(c.ink), ..Default::default() }) }; x.id      // open, its strands are the apps' own lines
     }
     fn panel_keys(&mut self, ctx: &egui::Context) {
         if self.menu.is_some() || self.question.is_some() { return }
