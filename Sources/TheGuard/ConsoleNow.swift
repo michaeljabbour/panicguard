@@ -103,19 +103,23 @@ struct ConsoleNow: View {
 
     // MARK: a bundle
 
-    private func label(_ x: Bundle256, _ plan: HarpPlan, _ i: Int, dim: Bool) -> some View {
-        let a = model.past || x.isRest ? nil : load(x), held = a?.paused == true, rag = a?.rag ?? Loads.rag(memory: x.isRest ? 0 : x.mb * 100 / max(1, totalMB), cpu: 0, gpu: 0), can = a != nil && (held || a!.can_pause), list = acts(x)
-        return HStack(spacing: 8) {
+    private func face(_ x: Bundle256, _ rag: Rag, held: Bool, can: Bool, dim: Bool, pushed: Bool) -> some View {
+        HStack(spacing: 8) {
             HStack(spacing: 5) { Text(x.name).fontWeight(.medium).foregroundStyle(dim ? p.quiet : p.ink); if rag != .green { Image(systemName: rag == .red ? "octagon.fill" : "triangle.fill").font(.system(size: 8)).foregroundStyle(p.color(rag)) } }
             Text(held ? "Paused" : size(x.mb)).foregroundStyle(p.quiet).monospacedDigit()
             if can { Button { toggle(x) } label: { Image(systemName: held ? "play.fill" : "pause.fill").font(.system(size: 10)).frame(width: 28, height: HarpPlan.labelHeight).contentShape(Rectangle()) }.buttonStyle(.plain).focusable(false).padding(.leading, -4).help(held ? "Lets \(x.name) carry on" : "Pausing \(x.name) keeps its windows. Calls and downloads may drop.").accessibilityHidden(true) }
         }
         .lineLimit(1).fixedSize().frame(height: HarpPlan.labelHeight).padding(.horizontal, 3).offset(x: -3)
-        .background(plan.pushed[i] ? p.ground : .clear, in: RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(p.ink, lineWidth: focus == x.name ? 2 : 0).offset(x: -3)).contentShape(Rectangle())
+        .background(pushed ? p.ground : .clear, in: RoundedRectangle(cornerRadius: 5)).overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(p.ink, lineWidth: focus == x.name ? 2 : 0).offset(x: -3)).contentShape(Rectangle())
+    }
+    private func label(_ x: Bundle256, _ plan: HarpPlan, _ i: Int, dim: Bool) -> some View {
+        let a = model.past || x.isRest ? nil : load(x), held = a?.paused == true, rag = a?.rag ?? Loads.rag(memory: x.isRest ? 0 : x.mb * 100 / max(1, totalMB), cpu: 0, gpu: 0), can = a != nil && (held || a!.can_pause), list = acts(x)
+        let weight: String = rag == .green ? "" : rag == .red ? ", very heavy" : ", heavy", spoken: String = "\(held ? "Paused, " : "")\(size(x.mb))\(weight)\(model.follow == x.name ? ", followed" : "")"
+        return face(x, rag, held: held, can: can, dim: dim, pushed: plan.pushed[i])
         .onHover { over = $0 ? x.name : over == x.name ? nil : over }.onTapGesture { follow(x) }
         .focusable().focusEffectDisabled().focused($focus, equals: x.name)
         .onKeyPress(.space) { if can { toggle(x) }; return .handled }.onKeyPress(.return) { follow(x); return .handled }
-        .accessibilityElement(children: .ignore).accessibilityLabel(x.name).accessibilityValue((held ? "Paused, " : "") + size(x.mb) + (rag == .green ? "" : rag == .red ? ", very heavy" : ", heavy") + (model.follow == x.name ? ", followed" : ""))
+        .accessibilityElement(children: .ignore).accessibilityLabel(x.name).accessibilityValue(spoken)
         .accessibilityHint(x.words).accessibilityAddTraits(.isButton).accessibilityAction { follow(x) }
         .modifier(MenuIf(on: !x.isRest, acts: list) { run($0, x) })
     }

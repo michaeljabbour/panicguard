@@ -43,7 +43,7 @@ final class MomentTests: XCTestCase {
         XCTAssertEqual(Moment.replay(from: 0, after: 0), 0); XCTAssertEqual(Moment.replay(from: 0, after: 5)!, 0.5, accuracy: 1e-9); XCTAssertNotNil(Moment.replay(from: 0, after: 9.99)); XCTAssertNil(Moment.replay(from: 0, after: 10)); XCTAssertNil(Moment.replay(from: 0.5, after: 5))
     }
     func testThinningKeepsSpikesAndGaps() {
-        let from = Date(timeIntervalSince1970: 0), all = (0..<5000).map { i in Sample(Reading(time: Date(timeIntervalSince1970: Double(i * 5)), freePercent: 70, cpu: i == 2345 ? 99 : 10)) }.filter { !(10_000..<15_000).contains($0.t) }
+        let from = Date(timeIntervalSince1970: 0), all: [Sample] = (0..<5000).map { (i: Int) -> Sample in Sample(Reading(time: Date(timeIntervalSince1970: Double(i * 5)), freePercent: 70, cpu: i == 2345 ? 99 : 10)) }.filter { !(10_000..<15_000).contains($0.t) }
         let t = Moment.thin(all, from: from, to: Date(timeIntervalSince1970: 25_000), n: 240); XCTAssertLessThanOrEqual(t.count, 241); XCTAssertFalse(t.contains { (10_100..<15_000).contains($0.t) })
         XCTAssertEqual(Moment.thin(all.filter { $0.t < 12_000 } + [Sample(Reading(time: Date(timeIntervalSince1970: 15_003), freePercent: 1, cpu: 99))], from: from, to: Date(timeIntervalSince1970: 25_000)).map(\.c).max(), 99)
     }
