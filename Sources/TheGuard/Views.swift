@@ -91,7 +91,7 @@ struct AlertCard: View {
                     Quiet(text: text.1)
                 }
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine).accessibilityActions { ForEach(Offers.alert(watch)) { a in Button(a.title) { a.run() } } }
+                .accessibilityElement(children: .combine).accessibilityActions { ForEach(Offers.alert(watch).reversed()) { a in Button(a.title) { a.run() } } }
             }.padding(.horizontal, 20).padding(.top, 18)
             CardLine(item: item, model: lines, paused: !watch.paused.isEmpty, moving: lively && !opaque).frame(height: 42)
             HStack(spacing: 8) {

@@ -52,7 +52,7 @@ struct MenuPanel: View {
     }
 }
 
-private struct MenuBody: View {
+struct MenuBody: View {
     @ObservedObject var watch: Watch
     @ObservedObject var state: MenuState
     @Environment(\.palette) private var p
@@ -118,12 +118,15 @@ private struct MenuBody: View {
                 Text(word).font(.system(size: 22, weight: .light)).tracking(-0.5).monospacedDigit().lineLimit(1).fixedSize().modifier(Rolling())
                 HStack(spacing: 4) { Text(name).font(.system(size: 11.5)); if g != .green { Image(systemName: g.symbol).font(.system(size: 7)) } }
             }.foregroundStyle(c).padding(.leading, 8).padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading)
-                .background(on ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
+                .background(on ? Self.sunk(p.finish, g) ? p.deep : p.wash : .clear, in: RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
         }.buttonStyle(.plain).overlay(ring(s)).onHover { state.point(at: $0 ? s : nil) }
             .accessibilityLabel(name).accessibilityValue(state.says(s) + (g == .green ? "" : ", needs attention")).accessibilityAddTraits(on ? .isSelected : [])
             .offers({ state.offer(s) }) { state.anchor(s, $0) }
             .overlay(alignment: .bottomLeading) { if state.hover == s, let n = state.note(s) { NoteCard(note: n).fixedSize().offset(x: s == .heat ? -170 : s == .reading(.gpu) ? -130 : 0, y: n.height + 4) } }
     }
+
+    /// On rust, the lighter tile would leave brass too faint to read, so there the tile is darker instead.
+    static func sunk(_ f: Finish, _ g: Rag) -> Bool { f == .rust && g != .green }
 
     private var senses: some View {
         let s = state.shown, now = state.users(s), last = watch.today.users(s).first, who = Set(now.map(\.app)).count
@@ -228,7 +231,7 @@ private struct MenuBody: View {
                         if a.rag != .green, !a.paused { Image(systemName: a.rag.symbol).font(.system(size: 8)).foregroundStyle(p.color(a.rag)) }
                         Text(state.figure(a)).font(.system(size: 12.5)).foregroundStyle(p.quiet).monospacedDigit().lineLimit(1).fixedSize()
                     }.frame(height: 28).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel(state.says(spot)).accessibilityHint(open ? "Hides its last hour" : "Shows its last hour").accessibilityActions { ForEach(state.offer(spot).filter(\.on)) { x in Button(x.title) { x.run() } } }
+                }.buttonStyle(.plain).accessibilityLabel(state.says(spot)).accessibilityHint(open ? "Hides its last hour" : "Shows its last hour").accessibilityActions { ForEach(state.offer(spot).filter(\.on).reversed()) { x in Button(x.title) { x.run() } } }
                 if a.paused || a.can_pause {
                     Button { state.click(.pause(a.name)) } label: { Image(systemName: a.paused ? "play.fill" : "pause.fill").font(.system(size: 10)).frame(width: 12) }.buttonStyle(SoftButton(height: 26))
                         .accessibilityLabel(state.says(.pause(a.name))).accessibilityHint(a.paused ? "" : "Its calls and downloads may drop")

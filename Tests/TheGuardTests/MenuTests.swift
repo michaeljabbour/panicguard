@@ -1,0 +1,151 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import TheGuard
+@testable import TheGuardCore
+
+/// Drives the real menu, right-click lists and lines, with made-up apps. Nothing is shown, and no real app or setting is touched.
+@MainActor class MadeUp: XCTestCase {
+    private var was: [String: Any] = [:]
+    override func setUp() async throws { was = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); Prefs.d.setVolatileDomain(["grouped": false, "openGroups": "", "protected": [String](), "movement": true, "agent": "Claude Code", "lineSound": false], forName: UserDefaults.argumentDomain)
+        Offers.agents = [Agent(name: "Claude Code", command: "claude", path: "/usr/bin/true", before: [])] }
+    override func tearDown() async throws { Prefs.d.setVolatileDomain(was, forName: UserDefaults.argumentDomain); for k in ["grouped", "openGroups", "protected", "tellAlways"] { Prefs.d.removeObject(forKey: k) }; RightClick.V.instead = nil }
+    func menu(_ s: StudioMenu.Scene) -> (Watch, MenuState) { let w = StudioMenu.watch(s); return (w, MenuState(w)) }
+    func wait(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+}
+
+@MainActor final class ActionTableTests: MadeUp {
+    /// The names on the drawing, once, so a change to the contract is a choice and not an accident.
+    func testTheTableSaysWhatTheDrawingSays() {
+        XCTAssertEqual(ActionTable.rows.map(\.part), ActionRow.Part.allCases)
+        XCTAssertEqual(ActionTable.rows.map(\.rightClick), ["Open, Console, Snooze, Settings, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Open every kind, Close every kind, Show as one list", "Rank, Show its history, Open Activity Monitor",
+            "Show today\u{2019}s uses, Change access, Tell me every time", "Pause, Ask, Show in Finder, Never pause, Quit", "Put it first, Ask it to use less, Hold it, Never let it bid", "Go to this moment, Replay from here, Ask, Copy", "Go to this moment, Replay from here, Ask, Copy", "Ask, Show in Finder, Copy the report", "Snooze for an hour, Open the console"])
+        for r in ActionTable.rows { XCTAssertFalse(r.point.isEmpty || r.click.isEmpty || r.keys.isEmpty, r.name); if let i = r.more.firstIndex(where: \.quits) { XCTAssertEqual(i, r.more.count - 1, "\(r.name): Quit is last") } }
+    }
+    /// Every row that lives in the menu, on the mark or on an alert: what the real right-click offers, in order, and what pointing, clicking and the keyboard really do.
+    func testEveryRowDoesWhatTheTableSays() {
+        for row in ActionTable.rows {
+            let (w, m) = menu(.strain); w.trend = [1, 2, 3]
+            func same(_ l: [PartAction], _ line: UInt = #line) {
+                XCTAssertEqual(l.map(\.deed), row.more, row.name, line: line)
+                // The menu made from it is the same list, with Quit last and in a colour of its own.
+                let made = ActionMenu.make(l, dark: true).items.filter { !$0.isSeparatorItem }; XCTAssertEqual(made.compactMap { $0.representedObject as? String }, row.more.map(\.rawValue), line: line)
+                for (i, x) in made.enumerated() where Deed(rawValue: x.representedObject as! String)!.quits { XCTAssertEqual(i, made.count - 1); XCTAssertNotNil(x.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)) }
+            }
+            /// Pointing says something and changes nothing.
+            func points(_ s: MenuState.Spot, _ words: String...) { let before = (w.open, m.by, m.shown, m.opened, w.paused, w.apps); let n = m.note(s); XCTAssertNotNil(n, row.name); for x in words { XCTAssertTrue(n!.lines.contains { $0.text.contains(x) }, "\(x) in \(n!)") }
+                m.point(at: s); wait(0.4); XCTAssertEqual(m.hover, s); XCTAssertTrue(before.0 == w.open && before.1 == m.by && before.2 == m.shown && before.3 == m.opened && before.4 == w.paused && before.5 == w.apps, "\(row.name): pointing changed something") }
+            switch row.part {
+            case .mark:
+                var opened = 0; same(Offers.mark(w, open: { opened += 1 }, settings: {})); Offers.mark(w, open: { opened += 1 }, settings: {})[0].run(); XCTAssertEqual(opened, 1)
+                XCTAssertTrue(Words.mark(.calm, paused: [], []).hasPrefix("Your Mac is fine."))
+            case .line:
+                points(.app("Music"), "Thickness: 9.6 GB", "Movement: 14%", "Bead"); same(m.offer(.app("Music")))
+                m.click(.app("Music")); XCTAssertEqual(w.open, "Music"); m.click(.app("Music")); XCTAssertNil(w.open)
+                XCTAssertTrue(m.press(.down)); XCTAssertEqual(m.cursor, .app("Music")); _ = m.press(.down); XCTAssertEqual(m.cursor, .app("Preview")); _ = m.press(.up); _ = m.press(.enter); XCTAssertEqual(w.open, "Music"); _ = m.press(.escape); XCTAssertNil(w.open)
+            case .pauseButton:
+                points(.pause("Music"), "Calls and downloads may drop"); same(m.offer(.pause("Music")))
+                m.click(.pause("Music")); XCTAssertEqual(w.paused.map(\.name), ["Music"]); m.click(.pause("Music")); XCTAssertTrue(w.paused.isEmpty)
+                m.cursor = .app("Music"); XCTAssertTrue(m.press(.space)); XCTAssertEqual(w.paused.count, 1)
+            case .cord:
+                m.grouped = true; let g = MenuState.Spot.group(.creative); points(g, "one app", "9.6 GB"); same(m.offer(g))
+                m.click(g); XCTAssertTrue(m.rows().contains { $0.id == "Music" }); m.cursor = g; _ = m.press(.enter); XCTAssertFalse(m.rows().contains { $0.id == "Music" })
+                let o = m.offer(g); o[0].run(); XCTAssertEqual(m.rows().filter { if case .app = $0.kind { return true }; return false }.count, w.apps.count); o[1].run(); XCTAssertTrue(m.opened.isEmpty); o[2].run(); XCTAssertFalse(m.grouped)
+            case .reading:
+                for (k, x, words) in [(Press.one, Measure.memory, "GB in use"), (.two, .cpu, "64% of the processor"), (.three, .gpu, "38% of the graphics")] {
+                    points(.reading(x), words); same(m.offer(.reading(x))); m.click(.reading(x)); XCTAssertEqual(m.by, x); m.picked = nil; XCTAssertTrue(m.press(k)); XCTAssertEqual(m.picked, x) }
+            case .sense:
+                for s in MenuState.senses { points(.sense(s)); same(m.offer(.sense(s))); m.click(.sense(s)); XCTAssertEqual(m.shown, s) }
+                m.sense = nil; m.cursor = .heat; _ = m.press(.tab); _ = m.press(.enter); XCTAssertEqual(m.sense, .microphone)
+                m.offer(.sense(.screen))[0].run(); XCTAssertTrue(m.day && m.shown == .screen)
+                m.offer(.sense(.screen))[2].run(); XCTAssertTrue(w.always(.screen)); XCTAssertTrue(m.offer(.sense(.screen))[2].ticked); m.offer(.sense(.screen))[2].run(); XCTAssertFalse(w.always(.screen))
+            case .alert:
+                var console = 0; w.openConsole = { console += 1 }; let l = Offers.alert(w); same(l); l[0].run(); XCTAssertNotNil(w.snoozedUntil); l[1].run(); XCTAssertEqual(console, 1)
+            case .bundle: same(Offers.app(w.apps[0], w))          // the console uses this same list
+            case .turn, .record, .crash, .report: break           // the console's own tests hold these to the table
+            }
+        }
+    }
+    func testQuitAlwaysAsksAndNeverDoesAnythingFirst() {
+        let (w, m) = menu(.strain); m.offer(.app("Music")).last!.run()
+        guard case .quit(let p)? = w.alerts.last?.kind else { return XCTFail("no question") }
+        XCTAssertEqual(p.name, "Music"); XCTAssertEqual(w.alerts.count, 1); XCTAssertTrue(w.quitting.isEmpty)
+        m.offer(.app("Music")).last!.run(); XCTAssertEqual(w.alerts.count, 1, "asked once")
+        let (h, n) = menu(.paused); n.offer(.app("Music")).last!.run(); guard case .paused? = h.alerts.last?.kind, h.alerts.last!.confirming else { return XCTFail("a paused app asks too") }
+    }
+    func testProtectedAppsCantBePausedAndPartsOfMacOSCantBeQuit() {
+        let (w, m) = menu(.calm); let t = m.offer(.app("Terminal"))[0]; XCTAssertEqual(t.title, "Pause"); XCTAssertFalse(t.on); XCTAssertFalse(t.tip.isEmpty)
+        m.click(.pause("Terminal")); m.cursor = .app("Terminal"); _ = m.press(.space); XCTAssertTrue(w.paused.isEmpty)
+        for n in ["Finder", "WindowServer", "Spotlight"] { m.more = true; XCTAssertFalse(m.offer(.app(n)).last!.on, n) }; XCTAssertTrue(m.offer(.app("Terminal")).last!.on)
+    }
+    /// The keyboard reaches everything the pointer can, and can open the right-click list of whatever it is on.
+    func testTabGoesEverywhereAndComesRound() {
+        let (_, m) = menu(.asks); m.day = true; let all = m.spots(); var seen: [MenuState.Spot] = []
+        for _ in all { _ = m.press(.tab); seen.append(m.cursor!) }; XCTAssertEqual(seen, all); XCTAssertEqual(Set(all).count, all.count); _ = m.press(.tab); XCTAssertEqual(m.cursor, all[0]); _ = m.press(.tab, back: true); XCTAssertEqual(m.cursor, all.last)
+        for s in all { XCTAssertFalse(m.says(s).isEmpty, "\(s)") }; XCTAssertTrue(all.contains(.deny) && all.contains(.allow) && all.contains(.access))
+        let v = RightClick.V(); v.offer = { m.offer(.app("Music")) }; m.anchor(.app("Music"), v); var shown: [String] = []; RightClick.V.instead = { shown = $0.items.compactMap { $0.representedObject as? String } }
+        m.cursor = .app("Music"); XCTAssertTrue(m.press(.more)); XCTAssertEqual(shown, ActionTable[.line].more.map(\.rawValue))
+    }
+    func testEscapeLowersFirstThenCloses() { let (w, m) = menu(.strain); var closed = 0; m.close = { closed += 1 }; m.key = true; w.open = "Music"; _ = m.press(.escape); XCTAssertFalse(m.key); XCTAssertNil(w.open); XCTAssertEqual(closed, 0); _ = m.press(.escape); XCTAssertEqual(closed, 1) }
+}
+
+@MainActor final class MenuTests: MadeUp {
+    func testRowsAre36TallAndSaySoInWords() {
+        let (w, m) = menu(.calm); let r = m.rows().filter { if case .app = $0.kind { return true }; return false }; XCTAssertEqual(r.count, 9); XCTAssertTrue(r.allSatisfy { $0.height == 36 && $0.line > $0.top && $0.line < $0.top + 36 })
+        for a in w.apps { XCTAssertTrue(m.says(.app(a.name)).contains(a.name) && m.says(.app(a.name)).contains(Words.size(UInt64(a.memory_mb) << 20))) }
+        let widths = r.map(\.width); XCTAssertEqual(widths, widths.sorted(by: >)); m.key = true; XCTAssertEqual(m.rows().count, 10)
+    }
+    /// Never on the row it explains, whichever row that is.
+    func testTheNoteNeverCoversItsRow() {
+        for scene in StudioMenu.Scene.allCases { for kinds in [false, true] { let (_, m) = menu(scene); m.grouped = kinds; m.opened = Set(AppGroup.allCases.map(\.rawValue)); let r = m.rows(), h = r.last!.top + r.last!.height + 2
+            for x in r { guard let n = m.note(x.spot) else { continue }; let y = MenuNote.top(x, n, h); XCTAssertTrue(y >= x.top + x.height || y + n.height <= x.top, "\(scene) \(x.id)"); XCTAssertTrue(n.hint.contains("Click") && n.hint.contains("Right-click")) } } }
+    }
+    func testANoteWaitsAThirdOfASecond() { let (_, m) = menu(.calm); m.point(at: .app("Mail")); wait(0.2); XCTAssertNil(m.hover); wait(0.25); XCTAssertEqual(m.hover, .app("Mail")); m.point(at: nil); wait(0.2); XCTAssertNil(m.hover) }
+    func testCrossingALinePlucksItAndPassingBesideItDoesNot() {
+        let (_, m) = menu(.calm); let r = m.rows(), y = r[2].line; _ = m.lines.slot(r[2].id)
+        m.move(CGPoint(x: 100, y: y - 6), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y - 2), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y + 3), r); XCTAssertFalse(m.lines.resting)
+    }
+    func testKindsAddUpAndTheChoiceIsRemembered() {
+        let (w, m) = menu(.calm); m.grouped = true; var sum = 0; for r in m.rows() { if case .group(_, let l, _) = r.kind { sum += l.reduce(0) { $0 + $1.memory_mb } } }; XCTAssertEqual(sum, w.apps.reduce(0) { $0 + $1.memory_mb })
+        guard case .group(.system, _, _)? = m.rows().last?.kind else { return XCTFail("macOS goes last") }
+        Prefs.d.setVolatileDomain([:], forName: UserDefaults.argumentDomain); m.opened = ["ai"]; m.grouped = false; XCTAssertFalse(MenuState(w).grouped); m.grouped = true; let again = MenuState(w); XCTAssertTrue(again.grouped); XCTAssertEqual(again.opened, ["ai"])
+        m.click(.group(.developer)); let from = m.rows().first { $0.id == "Xcode" }!; XCTAssertEqual(from.start, m.rows().first { $0.id == "g:developer" }!.line, "it parts from the cord")
+    }
+    func testSaysWhoPausedIt() {
+        let (w, m) = menu(.agent); XCTAssertEqual(m.figure(w.apps[0]), "Paused by Claude"); XCTAssertTrue(m.story(w.apps[0]).contains("Paused by Claude."))
+        let (v, n) = menu(.paused); XCTAssertEqual(n.figure(v.apps[0]), "Paused, 9.6 GB"); n.click(.pause("Music")); XCTAssertFalse(v.apps[0].paused); XCTAssertEqual(n.figure(v.apps[0]), "9.6 GB")
+    }
+    func testBeadsFollowWhoIsWatching() { let (w, m) = menu(.strain); XCTAssertEqual(w.apps.filter { !m.beads($0).isEmpty }.map(\.name), ["Music"]); w.access = []; XCTAssertTrue(w.apps.allSatisfy { m.beads($0).isEmpty }) }
+    /// The tile behind a chosen reading must not make its words hard to read.
+    func testReadableOnTheTile() {
+        for f in Finish.allCases { let c = f.colors
+            func over(_ s: Int) -> UInt32 { let a = Double((c.ink >> UInt32(s)) & 255), b = Double((c.ground >> UInt32(s)) & 255); return UInt32((b + (a - b) * c.wash).rounded()) << UInt32(s) }
+            let tile = over(16) | over(8) | over(0); for (n, x, g) in [("ink", c.ink, Rag.green), ("heavy", c.heavy, .amber), ("very heavy", c.veryHeavy, .red)] { XCTAssertGreaterThanOrEqual(Finish.contrast(x, MenuBody.sunk(f, g) ? c.deep : tile), 4.5, "\(f) \(n)") }
+            for (n, x) in [("ink", c.ink), ("quiet", c.quiet)] { XCTAssertGreaterThanOrEqual(Finish.contrast(x, c.card), 4.5, "\(f) \(n) on a note") } }
+    }
+    func testEveryStateHasItsOwnShape() { XCTAssertEqual(Set([Rag.green, .amber, .red].map(\.symbol)).count, 3); XCTAssertEqual(Set([Rag.green, .amber, .red].map(\.word)).count, 3) }
+}
+
+@MainActor final class LineModelTests: XCTestCase {
+    let t0 = Date(timeIntervalSinceReferenceDate: 1000)
+    func line(_ id: String = "a", swing: Double = 4.6, y: Double = 50) -> LineSpec { LineSpec(id: id, from: CGPoint(x: 0, y: y), to: CGPoint(x: 284, y: y), width: 2, color: .white, swing: swing) }
+    func reach(_ m: LineModel, _ l: LineSpec, _ t: Date, still: Bool = false) -> Double { m.points(l, at: t, still: still).map { abs($0.y - l.from.y) }.max()! }
+    func play(_ m: LineModel, _ l: LineSpec, from: Double, for s: Double) -> Date { var t = t0.addingTimeInterval(from); for i in 0...Int(s * 30) { t = t0.addingTimeInterval(from + Double(i) / 30); m.step(to: t, [l], still: false) }; return t }
+
+    func testFeltStopsALineInUnderHalfASecondAndLiftingItSetsItOff() {
+        let m = LineModel(); var l = line(); _ = play(m, l, from: 0, for: 1); l.felt = true; var t = play(m, l, from: 1, for: 0.47)
+        XCTAssertGreaterThan(m.felt("a"), 0.95); XCTAssertLessThan((0..<30).map { reach(m, l, t.addingTimeInterval(Double($0) / 30)) }.max()!, 0.15, "still")
+        l.felt = false; l.swing = 0.12; t = play(m, l, from: 1.5, for: 0.2); XCTAssertGreaterThan(reach(m, l, t), 1, "it springs back"); XCTAssertFalse(m.resting)
+    }
+    func testAnIdleLineIsStillAndABusyOneIsLiveliest() { let m = LineModel(); let s = [0, 9, 60].map { p -> Double in let l = line("l\(p)", swing: Lines.swing(load: Double(p))); m.step(to: t0, [l], still: false); return (0..<90).map { reach(m, l, t0.addingTimeInterval(Double($0) / 30)) }.max()! }; XCTAssertLessThan(s[0], 0.15); XCTAssertLessThan(s[0], s[1]); XCTAssertLessThan(s[1], s[2]) }
+    func testItsOwnLineRisesIntoTheChartAndComesDownAgain() {
+        let m = LineModel(); var l = line(swing: 0); l.height = 44; _ = play(m, l, from: 0, for: 0.2); l.trend = (0..<40).map { Double($0) / 39 }; var t = play(m, l, from: 0.2, for: 1); XCTAssertEqual(m.points(l, at: t, still: false).last!.y, 6, accuracy: 1)
+        l.trend = nil; t = play(m, l, from: 1.2, for: 0.1); let mid = m.points(l, at: t, still: false).last!.y; XCTAssertTrue(mid > 8 && mid < 48, "on its way down, not gone at once: \(mid)"); t = play(m, l, from: 1.3, for: 1); XCTAssertEqual(m.points(l, at: t, still: false).last!.y, 50, accuracy: 0.5)
+    }
+    func testALineSetsOutFromItsCord() { let m = LineModel(); var l = line(swing: 0, y: 90); l.glides = true; l.start = 30; m.step(to: t0, [l], still: false); XCTAssertEqual(m.points(l, at: t0, still: false)[0].y, 30, accuracy: 1); let t = play(m, l, from: 0, for: 0.6); XCTAssertEqual(m.points(l, at: t, still: false)[0].y, 90, accuracy: 0.5) }
+    /// Reduce Motion: nothing swings, slides or springs, and the chart, the felt and the place are all there at once.
+    func testWithReduceMotionNothingMovesAndNothingIsLost() {
+        let m = LineModel(); var l = line(); l.glides = true; l.start = 10; l.height = 44; m.step(to: t0, [l], still: true); XCTAssertEqual(reach(m, l, t0, still: true), 0)
+        l.trend = (0..<40).map { Double($0) / 39 }; l.felt = true; m.step(to: t0.addingTimeInterval(0.03), [l], still: true); let a = m.points(l, at: t0.addingTimeInterval(0.03), still: true), b = m.points(l, at: t0.addingTimeInterval(9), still: true); XCTAssertEqual(a, b); XCTAssertEqual(a.last!.y, 6, accuracy: 0.01); XCTAssertEqual(m.felt("a"), 1)
+    }
+}

@@ -19,7 +19,7 @@ final class LineModel {
     private struct Ease { var felt = 0.0, rise = 0.0, swing = 0.0, lifting = false, y: Double?, chart: [Double]? }
     private var ease: [Int: Ease] = [:]
     private let began = Date()
-    private(set) var settling = false
+    private(set) var settling = false, frames = 0
     private var buffer = [Float](repeating: 0, count: Lines.points)
     var resting: Bool { kernel.resting && !settling }
 
@@ -27,7 +27,7 @@ final class LineModel {
     func pluck(_ id: String, at: Double, pull: Double = 6) { let s = slot(id); if (ease[s]?.felt ?? 0) < 0.5 { kernel.pluck(s, at: Float(at), pull: Float(pull)) } }
     /// Moves everything on to `now`. With `still`, every change is finished at once.
     func step(to now: Date, _ lines: [LineSpec], still: Bool) {
-        let dt = min(0.1, max(0, now.timeIntervalSince(last ?? now))); last = now
+        let dt = min(0.1, max(0, now.timeIntervalSince(last ?? now))); last = now; frames += 1
         let here = Set(lines.map(\.id)); for (k, s) in slots where !here.contains(k) { slots[k] = nil; ease[s] = nil; kernel.still(s); free.append(s) }
         settling = false
         for l in lines {

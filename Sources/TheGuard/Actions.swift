@@ -146,7 +146,8 @@ struct RightClick: NSViewRepresentable {
 private struct Offered: ViewModifier {
     let offer: () -> [PartAction], made: (RightClick.V) -> Void
     @Environment(\.palette) private var p
-    func body(content: Content) -> some View { content.overlay(RightClick(dark: p.finish.isDark, offer: offer, made: made)).accessibilityActions { ForEach(offer().filter(\.on)) { a in Button(a.title) { a.run() } } } }
+    // SwiftUI hands them to VoiceOver last first, so they're given to it backwards. --check-menu listens to what comes out.
+    func body(content: Content) -> some View { content.overlay(RightClick(dark: p.finish.isDark, offer: offer, made: made)).accessibilityActions { ForEach(offer().filter(\.on).reversed()) { a in Button(a.title) { a.run() } } } }
 }
 extension View {
     /// A right-click, and the same things for VoiceOver.
@@ -202,7 +203,9 @@ struct Note: Equatable {
     let lines = LineModel()
     private var anchors: [Spot: () -> RightClick.V?] = [:], wait: DispatchWorkItem?, wanted: Spot?, was: CGPoint?
 
-    init(_ w: Watch) { watch = w; grouped = Prefs.d.bool(forKey: "grouped"); opened = Set((Prefs.d.string(forKey: "openGroups") ?? "").split(separator: ",").map(String.init)) }
+    /// The one on screen, for the check that clicks and types in the real menu.
+    static weak var latest: MenuState?
+    init(_ w: Watch) { defer { Self.latest = self }; watch = w; grouped = Prefs.d.bool(forKey: "grouped"); opened = Set((Prefs.d.string(forKey: "openGroups") ?? "").split(separator: ",").map(String.init)) }
     /// A closed menu starts afresh, apart from how the apps are gathered.
     func reset() { picked = nil; sense = nil; day = false; key = false; more = false; cursor = nil; point(at: nil); hover = nil }
 
@@ -293,6 +296,7 @@ struct Note: Equatable {
         default: return []
         }
     }
+    func view(_ s: Spot) -> NSView? { anchors[s]?() }
     func anchor(_ s: Spot, _ v: RightClick.V) { anchors[s] = { [weak v] in v } }
 
     // MARK: point
