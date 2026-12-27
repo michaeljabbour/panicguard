@@ -37,18 +37,22 @@ struct AgentTurns: View {
         .onChange(of: state.turns.map(\.id)) { _, ids in if let x = picked, !ids.contains(x) { picked = nil } }
     }
 
+    private func label(_ t: AgentTurn, _ strong: Bool) -> some View {
+        let b = AgentWords.bid(t)
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AgentWords.name(t.agent)).font(.system(size: 15, weight: .medium))
+                Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 13)).foregroundStyle(strong ? p.ink : p.quiet)
+            }.lineLimit(1).frame(width: name, alignment: .leading)
+            Text(AgentWords.size(t.mb)).font(.system(size: 14)).monospacedDigit().lineLimit(1).frame(width: 90, alignment: .trailing)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 1) { Text(b.0).font(.system(size: 14)).monospacedDigit(); Text(b.1).font(.system(size: 12)).foregroundStyle(strong ? p.ink : p.quiet) }.lineLimit(1).frame(width: 78, alignment: .trailing)
+        }
+    }
     private func rows(_ turns: [AgentTurn], _ row: CGFloat, _ axis: TurnAxis) -> some View {
         VStack(spacing: 0) { ForEach(turns) { t in
-            let on = picked == t.id, lit = over == t.id || focus == t.id, b = AgentWords.bid(t)
-            HStack(spacing: 0) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(AgentWords.name(t.agent)).font(.system(size: 15, weight: .medium))
-                    Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 13)).foregroundStyle(on || lit ? p.ink : p.quiet)
-                }.lineLimit(1).frame(width: name, alignment: .leading)
-                Text(AgentWords.size(t.mb)).font(.system(size: 14)).monospacedDigit().lineLimit(1).frame(width: 90, alignment: .trailing)
-                Spacer(minLength: 0)
-                VStack(alignment: .trailing, spacing: 1) { Text(b.0).font(.system(size: 14)).monospacedDigit(); Text(b.1).font(.system(size: 12)).foregroundStyle(on || lit ? p.ink : p.quiet) }.lineLimit(1).frame(width: 78, alignment: .trailing)
-            }
+            let on = picked == t.id, lit = over == t.id || focus == t.id
+            label(t, on || lit)
             .padding(.horizontal, 14).frame(height: row - 6).frame(maxWidth: .infinity).clipped()
             .background(p.wash.opacity(on ? 1 : lit ? 0.6 : 0), in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.ink, lineWidth: focus == t.id ? 2 : 0))

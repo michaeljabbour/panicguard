@@ -41,7 +41,8 @@ import SwiftUI
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
         if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
-        let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }))); h.sizingOptions = .preferredContentSize
+        let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
+        let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }, state: state))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
         // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
@@ -234,7 +235,7 @@ MainActor.assumeIsolated {
     if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
     if let d = value("--rehearse") {
         AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested
-    } else if args.contains("--measure-menu") || args.contains("--check-menu") || args.contains("--check-coming") && !args.contains("stuck") { AppDelegate.watch = Watch(demo: true)
+    } else if args.contains("--check-coming") && !args.contains("stuck") { AppDelegate.watch = Watch(demo: true)
     } else if args.contains("--check-console") { AppDelegate.watch = ConsoleStudio.watch(); Prefs.d.setVolatileDomain(["finish": "black", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true); Prefs.d.setVolatileDomain(["grouped": false, "openGroups": "", "protected": [String](), "finish": "system"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--demo") {
