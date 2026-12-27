@@ -37,7 +37,8 @@ impl Today {
         all.iter().map(|(u, name)| {
             let ai = |a: &str| if privacy::is_ai(a) { " (AI)" } else { "" };
             if let Some((a, _)) = self.on.iter().find(|k| k.1 == *u) { return format!("{name}: {a}{}, now", ai(a)) }
-            match self.items.iter().filter(|(k, _)| k.1 == *u).max_by_key(|(_, v)| v.1) { Some(((a, _), (_, t))) => format!("{name}: {a}{}, {}", ai(a), clock(*t)), None if known => format!("{name}: not used today"), None => format!("{name}: can't tell on this computer") }
+            match self.items.iter().filter(|(k, _)| k.1 == *u).max_by_key(|(_, v)| v.1) { Some(((a, _), (_, t))) => format!("{name}: {a}{}, {}", ai(a), clock(*t)), // Linux shows who has the camera open even when there's no sound server to ask about the microphone.
+                None if known || cfg!(target_os = "linux") && *u == "camera" => format!("{name}: not used today"), None => format!("{name}: can't tell on this computer") }
         }).collect()
     }
 }
@@ -48,6 +49,6 @@ impl Today {
         let t = now(); let mut d = Today { day: day(t), ..Default::default() }; assert!(d.see(Some(&vec![use_("Zoom", "camera")]), vec![], t)); assert!(!d.see(Some(&vec![use_("Zoom", "camera")]), vec![], t)); assert!(d.lines(true)[1].ends_with("Zoom, now"));
         assert!(d.see(Some(&vec![]), vec![], t)); assert_eq!(d.lines(true)[1], format!("Camera: Zoom, {}", clock(t))); assert_eq!(d.lines(true)[0], "Microphone: not used today");
         assert!(d.see(Some(&vec![]), vec![("Claude".into(), "microphone", t)], t)); assert!(d.lines(true)[0].starts_with("Microphone: Claude (AI), "));
-        assert!(d.see(None, vec![], t + 86_400)); assert_eq!(d.lines(false)[1], "Camera: can't tell on this computer");
+        assert!(d.see(None, vec![], t + 86_400)); assert_eq!(d.lines(false)[0], "Microphone: can't tell on this computer");
     }
 }

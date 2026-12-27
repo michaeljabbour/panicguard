@@ -82,7 +82,7 @@ pub fn run(only_for: Option<u64>) {
         if p != "critical" {
             // The camera and microphone are asked about every five seconds, which is cheap. Everything else can wait, unless memory is short.
             let using_now = crate::privacy::now(); let mut fresh = day.see(using_now.as_ref(), crate::privacy::past(), now()); if fresh { day.save() }
-            if looked.is_none_or(|t| t.elapsed().as_secs() >= if p == "normal" { 20 } else { 4 }) { s = snapshot(60); looked = Some(Instant::now()); fresh = true }
+            if looked.is_none_or(|t| t.elapsed().as_secs() >= if p != "normal" { 4 } else if cfg!(windows) { 60 } else { 30 }) { s = snapshot(60); looked = Some(Instant::now()); fresh = true }
             s["privacy"] = json!(using_now); privacy(&s, &mut met, &mut using);
             if updates::on() && begin.elapsed().as_secs() > 300 && asked.is_none_or(|t: Instant| t.elapsed().as_secs() > 86_400) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::check())); }
             if let Ok(v) = vr.try_recv() { version = v; fresh = true }
@@ -96,7 +96,7 @@ pub fn run(only_for: Option<u64>) {
             let mut acted = false;
             while let Ok(a) = rx.try_recv() { acted = true; match a {
                 Act::Toggle(n) => { let on = !crate::held().values().any(|v| v.1 == n); let r = change(on, &n); if r["ok"] != true { desk::tell(&format!("{n} wasn't changed"), r["message"].as_str().unwrap_or("")) } }
-                Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Update => updates::open(), Act::Updates => { updates::toggle(); if !updates::on() { version = None } asked = None }, Act::Quit => STOP.store(true, SeqCst)
+                Act::Look => {} Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Update => updates::open(), Act::Updates => { updates::toggle(); if !updates::on() { version = None } asked = None }, Act::Quit => STOP.store(true, SeqCst)
             } }
             if acted { looked = None; break }                                                       // show the result now
         }

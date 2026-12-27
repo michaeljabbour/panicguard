@@ -1,6 +1,6 @@
 //! The parts that touch the desktop: notifications with buttons, and the tray menu. Both use what the system already has.
 use serde_json::Value;
-#[derive(Clone, Debug)] pub enum Act { Toggle(String), Monitor, Ask(&'static str), Update, Updates, Quit }
+#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Update, Updates, Quit }
 #[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool }
 impl Menu {
     pub fn from(s: &Value, privacy: Vec<String>, agents: Vec<&'static str>) -> Menu {
@@ -117,7 +117,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             while let Some(left) = end.checked_duration_since(Instant::now()) { unsafe {
                 MsgWaitForMultipleObjects(0, std::ptr::null(), 0, left.as_millis().min(1000) as u32, QS_ALLINPUT);
                 let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); }
-            } let mut hit = false; while let Ok(e) = MenuEvent::receiver().try_recv() { if let Some(a) = self.acts.get(e.id()) { self.tx.send(a.clone()).ok(); hit = true } } if hit { return } }
+            } let mut hit = false; while let Ok(e) = tray_icon::TrayIconEvent::receiver().try_recv() { if matches!(e, tray_icon::TrayIconEvent::Enter { .. }) { self.tx.send(Act::Look).ok(); hit = true } }
+            while let Ok(e) = MenuEvent::receiver().try_recv() { if let Some(a) = self.acts.get(e.id()) { self.tx.send(a.clone()).ok(); hit = true } } if hit { return } }
         }
     }
     pub fn monitor() { std::process::Command::new("taskmgr").spawn().ok(); }
