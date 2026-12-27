@@ -27,10 +27,14 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 ## Who decides
 
 - **Looking is free. Changing asks.** `pause_app` answers `asked`, and a card shows the person which program wants what, and why. They can allow agents to act without asking in Settings.
-- The name on the card comes from the system, not from the agent, so one program can't pose as another.
+- The name on the card is worked out from the running program, not taken from the agent. An app outside the usual folders is shown with where it is, because anyone can name a folder.
+- A yes covers only the exact processes on the card. If they've closed or changed, nothing happens. A no is respected for ten minutes.
 - A request disappears after two minutes. Only one can wait at a time.
 - **No agent can quit an app**, pause a protected one, or change the settings.
 - The connection is a socket only the same user can open. Nothing listens on the network.
+- `--pause` on the command line asks too, unless a person is typing it.
+
+**What this can't do.** It isn't a wall around agents. An agent that can run commands as you can already freeze or quit your programs without TheGuard, or change its settings. These rules make well-behaved agents ask, and make asking honest.
 
 `status` is one of `asked`, `paused`, `resumed`, `refused`, `busy`, `failed`, `invalid`, `not_running` or `no_answer`.
 

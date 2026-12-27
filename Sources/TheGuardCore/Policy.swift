@@ -77,11 +77,11 @@ public struct Policy {
     }
 
     public mutating func step(_ r: Reading) -> [Signal] {
-        // After sleep or a stall, old timers mean nothing.
-        if let l = last, r.time.timeIntervalSince(l) > 30 { since = [:]; history = [] }
+        let critical = Policy.isCritical(r, limits)
+        // After sleep, old timers mean nothing. But if memory was critical and still is, the gap was the Mac stalling, and it's time to act.
+        if let l = last, r.time.timeIntervalSince(l) > 30 { let was = since["critical"]; since = [:]; history = []; if critical { since["critical"] = was } }
         last = r.time
         var out: [Signal] = []
-        let critical = Policy.isCritical(r, limits)
 
         if held("critical", critical, limits.criticalFor, r.time),
            send(.memoryCritical, every: limits.criticalRepeat, r.time) { out.append(.memoryCritical); wasCritical = true }

@@ -118,35 +118,35 @@ struct AlertCard: View {
                 ProgressView().controlSize(.small)
             } else if confirming {
                 Button("Quit \(a.name)") { watch.quit(a) }.buttonStyle(PlainButton(danger: true))
-                Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true))
+                Button("Cancel") { confirming = false }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
             } else {
                 Button("Quit…") { confirming = true }.buttonStyle(PlainButton())
                 Button("Resume") { watch.resume(a) }.buttonStyle(PlainButton())
-                Button("Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+                Button("Keep Paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
                     .accessibilityHint("You can resume it later from the menu bar")
             }
         } else if case .crash = item.kind {
             Button("See Details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
         } else if case .privacy(let a) = item.kind {
             Button("Open Settings") { NSWorkspace.shared.open(a.uses.settings); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
         } else if case .ask(let r) = item.kind {
-            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true))
             Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(item.id, r, true) }.buttonStyle(PlainButton())
+            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
         } else if case .capture = item.kind {
             Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton())
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
             Button("Snooze for an Hour") { watch.snoozedUntil = Date().addingTimeInterval(3600); watch.dismiss(item.id) }.buttonStyle(PlainButton())
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
         } else if case .good = item.kind, !watch.paused.isEmpty {
             Button("Not Yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton())
             Button(watch.paused.count == 1 ? "Resume \(watch.paused[0].name)" : "Resume All") {
                 watch.paused.forEach(watch.resume); watch.dismiss(item.id)
             }.buttonStyle(PlainButton(prominent: true))
         } else {
-            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+            Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
         }
     }
 }
@@ -163,9 +163,12 @@ struct AlertStack: View {
     }
 }
 
+/// Borderless windows normally refuse the keyboard. This one accepts it when asked, so nobody needs a mouse.
+final class CardWindow: NSPanel { override var canBecomeKey: Bool { true } }
+
 /// Floats above everything, on every desktop, and never takes the keyboard from what you are typing in.
 @MainActor final class AlertPanel {
-    private let panel = NSPanel(contentRect: .init(x: 0, y: 0, width: 422, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let panel = CardWindow(contentRect: .init(x: 0, y: 0, width: 422, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private var watching: AnyCancellable?, sizing: Any?
 
     init(_ watch: Watch, invisible: Bool = false) {
@@ -183,6 +186,7 @@ struct AlertStack: View {
             if a.isEmpty { self.panel.orderOut(nil) } else { self.place(); self.panel.orderFrontRegardless() }
         }
     }
+    func focus() { if panel.isVisible { panel.makeKeyAndOrderFront(nil) } else { NSSound.beep() } }
     private func place() {
         guard let s = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
         panel.setFrameOrigin(NSPoint(x: s.maxX - panel.frame.width, y: s.maxY - panel.frame.height))

@@ -188,6 +188,7 @@ import SwiftUI
             let f = panel?.frame ?? .zero, s = (NSScreen.main?.visibleFrame ?? .zero)
             check("\(name): fits on the screen", s.insetBy(dx: -1, dy: -1).contains(f) && f.height > 100)
             if name == "critical" {
+                check("critical: can take the keyboard when asked", panel?.canBecomeKey == true)
                 let q = await press("Quit…"); check("critical: Quit asks first", q); await wait(); shoot("critical-confirm")
                 let c = await labels(); check("critical: Cancel is offered", c.contains("Cancel") && watch.alerts.count == 1)
                 _ = await press("Cancel"); await wait()

@@ -3,7 +3,10 @@ import TheGuardCore
 
 struct Event: Codable, Identifiable { var id = UUID(); var date = Date(); var text: String }
 
-struct AgentAsk: Equatable, Sendable { var who, verb, app, reason: String }
+struct AgentAsk: Equatable, Sendable {
+    var who, verb, app, reason: String
+    var exactly: [Int32: UInt64] = [:]        // the processes the person is being asked about, and no others
+}
 
 struct AlertItem: Identifiable {
     enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access) }
@@ -28,6 +31,7 @@ struct AlertItem: Identifiable {
     @Published var recent: [Reading] = []           // the last minute, while the live view is open
     var totalMB: Int { demo ? 16_384 : Int(ProcessInfo.processInfo.physicalMemory >> 20) }
     private var privacy: PrivacyWatch?
+    private var learned: [Sense: String] = [:]
     private var using: [Access] = [], fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
     var liveOpen = false { didSet { if !demo { recent = []; if liveOpen { reading = latest; refreshUsage() }; pace() } } }
@@ -51,7 +55,10 @@ struct AlertItem: Identifiable {
     private var pauser: Pauser?
     private var policy = Policy()
     private let sensors = Sensors()
-    private let work = DispatchQueue(label: "theguard.sensors", qos: .userInitiated)
+    /// The rescue has a lane of its own. Nothing here writes to disk or starts another program, so nothing can be ahead of it in the queue.
+    private let lane = DispatchQueue(label: "theguard.rescue", qos: .userInteractive)
+    private let work = DispatchQueue(label: "theguard.details", qos: .utility)
+    private let holdings = Holdings()                            // only touched on `lane`
     private var timer: DispatchSourceTimer?
     private var pressure: DispatchSourceMemoryPressure?
     private var interval = 0
@@ -71,7 +78,9 @@ struct AlertItem: Identifiable {
     func start() {
         guard !demo else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        chmod(folder.path, 0o700); try? FileManager.default.removeItem(at: folder.appendingPathComponent("ask"))
         pauser = Pauser(file: folder.appendingPathComponent("paused.json"))
+        if pauser?.unreadable == true { show(.critical, Words.recordLost) }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("events.json")) { events = (try? JSONDecoder().decode([Event].self, from: d)) ?? [] }
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
@@ -80,13 +89,14 @@ struct AlertItem: Identifiable {
             let r = s.read(), g = s.busiestGPUProcess
             Task { @MainActor in self?.take(r, gpuPid: g) }
         }
-        let t = DispatchSource.makeTimerSource(queue: work)
+        let t = DispatchSource.makeTimerSource(queue: lane)
         t.setEventHandler(handler: look); timer = t; pace(); t.resume()
         // macOS wakes us the moment memory gets tight, so looking rarely costs nothing in speed.
-        let m = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: work)
+        let m = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: lane)
         m.setEventHandler(handler: look); m.resume(); pressure = m
         socket = Line.listen(folder.appendingPathComponent("control.sock").path) { [weak self] q, pid in
-            let all = Processes.snapshot(cpu: false), who = all[pid].map { Self.caller($0, all) } ?? "Another program"
+            if q.verb == "ping" { return DispatchQueue.main.sync { MainActor.assumeIsolated { Reply(true, self?.privacyWorks == true ? "privacy" : "no_privacy", "") } } }
+            let all = Processes.snapshot(cpu: false), who = all[pid].map { Processes.caller($0, all) } ?? "Another program"
             return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: who, all) ?? Reply(false, "not_running", "TheGuard is closing.") } }
         }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("met.json")) { met = (try? JSONDecoder().decode(Set<String>.self, from: d)) ?? [] }
@@ -95,7 +105,7 @@ struct AlertItem: Identifiable {
             let all = pid.map { _ in Processes.snapshot(cpu: false) } ?? [:]
             let who = pid.flatMap { all[$0] }.map { Processes.name(Processes.owner($0, all).path) }
             Task { @MainActor in self?.sensed(a, unknown: who) }
-        }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() } } })
+        }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess() } })
         privacy?.start()
         captureTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkCapture() } }
         reportLastCrash()
@@ -104,7 +114,7 @@ struct AlertItem: Identifiable {
     private var only: Int32?
     func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill.json")) }
 
-    func stop() { privacy?.stop(); access = []; if !demo { saveAccess() }; pauser?.resumeAll(); timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    func stop() { pauser?.resumeAll(); privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 
@@ -115,10 +125,13 @@ struct AlertItem: Identifiable {
         interval = n; timer?.schedule(deadline: .now() + (close ? 0.2 : Double(n)), repeating: Double(n), leeway: .milliseconds(close ? 100 : 1000))
     }
 
+    private var lastTense = Date.distantPast
     private func record(_ r: Reading) {
         guard let rec = recorder else { return }
         let tense = level > .calm
-        guard Date().timeIntervalSince(namedApps) > (tense ? 5 : 60) else { work.async { rec.add(Sample(r), urgent: tense) }; return }
+        if tense, r.time.timeIntervalSince(lastTense) < 4 { return }      // writing every second would add to the traffic jam
+        if tense { lastTense = r.time }
+        guard Date().timeIntervalSince(namedApps) > (tense ? 20 : 60) else { work.async { rec.add(Sample(r), urgent: tense) }; return }
         namedApps = Date()
         work.async { rec.add(Sample(r, apps: Processes.usage(Processes.snapshot(cpu: false))), urgent: tense) }
     }
@@ -131,7 +144,9 @@ struct AlertItem: Identifiable {
         record(r); pace()
         for v in visits.finished(r.time, active: Set(using.map(\.id))) where v.access.uses != .location { note(Words.used(v)) }
         pauser?.prune(); if let p = pauser?.paused, p != paused { paused = p }
-        if watched || level > .calm || r.freePercent < policy.limits.forecastBelow { refreshUsage() }
+        let critical = Policy.isCritical(r)
+        if !critical, r.freePercent < policy.limits.forecastBelow { remember() }
+        if !critical, watched || level > .calm || r.freePercent < policy.limits.forecastBelow { refreshUsage() }
         for s in policy.step(r) { handle(s, gpuPid) }
     }
 
@@ -156,20 +171,27 @@ struct AlertItem: Identifiable {
         }
     }
 
+    private func remember() {
+        let h = holdings; lane.async { h.note() }
+    }
     private func critical() {
-        let shield = Set(Prefs.protected), skip = pauser?.pids ?? [], only = only
-        work.async {
+        let shield = Set(Prefs.protected), skip = pauser?.pids ?? [], only = only, held = holdings
+        lane.async {
             let all = Processes.snapshot(cpu: false)
-            let c = Processes.candidates(all, protected: shield, excluding: skip).first { only == nil || $0.pids == [only!] }
+            var plan = Processes.rescue(all, before: held.earlier, protected: shield, excluding: skip)
+            if let only { plan = .pause(Processes.candidates(all, excluding: skip).filter { $0.pids == [only] }) }
             let top = Processes.usage(all).max { $0.memory < $1.memory }
             Task { @MainActor in
                 // Things may have eased while we looked.
                 guard Policy.isCritical(self.latest) else { return }
-                if Prefs.autoPause, self.paused.count < 3, let c, let a = self.pauser?.pause(c) {
+                var a: PausedApp?
+                if Prefs.autoPause, self.paused.count < 3, case .pause(let list) = plan { for c in list.prefix(3) where a == nil { a = self.pauser?.pause(c) } }
+                if let a {
                     self.paused = self.pauser!.paused
                     self.show(.paused(a), Words.paused(a), icon: a.bundlePath)
                 } else if !self.alerts.contains(where: { if case .critical = $0.kind { return true }; return false }) {
-                    self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath)
+                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil) }
+                    else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath) }
                 }
             }
         }
@@ -183,12 +205,13 @@ struct AlertItem: Identifiable {
     func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil) {
         let a = AlertItem(kind: k, message: m, iconPath: icon)
         if a.fades { alerts.removeAll { $0.fades } }
-        alerts.append(a); if alerts.count > 3 { alerts.removeFirst() }
+        alerts.append(a)
+        if alerts.count > 4, let i = alerts.firstIndex(where: { if case .paused = $0.kind { return false }; if case .ask = $0.kind { return false }; return true }) { alerts.remove(at: i) }     // never drop a question
         note(m.title)
         Sound.shared.play(a.tone)
         if a.tone == .critical { Sound.shared.say(m.spoken) }
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: m.title + ". " + m.body,
+            .announcement: m.title + ". " + m.body + (a.fades ? "" : " Press Control Option Command G to answer."),
             .priority: (a.tone == .critical ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
     }
     func dismiss(_ id: UUID) { alerts.removeAll { $0.id == id } }
@@ -197,7 +220,12 @@ struct AlertItem: Identifiable {
         events.insert(Event(text: s), at: 0); events = Array(events.prefix(50))
         guard !demo, let d = try? JSONEncoder().encode(events) else { return }
         if let rec = recorder { let e = Sample(latest, event: s); work.async { rec.add(e, urgent: true) } }
-        try? d.write(to: folder.appendingPathComponent("events.json"), options: .atomic)
+        keep(d, "events.json")
+    }
+    /// Off the main thread, readable only by you.
+    private func keep(_ d: Data?, _ name: String) {
+        let f = folder.appendingPathComponent(name)
+        work.async { if let d { try? d.write(to: f, options: .atomic); chmod(f.path, 0o600) } else { try? FileManager.default.removeItem(at: f) } }
     }
 
     // MARK: what a person can do
@@ -241,12 +269,8 @@ struct AlertItem: Identifiable {
     func sensed(_ a: [(Sense, String)], unknown: String?) {
         let now = Int(Date().timeIntervalSince1970)
         var next: [Access] = []
-        for (s, id) in a {
-            var (n, _) = Self.appName(id); if id == "Unknown" { n = unknown ?? "A background program" }
-            // A name learned at the start is kept: macOS says "Unknown" again on every change.
-            if id == "Unknown", unknown == nil, let was = using.first(where: { $0.uses == s }) { n = was.app }
-            if Privacy.isOwnScreenshot(s, id) { n = Privacy.ownScreenshot }
-            let x = Access(app: n, uses: s, ai: Privacy.isAI(n, id), since: using.first { $0.app == n && $0.uses == s }?.since ?? now)
+        for (s, n, id) in Privacy.resolve(a, capturer: unknown, learned: &learned, name: { Self.appName($0).0 }) {
+            let x = Access(app: n, uses: s, ai: id != "Unknown" || n != "A background program" ? Privacy.isAI(n, id) : false, since: using.first { $0.app == n && $0.uses == s }?.since ?? now)
             if !next.contains(where: { $0.id == x.id }) { next.append(x) }
         }
         let old = using, t = Date(); guard next != old else { return }
@@ -259,18 +283,19 @@ struct AlertItem: Identifiable {
     /// A screenshot takes a fiftieth of a second. Keep it in view long enough to be read.
     private func display() {
         fading = fading.filter { k, v in v.1 > Date() && !using.contains { $0.id == k } }
-        let a = (using + fading.values.map(\.0).sorted { $0.id < $1.id }).filter { $0.app != Privacy.ownScreenshot }
+        let a = (using + fading.values.map(\.0).sorted { $0.id < $1.id })
         if a != access { access = a; saveAccess() }
     }
     private func tell(_ x: Access) {
         let first = !met.contains(x.id), mode = Prefs.privacy
-        met.insert(x.id); if let d = try? JSONEncoder().encode(met) { try? d.write(to: folder.appendingPathComponent("met.json"), options: .atomic) }
+        met.insert(x.id); keep(try? JSONEncoder().encode(met), "met.json")
         guard mode != "never", first || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
         if let s = snoozedUntil, s > Date(), !first { return }
         told[x.id] = Date()
         show(.privacy(x), Words.access(x, first: first), icon: NSWorkspace.shared.runningApplications.first { $0.bundleURL.map { Processes.name($0.path + "/") } == x.app }?.bundleURL?.path)
     }
-    private func saveAccess() { if let d = try? JSONEncoder().encode(access) { try? d.write(to: folder.appendingPathComponent("access.json"), options: .atomic) } }
+    /// Only written while we can really see. No file means "unknown", which is not "nobody".
+    private func saveAccess() { keep(privacyWorks ? try? JSONEncoder().encode(access) : nil, "access.json") }
 
     // MARK: asking an agent
 
@@ -279,51 +304,52 @@ struct AlertItem: Identifiable {
         Prefs.d.set(agent.name, forKey: "agent")
         let r = latest, l = level, seen = access, where_ = folder, h = recorder
         Task.detached(priority: .userInitiated) {
-            struct Facts: Encodable { var snapshot: Snapshot, reports: [ReportNote], lastHour: [Sample], reportFile: String? }
+            struct Facts: Encodable { var question: String, about: String?, snapshot: Snapshot, reports: [ReportNote], lastHour: [Sample], reportFile: String? }
             let s = Sensors(); _ = s.read(); try? await Task.sleep(for: .milliseconds(600)); _ = s.read()
             let all = Loads.list(Processes.snapshot(cpu: true), gpu: s.gpuShare, protected: Set(Prefs.protected))
             var snap = Snapshot(r, level: l, apps: Array(all.prefix(15)) + all.dropFirst(15).filter { $0.name == about }); snap.privacy = seen
             let past = h?.samples(since: Date().addingTimeInterval(-3600)) ?? [], n = max(1, past.count / 120)
-            let f = Facts(snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }, reportFile: report)
-            let text = AgentServer.json(f, pretty: true)
-            await MainActor.run { do { try agent.open(topic, facts: text, in: where_) } catch { self.note("Couldn't open \(agent.name)") } }
+            let f = Facts(question: topic, about: about, snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }.filter { $0.e == nil }, reportFile: report)
+            let text = Processes.home(AgentServer.json(f, pretty: true))
+            await MainActor.run { do {
+                try agent.open(facts: text, in: where_)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1800) { try? FileManager.default.removeItem(at: where_.appendingPathComponent("ask")) }     // long enough to be read
+            } catch { self.note("Couldn't open \(agent.name)") } }
         }
     }
 
     // MARK: pausing by hand, and by agents
 
-    private func freeze(_ name: String, by who: String?) -> Reply {
-        let all = Processes.snapshot(cpu: false)
-        guard let c = Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).first(where: { $0.name == name }) else {
-            let why = Loads.list(all, protected: Set(Prefs.protected), paused: paused).first { $0.name == name }
-            return Reply(false, "refused", why?.paused == true ? "\(name) is already paused." : why?.why_not ?? "There's no app called \(name). Use the exact name from mac_status.")
-        }
-        guard let a = pauser?.pause(c, askedBy: who ?? "You") else { return Reply(false, "failed", "macOS didn't allow it.") }
+    private func choice(_ name: String, _ all: ProcessTable) -> Candidate? { Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).first { $0.name == name } }
+    private func freeze(_ c: Candidate, by who: String?, only: [Int32: UInt64]? = nil) -> Reply {
+        guard let a = pauser?.pause(c, askedBy: who ?? "You", only: only) else { return Reply(false, "refused", only == nil ? "macOS didn't allow it." : "\(c.name) has closed or changed since you were asked.") }
         paused = pauser?.paused ?? []; mark(); note("\(who ?? "You") paused \(a.name)")
-        return Reply(true, "paused", "\(name) is paused.")
+        return Reply(true, "paused", "\(a.name) is paused.")
     }
     func toggle(_ a: AppLoad) {
         guard !demo else { return }
-        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let r = freeze(a.name, by: nil); if !r.ok { note(r.message) } }
+        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if !r.ok { note(r.message) } }
         mark(); lastUsage = .distantPast; refreshUsage()
     }
     func protect(_ n: String, _ on: Bool) { Prefs.protected = on ? Prefs.protected + [n] : Prefs.protected.filter { $0 != n }; lastUsage = .distantPast; refreshUsage() }
     /// Show the change at once, without waiting for the next look.
     private func mark() { for i in apps.indices { let on = paused.contains { $0.name == apps[i].name }; if apps[i].paused != on { apps[i].paused = on; apps[i].can_pause = !on && apps[i].why_not == nil } } }
 
-    nonisolated static func caller(_ p: Proc, _ all: ProcessTable) -> String {
-        // The caller is usually this program, run by an agent, so name whoever started it.
-        var c = p; while Processes.name(c.path) == "TheGuard", let up = all[c.ppid], up.pid > 1 { c = up }
-        return Processes.name(Processes.owner(c, all).path)
-    }
+    private var said: [String: Date] = [:]                // apps the person said no about
     func asked(_ q: Line.Request, by who: String, _ all: ProcessTable) -> Reply {
         guard ["pause", "resume"].contains(q.verb) else { return Reply(false, "invalid", "Only pause and resume are possible.") }
-        let there = q.verb == "resume" ? paused.contains { $0.name == q.app } : Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).contains { $0.name == q.app }
-        guard there else { return q.verb == "pause" ? refusal(q.app, all) : Reply(false, "refused", "\(q.app) isn't paused.") }
-        let r = AgentAsk(who: who, verb: q.verb, app: q.app, reason: q.reason.components(separatedBy: .newlines).joined(separator: " "))
+        var r = AgentAsk(who: who, verb: q.verb, app: q.app, reason: Words.clean(q.reason)), icon: String?
+        if q.verb == "pause" {
+            guard let c = choice(q.app, all) else { return refusal(q.app, all) }
+            r.exactly = Pauser.exactly(c); icon = c.bundlePath
+            if !Prefs.agentsAct, let t = said[q.app], Date().timeIntervalSince(t) < 600 { return Reply(false, "refused", "The person said no to this a few minutes ago.") }
+        } else {
+            guard let p = paused.first(where: { $0.name == q.app }) else { return Reply(false, "refused", "\(Words.clean(q.app, 60)) isn't paused.") }
+            r.exactly = p.members; icon = p.bundlePath
+        }
         if Prefs.agentsAct { return act(r) }
         guard !alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) else { return Reply(false, "busy", "The person is already being asked something. Try again shortly.") }
-        show(.ask(r), Words.asks(who, r.verb, r.app, reason: r.reason), icon: all.values.first { Processes.name($0.path) == q.app }.flatMap { Processes.bundle($0.path) })
+        show(.ask(r), Words.asks(who, r.verb, Words.clean(r.app, 60), reason: r.reason), icon: icon)
         return Reply(true, "asked", "The person has been asked. Check mac_status to see what they decided.")
     }
     private func refusal(_ n: String, _ all: ProcessTable) -> Reply {
@@ -331,12 +357,18 @@ struct AlertItem: Identifiable {
         return Reply(false, "refused", a?.paused == true ? "\(n) is already paused." : a?.why_not ?? "There's no app called \(n). Use the exact name from mac_status.")
     }
     private func act(_ r: AgentAsk) -> Reply {
-        if r.verb == "pause" { return freeze(r.app, by: r.who) }
-        guard let p = paused.first(where: { $0.name == r.app }) else { return Reply(false, "refused", "\(r.app) isn't paused.") }
+        if r.verb == "pause" {
+            // The processes they were shown, not whatever has that name by now.
+            let c = Candidate(name: r.app, bundlePath: alertIcon(r), pids: Array(r.exactly.keys), mainPid: r.exactly.keys.min() ?? 0, memory: 0, startedBy: nil)
+            let now = choice(r.app, Processes.snapshot(cpu: false)), same = now.map { !Set($0.pids).isDisjoint(with: c.pids) } ?? false
+            return freeze(same ? now! : c, by: r.who, only: r.exactly)
+        }
+        guard let p = paused.first(where: { $0.name == r.app && $0.members == r.exactly }) else { return Reply(false, "refused", "\(r.app) isn't paused.") }
         close(p); pauser?.resume(p); paused = pauser?.paused ?? []; mark(); note("\(r.who) resumed \(r.app)"); return Reply(true, "resumed", "\(r.app) is running again.")
     }
+    private func alertIcon(_ r: AgentAsk) -> String? { NSRunningApplication(processIdentifier: r.exactly.keys.min() ?? 0)?.bundleURL?.path }
     func answer(_ id: UUID, _ r: AgentAsk, _ yes: Bool) {
-        dismiss(id); guard !demo || pauser != nil else { return }
+        dismiss(id); said[r.app] = yes || r.verb != "pause" ? nil : Date(); guard !demo || pauser != nil else { return }
         if yes { let x = act(r); if !x.ok { note(x.message) } } else { note("You told \(r.who) not to \(r.verb) \(r.app)") }
     }
 

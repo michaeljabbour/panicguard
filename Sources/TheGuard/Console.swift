@@ -50,7 +50,7 @@ struct ConsoleView: View {
                 }.accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 Picker("View", selection: $tab) { Text("Live").tag(0); Text("Reports").tag(1); Text("Timeline").tag(2) }.pickerStyle(.segmented).labelsHidden().fixedSize()
-                Button { model.load() } label: { Image(systemName: "arrow.clockwise") }.help("Read again").accessibilityLabel("Read again")
+                if tab != 0 { Button { model.load() } label: { Image(systemName: "arrow.clockwise") }.help("Read again").accessibilityLabel("Read again") }
             }.padding(20)
             Divider()
             if tab == 0 { LiveView(watch: watch) } else if tab == 1 { reports } else { timeline }
@@ -140,7 +140,7 @@ struct ReportDetail: View {
                     Picker("Report", selection: $index) { ForEach(group.all.indices, id: \.self) { Text(when(group.all[$0].date)).tag($0) } }.labelsHidden().fixedSize()
                 } else { Text(when(d.date)).font(.system(size: 12)).foregroundStyle(.secondary) }
                 Spacer()
-                AskMenu(watch: watch, topic: "Look into this report from my Mac: \(m.title).", report: d.file)
+                AskMenu(watch: watch, topic: "Look into the report at 'reportFile'. What happened, and should I do anything?", report: d.file)
                 Button("Copy") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: d.file)]) }
             }

@@ -21,13 +21,13 @@ fn pick(s: &Value) -> Vec<&Value> {
     let mut fixed = 0; let locked = all.iter().copied().filter(|a| !mine(a) && { fixed += 1; fixed <= 2 || a["rag"] != "green" }).take(5).collect::<Vec<_>>();
     all.iter().copied().filter(mine).take(8).chain(locked).collect()
 }
-fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA: a shield, tinted by how things are
-    let c: [u8; 3] = match rag { "red" => [230, 60, 55], "amber" => [245, 150, 40], _ => [70, 190, 100] };
-    let mut o = Vec::with_capacity(4096);
+fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octagon, so it reads without colour
+    let c: [u8; 3] = match rag { "red" => [230, 60, 55], "amber" => [245, 150, 40], _ => [70, 190, 100] }; let mut o = Vec::with_capacity(4096);
     for y in 0..32i32 { for x in 0..32i32 {
-        let half = if y < 3 || y > 29 { -1 } else if y < 17 { 12 } else { 12 - (y - 16) * (y - 16) / 14 }; let dx = (x - 16).abs();
-        let bar = (9..21).contains(&y) && (3..6).contains(&dx); let on = dx <= half && !bar;
-        o.extend_from_slice(&[c[0], c[1], c[2], if on { 255 } else { 0 }]);
+        let dx = (x - 16).abs(); let dy = (y - 16).abs();
+        let shape = match rag { "red" => dx <= 13 && dy <= 13 && dx + dy <= 19, "amber" => (3..29).contains(&y) && dx * 2 <= y - 2, _ => y >= 3 && y <= 29 && dx <= if y < 17 { 12 } else { 12 - (y - 16) * (y - 16) / 14 } };
+        let mark = match rag { "red" | "amber" => dx <= 1 && ((11..20).contains(&y) || (22..25).contains(&y)), _ => (9..21).contains(&y) && (3..6).contains(&dx) };
+        o.extend_from_slice(&[c[0], c[1], c[2], if shape && !mark { 255 } else { 0 }]);
     } } o
 }
 
@@ -61,21 +61,26 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA: a shield, tinted by how thi
     pub fn tray(tx: Sender<Act>) -> Result<Tray, String> { use ksni::blocking::TrayMethods; T { m: Menu::default(), tx }.spawn().map(Tray).map_err(|e| e.to_string()) }
     impl Tray { pub fn show(&mut self, m: Menu) { self.0.update(|t| t.m = m); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() { for c in ["gnome-system-monitor", "plasma-systemmonitor", "mate-system-monitor", "xfce4-taskmanager", "missioncenter"] { if std::process::Command::new(c).spawn().is_ok() { return } } }
-    pub fn terminal(line: &[String]) -> bool { [("x-terminal-emulator", "-e"), ("gnome-terminal", "--"), ("konsole", "-e"), ("kitty", "--"), ("alacritty", "-e"), ("xterm", "-e")].iter().any(|(t, f)| std::process::Command::new(t).arg(f).args(line).spawn().is_ok()) }
+    pub fn terminal(line: &[String]) -> bool { [("ptyxis", "--"), ("kgx", "--"), ("gnome-terminal", "--"), ("ghostty", "-e"), ("wezterm", "start"), ("foot", "--"), ("konsole", "-e"), ("kitty", "--"), ("alacritty", "-e"), ("xterm", "-e")].iter().any(|(t, f)| std::process::Command::new(t).arg(f).args(line).spawn().is_ok()) }
 }
 
 #[cfg(windows)] mod imp {
     use super::*; use std::{sync::mpsc::{channel, Sender}, time::{Duration, Instant}, collections::HashMap};
     use tauri_winrt_notification::{Toast, Scenario}; use tray_icon::{menu::{Menu as M, MenuEvent, MenuId, MenuItem, PredefinedMenuItem as Sep, Submenu}, Icon, TrayIcon, TrayIconBuilder};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT};
+    /// Windows shows the name registered here. Without it, alerts would say they're from PowerShell.
+    fn id() -> &'static str {
+        let ok = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(r"Software\Classes\AppUserModelId\TheGuard").and_then(|k| k.0.set_value("DisplayName", &"TheGuard")).is_ok();
+        if ok { "TheGuard" } else { Toast::POWERSHELL_APP_ID }
+    }
     pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> {
         let (tx, rx) = channel(); let gone = tx.clone();
-        let mut t = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text1(body).scenario(Scenario::Reminder);
+        let mut t = Toast::new(id()).title(title).text1(body).scenario(Scenario::Reminder);
         for (id, l) in b { t = t.add_button(l, id) }
         t.on_activated(move |a| { if let Some(a) = a { tx.send(Some(a)).ok(); } Ok(()) }).on_dismissed(move |_| { gone.send(None).ok(); Ok(()) }).show().ok()?;
         rx.recv_timeout(Duration::from_secs(secs)).ok().flatten()
     }
-    pub fn tell(title: &str, body: &str) { Toast::new(Toast::POWERSHELL_APP_ID).title(title).text1(body).show().ok(); }
+    pub fn tell(title: &str, body: &str) { Toast::new(id()).title(title).text1(body).show().ok(); }
     pub struct Tray { t: TrayIcon, acts: HashMap<MenuId, Act>, tx: Sender<Act>, last: String }
     pub fn tray(tx: Sender<Act>) -> Result<Tray, String> {
         let t = TrayIconBuilder::new().with_tooltip("TheGuard").with_icon(Icon::from_rgba(picture("green"), 32, 32).map_err(|e| e.to_string())?).build().map_err(|e| e.to_string())?;
@@ -129,5 +134,5 @@ pub use imp::*;
         let m = Menu::from(&serde_json::json!({"apps": v}), vec![]); assert_eq!(m.apps.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["Mine", "service0", "service1", "service9"]);
     }
     #[test] fn unknown_is_not_nobody() { assert_eq!(Menu::from(&serde_json::json!({}), vec![]).privacy, ["Can't see camera or mic use here"]); }
-    #[test] fn icon_is_the_right_size() { assert_eq!(picture("red").len(), 32 * 32 * 4); }
+    #[test] fn icon_is_the_right_size() { assert_eq!(picture("red").len(), 32 * 32 * 4); let a = |r| picture(r).chunks(4).map(|p| p[3]).collect::<Vec<_>>(); assert!(a("red") != a("amber") && a("amber") != a("green")); }
 }

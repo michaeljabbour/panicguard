@@ -39,14 +39,25 @@ public enum Loads {
                             cores: Int = ProcessInfo.processInfo.activeProcessorCount, me: UInt32 = getuid(), selfPid: Int32 = getpid(),
                             protected: Set<String> = [], paused: [PausedApp] = []) -> [AppLoad] {
         var graphics: [String: Double] = [:]
-        for (pid, g) in gpu { if let p = all[pid] { graphics[Processes.name(Processes.owner(p, all).path), default: 0] += g } }
-        let can = Set(Processes.candidates(all, me: me, selfPid: selfPid, protected: protected, atLeast: 0).map(\.name)), frozen = Set(paused.map(\.name))
-        let mine = Set(all.values.filter { p in p.uid == me && !Processes.systemPrefixes.contains { Processes.owner(p, all).path.hasPrefix($0) } }.map { Processes.name(Processes.owner($0, all).path) }), kept = Set(protected.map { $0.lowercased() })
-        return Processes.usage(all).map { u in
-            let m = Int((Double(u.memory) / Double(total) * 100).rounded()), c = min(100, Int((u.cpu / Double(cores)).rounded())), g = min(100, Int((graphics[u.name] ?? 0).rounded()))
-            let why: String? = can.contains(u.name) ? nil : kept.contains(u.name.lowercased()) ? "You asked TheGuard never to pause it." : !mine.contains(u.name) ? "It belongs to macOS or your administrator." : "Pausing it could lock you out or break your Mac."
-            return AppLoad(name: u.name, rag: rag(memory: m, cpu: c, gpu: g), memoryMB: Int(u.memory >> 20), memory: m, cpu: c, gpu: g, paused: frozen.contains(u.name), whyNot: why, path: u.bundlePath)
-        }.sorted { ($0.weight, $1.name) > ($1.weight, $0.name) }
+        for (pid, g) in gpu { if let p = all[pid], !paused.contains(where: { $0.members[pid] != nil }) { graphics[Processes.name(Processes.owner(p, all).path), default: 0] += g } }
+        let could = Processes.candidates(all, me: me, selfPid: selfPid, protected: protected, atLeast: 0), can = Set(could.filter { $0.bundlePath != nil }.map(\.name))
+        let mine = Set(all.values.filter { p in p.uid == me && !Processes.isSystem(Processes.owner(p, all).path) }.map { Processes.name(Processes.owner($0, all).path) }), kept = Set(protected.map { $0.lowercased() })
+        func row(_ n: String, _ memory: UInt64, _ cpu: Double, _ g: Double, on: Bool, _ why: String?, _ path: String?) -> AppLoad {
+            let m = Int((Double(memory) / Double(total) * 100).rounded()), c = min(100, Int((cpu / Double(cores)).rounded())), g = min(100, Int(g.rounded()))
+            return AppLoad(name: n, rag: rag(memory: m, cpu: c, gpu: g), memoryMB: Int(memory >> 20), memory: m, cpu: c, gpu: g, paused: on, whyNot: why, path: path)
+        }
+        // A program run from a terminal belongs to the terminal, which can't be paused. If it's big, or paused, it needs a row of its own.
+        let held = Set(paused.flatMap { $0.members.keys })
+        let loose = could.filter { $0.bundlePath == nil && $0.memory >= 1 << 30 && held.isDisjoint(with: $0.pids) }, apart = held.union(loose.flatMap(\.pids))
+        var rows = paused.map { p in row(p.name, p.members.keys.reduce(0) { $0 + (all[$1]?.memory ?? 0) }, p.members.keys.reduce(0) { $0 + (all[$1]?.cpu ?? 0) }, 0, on: true, nil, p.bundlePath) }
+        rows += loose.map { c in row(c.name, c.memory, c.pids.reduce(0) { $0 + (all[$1]?.cpu ?? 0) }, c.pids.reduce(0) { $0 + (gpu[$1] ?? 0) }, on: false, nil, nil) }
+        let names = Set(rows.map(\.name))
+        rows += Processes.usage(all, except: apart).filter { !names.contains($0.name) }.map { u in
+            let free = can.contains(u.name) || could.contains { $0.bundlePath == nil && $0.name == u.name }
+            let why: String? = free ? nil : kept.contains(u.name.lowercased()) ? "You asked TheGuard never to pause it." : !mine.contains(u.name) ? "It's part of macOS, or belongs to your administrator." : "Pausing it could lock you out or break your Mac."
+            return row(u.name, u.memory, u.cpu, graphics[u.name] ?? 0, on: false, why, u.bundlePath)
+        }
+        return rows.sorted { ($0.weight, $1.name) > ($1.weight, $0.name) }
     }
 }
 

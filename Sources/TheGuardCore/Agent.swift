@@ -43,7 +43,7 @@ public struct AgentServer {
             tool("mac_status", "Memory, processor, graphics and heat now, with red/amber/green and the busiest apps. Check this before starting heavy work such as builds, renders or local models.", ["limit": ["type": "integer", "minimum": 1, "maximum": 50]]),
             tool("mac_reports", "Recent crash and diagnostic reports, grouped and explained. matters=false means routine notes, not problems.", ["days": ["type": "integer", "minimum": 1, "maximum": 30]]),
             tool("mac_history", "Readings over time from the local flight recorder. m, c, g are percent of memory, processor and graphics; a is the biggest apps in MB.", ["hours": ["type": "number", "minimum": 0.1, "maximum": 72]]),
-            tool("pause_app", "Ask to freeze an app so it stops using the processor and taking more memory. Nothing is lost. The person is normally asked first, so status 'asked' means wait, then check mac_status.", app, need: ["app", "reason"], reads: false),
+            tool("pause_app", "Ask to freeze an app so it stops using the processor and taking more memory. Its connections may drop. The person is normally asked first, so status 'asked' means wait, then check mac_status.", app, need: ["app", "reason"], reads: false),
             tool("resume_app", "Ask to let a paused app carry on. The person is normally asked first.", app, need: ["app", "reason"], reads: false),
         ]
     }
@@ -118,20 +118,22 @@ public enum Line {
     public static func listen(_ path: String, answer: @escaping @Sendable (Request, Int32) -> Reply) -> Int32? {
         guard let a = address(path) else { return nil }
         unlink(path)
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0), old = umask(0o177)
-        let bound = with(a) { bind(fd, $0, $1) }; umask(old)
-        guard fd >= 0, bound == 0, Darwin.listen(fd, 8) == 0 else { close(fd); return nil }
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)      // its folder is private, so there's no moment when others could reach it
+        guard fd >= 0, with(a, { bind(fd, $0, $1) }) == 0, chmod(path, 0o600) == 0, Darwin.listen(fd, 16) == 0 else { close(fd); return nil }
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+        let slots = DispatchSemaphore(value: 12)      // one silent caller can't hold up the rest
         Thread.detachNewThread {
             while true {
                 let c = accept(fd, nil, nil); if c < 0 { if errno == EINTR { continue }; return }
-                limit(c)
+                limit(c); guard slots.wait(timeout: .now() + 3) == .success else { close(c); continue }
+                DispatchQueue.global(qos: .userInitiated).async { defer { slots.signal() }
                 var pid: pid_t = 0, uid: uid_t = 0, gid: gid_t = 0, n = socklen_t(MemoryLayout<pid_t>.size)
                 getsockopt(c, 0 /* SOL_LOCAL */, 2 /* LOCAL_PEERPID */, &pid, &n)
                 if getpeereid(c, &uid, &gid) == 0, uid == getuid(), let q = try? JSONDecoder().decode(Request.self, from: readLine(c)) {
                     let d = Data((AgentServer.json(answer(q, pid)) + "\n").utf8); _ = d.withUnsafeBytes { write(c, $0.baseAddress, d.count) }
                 }
                 close(c)
+                }
             }
         }
         return fd

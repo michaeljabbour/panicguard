@@ -24,7 +24,7 @@ struct SettingsView: View {
                     catch { problem = "macOS didn't allow that. Try System Settings > General > Login Items."; login = SMAppService.mainApp.status == .enabled }
                 }
                 if let p = problem { Text(p).font(.callout).foregroundStyle(.red) }
-                Toggle(isOn: $autoPause) { Text("Pause the biggest app in an emergency"); Text("When memory is almost gone. Pausing loses nothing. If this is off, you're only told.") }
+                Toggle(isOn: $autoPause) { Text("Pause the biggest app in an emergency"); Text("When memory is almost gone. Its windows stay as they were, but calls and downloads may drop. If this is off, you're only told.") }
                 Toggle(isOn: $captureCheck) { Text("Check for stuck screen recording"); Text("Looks every five minutes.") }
             }
             Section("Privacy") {
@@ -58,6 +58,7 @@ struct SettingsView: View {
                 Text("macOS, terminals, video calls and security tools are always left alone.").font(.callout).foregroundStyle(.secondary)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if protected != Prefs.protected { protected = Prefs.protected } }     // the menu can change it too
         .formStyle(.grouped).frame(width: 460).fixedSize(horizontal: false, vertical: true)
     }
     private var running: [String] {

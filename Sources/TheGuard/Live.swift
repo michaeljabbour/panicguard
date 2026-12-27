@@ -37,18 +37,19 @@ struct LiveView: View {
     /// One bar is all of the memory. Each piece is an app, at its true size.
     private var memory: some View {
         let used = 100 - watch.reading.freePercent, top = Array(watch.apps.sorted { $0.memory_mb > $1.memory_mb }.prefix(6)), sum = top.reduce(0) { $0 + $1.memory_mb }
-        let total = Double(max(1, watch.totalMB)), other = max(0, Double(used) / 100 * total - Double(sum))
+        // Compressed and swapped memory can add up to more than the Mac has, so the bar is as long as the larger of the two.
+        let total = Double(max(1, watch.totalMB, sum)), other = max(0, Double(used) / 100 * total - Double(sum))
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text("What's filling memory").font(.system(size: 13, weight: .medium)); Spacer()
-                Text("\(used)% of \(Words.size(UInt64(watch.totalMB) << 20))").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().contentTransition(.numericText())
+                Text("\(used)% of \(Words.size(UInt64(watch.totalMB) << 20))").font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().modifier(Rolling())
             }
             GeometryReader { g in
                 HStack(spacing: 2) {
                     ForEach(Array(top.enumerated()), id: \.element.id) { i, a in
                         let w = g.size.width * Double(a.memory_mb) / total
                         RoundedRectangle(cornerRadius: 5).fill(tints[i % tints.count].gradient).frame(width: max(2, w - 2))
-                            .overlay { if w > 40, let i = appIcon(a.bundlePath) { Image(nsImage: i).resizable().frame(width: 26, height: 26) } }.help("\(a.name), \(Words.size(UInt64(a.memory_mb) << 20))")
+                            .overlay { if w <= 40, w > 14 { Text("\(i + 1)").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }; if w > 40, let i = appIcon(a.bundlePath) { Image(nsImage: i).resizable().frame(width: 26, height: 26) } }.help("\(a.name), \(Words.size(UInt64(a.memory_mb) << 20))")
                     }
                     RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.28)).frame(width: max(0, g.size.width * other / total - 2)).help("Everything else")
                     Spacer(minLength: 0)
@@ -56,7 +57,7 @@ struct LiveView: View {
             }.frame(height: 54)
             HStack(spacing: 14) {
                 ForEach(Array(top.prefix(5).enumerated()), id: \.element.id) { i, a in
-                    HStack(spacing: 5) { Circle().fill(tints[i % tints.count]).frame(width: 8, height: 8); Text(a.name).lineLimit(1); Text(Words.size(UInt64(a.memory_mb) << 20)).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
+                    HStack(spacing: 5) { Text("\(i + 1)").font(.system(size: 8.5, weight: .bold)).foregroundStyle(.white).frame(width: 14, height: 14).background(tints[i % tints.count], in: Circle()); Text(a.name).lineLimit(1); Text(Words.size(UInt64(a.memory_mb) << 20)).foregroundStyle(.secondary).monospacedDigit().fixedSize() }
                 }
             }.font(.system(size: 11.5))
         }.animation(still ? nil : .spring(duration: 0.7), value: watch.apps).accessibilityElement(children: .combine)
@@ -65,7 +66,7 @@ struct LiveView: View {
     /// The last minute, sliding left. It moves between readings so the eye can follow it.
     private func flow(_ n: String, _ c: Color, _ v: @escaping (Reading) -> Double) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack { Text(n).font(.system(size: 13, weight: .medium)); Spacer(); Text("\(Int(watch.recent.last.map(v) ?? 0))%").font(.system(size: 13, weight: .semibold)).monospacedDigit().contentTransition(.numericText()) }
+            HStack { Text(n).font(.system(size: 13, weight: .medium)); Spacer(); Text("\(Int(watch.recent.last.map(v) ?? 0))%").font(.system(size: 13, weight: .semibold)).monospacedDigit().modifier(Rolling()) }
             TimelineView(.animation(minimumInterval: 1 / 30, paused: still || watch.recent.count < 2)) { t in
                 Canvas { x, size in
                     let r = watch.recent; guard r.count > 1 else { return }
@@ -95,6 +96,12 @@ struct Breathe: ViewModifier {
     }
 }
 
+/// Digits roll to their new value, unless Reduce Motion is on.
+struct Rolling: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View { if still { content } else { content.contentTransition(.numericText()) } }
+}
+
 struct Ring: View {
     let name: String, symbol: String, value: Double, word: String, rag: Rag, tip: String
     var picked = false
@@ -111,7 +118,7 @@ struct Ring: View {
                 }.frame(width: 25, height: 25)
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 3) {
-                        Text(word).font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize().contentTransition(.numericText())
+                        Text(word).font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize().modifier(Rolling())
                         if rag != .green { Image(systemName: rag.symbol).font(.system(size: 6.5)).foregroundStyle(rag.color) }
                     }
                     Text(name).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()

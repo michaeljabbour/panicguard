@@ -6,7 +6,7 @@
 
 A small menu for Mac, Windows and Linux. It names the app in plain words, pauses a runaway one before it takes the computer down, and tells you when an app uses your camera, microphone or screen, with AI apps marked.
 
-- **No account, no network, nothing leaves your computer.** On a Mac it asks for no permissions.
+- **No account and no network code.** Nothing leaves your computer unless you press Ask, which hands app names, readings and crash reports to the AI tool you choose. On a Mac it asks for no permissions.
 - Red, amber or green for every app, by shape as well as colour, with a pause button beside it.
 - AI agents can check on the computer, and must ask before they pause anything.
 - Uses the menus and alerts each system already has. No browser inside.
@@ -39,13 +39,15 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 |---|---|
 | Memory is filling so fast it will run out within 90 seconds | Tells you which app is growing |
 | Memory stays low for 15 seconds | Tells you which app is using the most |
-| **Memory is nearly gone for 8 seconds** | **Pauses the biggest app and asks what to do** |
+| **Memory is nearly gone for 8 seconds** | **Pauses the app that's growing, or the biggest, and asks what to do** |
 | Memory has recovered | Tells you it's safe to resume |
 | The processor is flat out for a minute, or graphics for five | Tells you who, and that it isn't dangerous |
 | The Mac is overheating | Tells you, and who is working it hardest |
 | The Mac crashed since last time | Tells you when, what was running, and whether memory was the cause |
 | An app uses your camera, microphone or screen for the first time | Tells you which one |
 | Screen recording is stuck on an app that has quit | Offers to reset it |
+
+**Pausing isn't free.** An app keeps its windows and memory, but the outside world doesn't wait: calls, downloads and connections can drop, and anything relying on that app waits too. That's why it happens by itself only when the alternative is losing everything.
 
 It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If TheGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
 
@@ -70,7 +72,7 @@ It sits in the tray. Without `--guard` it prints the same facts and exits. Linux
 
 ![The live view](docs/live.png)
 
-TheGuard doesn't guess. It reads what the system itself records about camera, microphone and screen use. The first time an app uses one of them, you're told. After that the menu shows it while it happens, and the history keeps count: "Claude looked at your screen 12 times". It can't see an app that gets around the system's own records, and it doesn't yet notice apps controlling your keyboard and mouse.
+TheGuard doesn't guess. It reads what the system itself records about camera, microphone and screen use. The first time an app uses one of them, you're told. After that the menu shows it while it happens, and the history keeps count: "Claude looked at your screen 12 times". It can't see an app that gets around the system's own records. On Windows that includes older ways of reading the screen; on Linux, apps that reach the camera through PipeWire show as "An app". When it can't tell, it says so, and it doesn't yet notice apps controlling your keyboard and mouse.
 
 ## The console
 

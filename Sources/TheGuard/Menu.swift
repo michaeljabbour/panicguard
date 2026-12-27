@@ -39,6 +39,7 @@ struct MenuPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
             gauges.padding(.horizontal, 10).padding(.bottom, 8)
+            waiting
             Divider()
             privacy.padding(.horizontal, 14).padding(.vertical, 9)
             Divider()
@@ -55,7 +56,7 @@ struct MenuPanel: View {
         let h = Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow), r = rag(watch.level)
         return HStack(spacing: 8) {
             Image(systemName: watch.paused.isEmpty ? watch.level.symbol : "pause.circle.fill").font(.system(size: 17)).foregroundStyle(watch.paused.isEmpty ? r.color : .orange)
-                .modifier(Breathe(on: watch.level > .calm)).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
+                .modifier(Breathe(on: watch.level > .calm)).accessibilityHidden(true)
             Text(h.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).help(h.body)
             Spacer(minLength: 0)
             AskMenu(watch: watch, topic: "How is my Mac doing?", short: true)
@@ -83,16 +84,28 @@ struct MenuPanel: View {
         }
     }
 
+    /// Questions waiting for an answer are here as well as on the card, where the keyboard can reach them.
+    @ViewBuilder private var waiting: some View {
+        ForEach(watch.alerts) { a in
+            if case .ask(let r) = a.kind {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(a.message.title).font(.system(size: 12.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    HStack { Spacer(); Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(a.id, r, true) }.buttonStyle(PlainButton()); Button("Don't Allow") { watch.answer(a.id, r, false) }.buttonStyle(PlainButton(prominent: true)) }
+                }.padding(12).background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 10).padding(.bottom, 8)
+            }
+        }
+    }
+
     private var privacy: some View {
         let a = watch.access.filter { $0.uses != .location }
         return VStack(alignment: .leading, spacing: 7) {
             ForEach(a) { x in
                 HStack(spacing: 8) {
                     Image(systemName: x.uses.symbol).font(.system(size: 11)).foregroundStyle(x.uses.color).frame(width: 18).modifier(Breathe(on: true))
-                    Text("\(x.app) is \(Words.doing(x.uses))").font(.system(size: 12)).lineLimit(1)
+                    Text(x.app == Privacy.ownScreenshot ? "A Mac screenshot was just taken" : "\(x.app) is \(Words.doing(x.uses))").font(.system(size: 12)).lineLimit(1)
                     if x.ai { Text("AI").font(.system(size: 9.5, weight: .bold)).padding(.horizontal, 5).padding(.vertical, 1.5).background(Color.primary.opacity(0.13), in: Capsule()).accessibilityLabel("AI app") }
                     Spacer(minLength: 0)
-                    Button { NSWorkspace.shared.open(x.uses.settings) } label: { Image(systemName: "gearshape").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(.secondary).help("Change what it's allowed to use").accessibilityLabel("Privacy settings")
+                    Button { NSWorkspace.shared.open(x.uses.settings) } label: { Image(systemName: "gearshape").font(.system(size: 11)) }.buttonStyle(.plain).foregroundStyle(.secondary).help("Change what it's allowed to use").accessibilityLabel("\(x.uses.rawValue) settings for \(x.app)")
                 }.transition(.opacity)
             }
             if a.isEmpty {
@@ -152,15 +165,15 @@ struct AppRow: View {
                         ForEach(senses) { Image(systemName: $0.uses.symbol).font(.system(size: 9)).foregroundStyle($0.uses.color).modifier(Breathe(on: true)) }
                         Spacer(minLength: 6)
                         if app.rag != .green && !app.paused { Image(systemName: app.rag.symbol).font(.system(size: 7.5)).foregroundStyle(app.rag.color) }
-                        Text(figure).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize().contentTransition(.numericText())
+                        Text(figure).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize().modifier(Rolling())
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain)
-                .accessibilityLabel("\(app.name), \(app.paused ? "paused" : app.rag.word), \(figure)").accessibilityHint(isOpen ? "Hides details" : "Shows details")
+                .accessibilityLabel("\(app.name), \(app.paused ? "paused" : app.rag.word), \(figure)" + senses.map { ", \(Words.doing($0.uses))" }.joined()).accessibilityHint(isOpen ? "Hides details" : "Shows details")
                 if app.paused || app.can_pause {
                     Button { watch.toggle(app) } label: { Image(systemName: app.paused ? "play.fill" : "pause.fill") }.buttonStyle(RoundButton(on: app.paused))
-                        .help(app.paused ? "Resume \(app.name)" : "Pause \(app.name). Nothing is lost.").accessibilityLabel((app.paused ? "Resume " : "Pause ") + app.name)
+                        .help(app.paused ? "Resume \(app.name)" : "Pause \(app.name). Its calls and downloads may drop.").accessibilityLabel((app.paused ? "Resume " : "Pause ") + app.name)
                 } else {
-                    Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.tertiary).frame(width: 22, height: 22).help(app.why_not ?? "").accessibilityLabel("Can't be paused")
+                    Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.tertiary).frame(width: 22, height: 22).help(app.why_not ?? "").accessibilityLabel("Can't be paused. \(app.why_not ?? "")")
                 }
             }.padding(.leading, 9).padding(.trailing, 7).padding(.vertical, 3)
             .background(alignment: .leading) {      // how much of the Mac's memory it holds, as a quiet bar behind the row
@@ -192,7 +205,8 @@ struct AppRow: View {
             if let w = app.why_not { Text(w).font(.system(size: 11.5)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if let p = watch.paused.first(where: { $0.name == app.name }) {
                 HStack { if let w = p.askedBy { Text("Paused by \(w == "You" ? "you" : w)").font(.system(size: 11.5)).foregroundStyle(.secondary) }; Spacer(); Button("Quit…") { watch.ask(p) }.buttonStyle(PlainButton()) }
-            } else if app.can_pause { HStack { AskMenu(watch: watch, topic: "What is \(app.name) doing on my Mac, and is it normal?", about: app.name); Spacer() }; Button("Never Pause This App") { watch.protect(app.name, true) }.buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)) }
+                if !Prefs.protected.contains(app.name) { Button("Never Pause This App Again") { watch.protect(app.name, true) }.buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)) }
+            } else if app.can_pause { HStack { AskMenu(watch: watch, topic: "What is the app named under 'about' doing on my Mac, and is it normal?", about: app.name); Spacer() }; Button("Never Pause This App") { watch.protect(app.name, true) }.buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)) }
             else if Prefs.protected.contains(app.name) { Button("Allow Pausing") { watch.protect(app.name, false) }.buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)) }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -217,8 +231,8 @@ struct AskMenu: View {
     var body: some View {
         let a = Agent.installed(), first = a.first { $0.name == last } ?? a.first
         if let first {
-            Menu(short ? "Ask" : "Ask \(first.name)") { ForEach(a) { x in Button("Ask \(x.name)") { watch.ask(x, topic, about: about, report: report) } } } primaryAction: { watch.ask(first, topic, about: about, report: report) }
-                .menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().accessibilityLabel("Ask \(first.name)").help("Opens \(first.name) in your terminal. It sees app names, readings and reports.")
+            Menu(short ? "Ask" : "Ask \(first.name)") { Section("Sends app names, readings and reports to its maker") { ForEach(a) { x in Button("Ask \(x.name)") { watch.ask(x, topic, about: about, report: report) } } } } primaryAction: { watch.ask(first, topic, about: about, report: report) }
+                .menuStyle(.button).buttonStyle(.bordered).controlSize(.small).fixedSize().accessibilityLabel("Ask \(first.name)").help("Opens \(first.name) in your terminal. App names, readings and crash reports leave your Mac if it uses an online model.")
         }
     }
 }

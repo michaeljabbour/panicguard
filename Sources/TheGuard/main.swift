@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import TheGuardCore
 import ServiceManagement
 import SwiftUI
@@ -10,11 +11,18 @@ import SwiftUI
     private var panel: AlertPanel?
     private var settings: NSWindow?
     private var signals: [DispatchSourceSignal] = []
+    private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
         _ = Sound.shared
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
+        // Control-Option-Command-G moves the keyboard to an alert. It never happens unasked.
+        if Self.rehearse == nil {
+            var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().panel?.focus() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
+            RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        }
         Self.watch.openConsole = { [weak self] in self?.openConsole() }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)
@@ -83,7 +91,7 @@ struct DirectBackend: AgentBackend {
         let all = Loads.list(Processes.snapshot(cpu: true), gpu: sensors.gpuShare, protected: Set(Prefs.protected), paused: held)
         var s = Snapshot(r, level: Policy().level(r), apps: all.filter(\.paused) + all.filter { !$0.paused }.prefix(limit))
         // Only the running app hears about this, so without it the answer is "unknown", never "nobody".
-        if FileManager.default.fileExists(atPath: Self.folder.appendingPathComponent("control.sock").path), let d = try? Data(contentsOf: Self.folder.appendingPathComponent("access.json")) { s.privacy = try? JSONDecoder().decode([Access].self, from: d) }
+        if change("ping", "", "").status == "privacy", let d = try? Data(contentsOf: Self.folder.appendingPathComponent("access.json")) { s.privacy = try? JSONDecoder().decode([Access].self, from: d) }
         return s
     }
     func reports(_ days: Int) -> [ReportNote] { ReportNote.week(days) }
@@ -121,6 +129,7 @@ MainActor.assumeIsolated {
     if args.contains("--json") {
         print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
     }
+    if args.contains("--resume-all") { _ = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); exit(0) }      // for the uninstaller
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("TheGuard")
@@ -157,8 +166,10 @@ MainActor.assumeIsolated {
         let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names
     } else {
         // Two guards would argue over the same apps.
-        let lock = open(NSTemporaryDirectory() + "theguard.lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        if lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
+        try? FileManager.default.createDirectory(at: DirectBackend.folder, withIntermediateDirectories: true)
+        let lock = open(DirectBackend.folder.appendingPathComponent("guard.lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)      // beside what it protects
+        if lock < 0 { print("TheGuard can't write to its folder."); exit(1) }
+        if flock(lock, LOCK_EX | LOCK_NB) != 0 {
             if args.contains("--console") { DistributedNotificationCenter.default().postNotificationName(.init("theguard.console"), object: nil, deliverImmediately: true); exit(0) }
             print("TheGuard is already running."); exit(0) }
     }

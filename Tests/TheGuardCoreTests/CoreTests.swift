@@ -98,7 +98,90 @@ final class ProcessTests: XCTestCase {
     }
 }
 
+/// Each of these was a real fault, found by an outside review.
+final class ReviewTests: XCTestCase {
+    let gb: UInt64 = 1 << 30
+    func table(_ p: [Proc]) -> ProcessTable { Dictionary(uniqueKeysWithValues: p.map { ($0.pid, $0) }) }
+    func p(_ pid: Int32, _ up: Int32, _ path: String, _ g: Double = 0, uid: UInt32 = 501) -> Proc { Proc(pid: pid, ppid: up, uid: uid, path: path, memory: UInt64(g * Double(gb))) }
+    let warp = "/Applications/Warp.app/Contents/MacOS/stable", editor = "/Applications/Editor.app/Contents/MacOS/Editor"
+
+    func testAPausedTerminalProgramCanAlwaysBeSeenAndResumed() {
+        let t = table([p(1, 0, "/sbin/launchd"), p(30, 1, warp, 1), p(31, 30, "/bin/zsh"), p(32, 31, "/opt/homebrew/bin/python3.12", 10)])
+        let c = Processes.candidates(t, me: 501, selfPid: 9)[0]; XCTAssertEqual(c.name, "python3.12")
+        let a = PausedApp(name: c.name, bundlePath: nil, startedBy: "Warp", mainPid: 32, members: [32: 1], memory: 10 * gb)
+        let l = Loads.list(t, me: 501, selfPid: 9, paused: [a]); XCTAssertEqual(l.filter(\.paused).map(\.name), ["python3.12"]); XCTAssertEqual(l.first { $0.name == "Warp" }?.memory_mb, 1024)
+        XCTAssertEqual(Loads.list(t, me: 501, selfPid: 9).first { $0.name == "python3.12" }?.can_pause, true)         // and before it's paused, too
+    }
+    func testToolsAnAppStartedArePausedWithIt() {
+        let t = table([p(40, 1, editor, 1), p(41, 40, "/opt/homebrew/bin/node", 10)]), c = Processes.candidates(t, me: 501, selfPid: 9)
+        XCTAssertEqual(c.map(\.name), ["Editor"]); XCTAssertEqual(Set(c[0].pids), [40, 41]); XCTAssertEqual(c[0].mainPid, 40)
+    }
+    func testManyWorkersCountAsOneBuild() {
+        let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(50, 31, "/opt/homebrew/bin/cargo", 0.1)] + (60..<76).map { p($0, 50, "/opt/homebrew/bin/rustc", 1.5) })
+        let c = Processes.candidates(t, me: 501, selfPid: 9); XCTAssertEqual(c.first?.pids.count, 16); XCTAssertEqual(c.first?.memory, 24 * gb)
+    }
+    func testUnrelatedProgramsWithOneNameStayApart() {
+        let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(32, 31, "/opt/homebrew/bin/node", 3), p(33, 31, "/opt/homebrew/bin/node", 4)])
+        XCTAssertEqual(Processes.candidates(t, me: 501, selfPid: 9).map(\.name), ["node (33)", "node (32)"])
+    }
+    func testUsrLocalIsYours() {
+        let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(32, 31, "/usr/local/bin/node", 3), p(34, 31, "/usr/bin/python3", 3)]); XCTAssertEqual(Processes.candidates(t, me: 501, selfPid: 9).map(\.name), ["node"])
+    }
+    func testRescuePicksWhatIsGrowing() {
+        let t = table([p(10, 1, "/Applications/Steady.app/Contents/MacOS/Steady", 12), p(11, 1, "/Applications/Leak.app/Contents/MacOS/Leak", 5)])
+        guard case .pause(let c) = Processes.rescue(t, before: [10: 12 * gb, 11: 1 * gb], me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(c.map(\.name), ["Leak", "Steady"])
+        guard case .pause(let d) = Processes.rescue(t, before: [:], me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(d[0].name, "Steady")
+    }
+    func testRescueNeverFreezesABystander() {
+        let t = table([p(10, 1, "/Applications/Small.app/Contents/MacOS/Small", 2.5), p(20, 1, "/System/Library/WebKit/WebContent", 30)])
+        XCTAssertEqual(Processes.rescue(t, before: [:], me: 501, selfPid: 9), .blame("WebContent"))
+    }
+    func testAStallDoesNotCancelTheRescue() {
+        var q = Policy(); let t0 = Date(timeIntervalSince1970: 0); func r(_ s: Double, _ f: Int) -> Reading { Reading(time: t0.addingTimeInterval(s), freePercent: f) }
+        _ = q.step(r(0, 4)); XCTAssertEqual(q.step(r(45, 3)), [.memoryCritical])                  // the Mac froze for 45 seconds, and it's still critical
+        var w = Policy(); _ = w.step(r(0, 60)); XCTAssertEqual(w.step(r(9000, 4)), [])             // but waking from sleep starts afresh
+    }
+    func testTheAgentIsNamedNotItsTerminal() {
+        let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(32, 31, "/Users/x/.local/share/claude/versions/2.1.0"), p(33, 32, "/Users/x/Applications/TheGuard.app/Contents/MacOS/TheGuard")])
+        XCTAssertEqual(Processes.caller(t[33]!, t), "claude, in Warp,")
+        let f = table([p(5, 1, "/tmp/System Settings.app/Contents/MacOS/x")]); XCTAssertEqual(Processes.caller(f[5]!, f), "\u{201C}System Settings\u{201D} from /tmp")
+    }
+    func testAnAgentCannotDressUpItsReason() {
+        XCTAssertEqual(Words.clean("ok\u{201D} Click\nPause\u{202E} now"), "ok' Click Pause now"); XCTAssertEqual(Words.clean(String(repeating: "x", count: 9000)).count, 140)
+    }
+    func testTwoWatchersLookLikeTwo() {
+        var l: [Sense: String] = [:]; let n: (String) -> String = { $0 }
+        XCTAssertEqual(Privacy.resolve([(.screen, "A"), (.screen, "Unknown")], capturer: nil, learned: &l, name: n).map(\.1), ["A", "A background program"])
+        XCTAssertEqual(Privacy.resolve([(.screen, "Unknown"), (.microphone, "Unknown")], capturer: "Tool", learned: &l, name: n).map(\.1), ["Tool", "A background program"])     // a screen capturer isn't blamed for the microphone
+        XCTAssertEqual(Privacy.resolve([(.screen, "Unknown")], capturer: nil, learned: &l, name: n).map(\.1), ["Tool"]); _ = Privacy.resolve([], capturer: nil, learned: &l, name: n); XCTAssertTrue(l.isEmpty)
+    }
+    func testCriticalIsNeverPlayedDown() { XCTAssertEqual(Words.headline(.critical, paused: 1).title, "Your Mac needs help now") }
+    func testOldReadingsDontExplainACrash() {
+        let boot = Date(timeIntervalSince1970: 5000), r = PanicReport(file: "f", date: boot, process: nil, summary: "")
+        XCTAssertFalse(Words.crashed(r, before: Sample(Reading(time: boot.addingTimeInterval(-600), freePercent: 70))).body.contains("Memory was fine"))
+    }
+    func testNothingPromisesNothingIsLost() throws {
+        let a = PausedApp(name: "X", bundlePath: nil, startedBy: nil, mainPid: 1, members: [:], memory: 1); for m in [Words.paused(a), Words.asks("A", "pause", "X", reason: "")] { XCTAssertTrue(m.body.contains("may drop"), m.body) }
+    }
+    func testOneSilentCallerCannotBlockTheRest() {
+        let path = "/tmp/pg-q\(getpid()).sock"; defer { unlink(path) }; XCTAssertNotNil(Line.listen(path) { _, _ in Reply(true, "asked", "") })
+        let quiet = (0..<4).map { _ -> Int32 in let fd = socket(AF_UNIX, SOCK_STREAM, 0); var a = sockaddr_un(); a.sun_family = sa_family_t(AF_UNIX); withUnsafeMutableBytes(of: &a.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+            withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }; return fd }
+        let t = Date(); XCTAssertEqual(Line.send(path, "pause", "X", "").status, "asked"); XCTAssertLessThan(Date().timeIntervalSince(t), 1); quiet.forEach { close($0) }
+    }
+}
+
 final class PauserTests: XCTestCase {
+    func testADamagedRecordIsKeptAndReported() throws {
+        try Data("{not json".utf8).write(to: file); let g = Pauser(file: file); XCTAssertTrue(g.unreadable); XCTAssertFalse(Pauser(file: file).unreadable)
+        let d = file.deletingLastPathComponent(); XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: d.path).contains { $0.hasPrefix(file.deletingPathExtension().lastPathComponent) && $0.contains("unreadable") })
+    }
+    func testAYesCoversOnlyWhatWasShown() throws {
+        let (a, c) = try dummy(), (b, d) = try dummy(); defer { a.terminate(); b.terminate() }; let g = Pauser(file: file), agreed = Pauser.exactly(c)
+        XCTAssertNil(g.pause(d, only: agreed)); XCTAssertFalse(state(b).hasPrefix("T"))
+        let both = Candidate(name: "sleep", bundlePath: nil, pids: c.pids + d.pids, mainPid: c.mainPid, memory: 1, startedBy: nil); XCTAssertNotNil(g.pause(both, only: agreed)); XCTAssertTrue(state(a).hasPrefix("T")); XCTAssertFalse(state(b).hasPrefix("T")); g.resumeAll()
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
+    }
     let file = FileManager.default.temporaryDirectory.appendingPathComponent("pg-\(UUID().uuidString).json")
     func state(_ p: Process) -> String { Processes.run("/bin/ps", ["-o", "state=", "-p", "\(p.processIdentifier)"]).trimmingCharacters(in: .whitespacesAndNewlines) }
     func dummy() throws -> (Process, Candidate) {

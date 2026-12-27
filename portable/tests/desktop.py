@@ -61,6 +61,8 @@ def test():
         assert "wants to pause tgdummy" in notes[-1][0] and "needs the room" in notes[-1][1] and notes[-1][2] == ["yes", "Pause", "no", "Don't Allow"]
         say[0] = "no"; r = agent("resume_app", "x"); print("   ", r); assert not r["ok"] and state() == "T"
         say[0] = "yes"; r = agent("resume_app", "x"); print("   ", r); assert r["status"] == "resumed" and state() != "T"
+        say[0] = "no"; r = agent("pause_app", "x"); seen = len(notes); again = agent("pause_app", "please"); print("   ", again); assert not again["ok"] and len(notes) == seen and state() != "T", "no should be respected for a while"
+        o = subprocess.run([G, "--pause", "tgdummy", "--json"], capture_output=True, text=True).stdout; assert json.loads(o)["status"] == "refused", "the command line must ask too"
         assert guard.wait(40) == 0 and "tray: True".lower() in guard.stdout.read().lower(); result[0] = 0; print("PASSED")
     finally: p.kill(); guard.kill(); os.unlink(d); GLib.idle_add(loop.quit)
 threading.Thread(target=test, daemon=True).start(); GLib.timeout_add_seconds(100, loop.quit); loop.run(); sys.exit(result[0])

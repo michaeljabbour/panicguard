@@ -33,6 +33,20 @@ public struct Visits: Sendable {
     }
 }
 
+public extension Privacy {
+    /// Names for what macOS reported. "Unknown" keeps a name learned moments ago for the same sense, and is never lent the name of another app
+    /// that happens to be using it too: two programs watching must look like two.
+    static func resolve(_ a: [(Sense, String)], capturer: String?, learned: inout [Sense: String], name: (String) -> String) -> [(Sense, String, String)] {
+        for s in Array(learned.keys) where !a.contains(where: { $0.0 == s && $0.1 == "Unknown" }) { learned[s] = nil }
+        return a.map { s, id in
+            if isOwnScreenshot(s, id) { return (s, ownScreenshot, id) }
+            guard id == "Unknown" else { return (s, name(id), id) }
+            if s == .screen, let capturer { learned[s] = capturer }        // the capture service only knows about screens
+            return (s, learned[s] ?? "A background program", id)
+        }
+    }
+}
+
 public enum Privacy {
     /// macOS decides which app is responsible and says so in its log. We only read what it says, so there's no permission to grant
     /// and no guessing. Example: Active activity attributions changed to ["mic:com.example.app", "loc:System Services"]

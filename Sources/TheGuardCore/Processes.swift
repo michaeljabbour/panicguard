@@ -32,6 +32,20 @@ public struct Candidate: Equatable, Sendable {
     public var mainPid: Int32
     public var memory: UInt64
     public var startedBy: String?
+    public init(name: String, bundlePath: String?, pids: [Int32], mainPid: Int32, memory: UInt64, startedBy: String?) {
+        self.name = name; self.bundlePath = bundlePath; self.pids = pids; self.mainPid = mainPid; self.memory = memory; self.startedBy = startedBy
+    }
+}
+
+/// What each process held over the last 40 seconds, so growth can be told from size. Used from one queue.
+public final class Holdings: @unchecked Sendable {
+    private var past: [(Date, [Int32: UInt64])] = []
+    public init() {}
+    public var earlier: [Int32: UInt64] { past.first?.1 ?? [:] }
+    public func note() {
+        if let l = past.last, Date().timeIntervalSince(l.0) < 8 { return }
+        past.append((Date(), Processes.snapshot(cpu: false).mapValues(\.memory))); past.removeAll { Date().timeIntervalSince($0.0) > 40 }
+    }
 }
 
 public enum Processes {
@@ -113,9 +127,9 @@ public enum Processes {
         return cur
     }
 
-    public static func usage(_ all: ProcessTable) -> [Usage] {
+    public static func usage(_ all: ProcessTable, except: Set<Int32> = []) -> [Usage] {
         var sum: [String: Usage] = [:]
-        for p in all.values {
+        for p in all.values where !except.contains(p.pid) {
             let o = owner(p, all), n = name(o.path)
             sum[n, default: Usage(name: n, bundlePath: bundle(o.path))].memory += p.memory
             sum[n]!.cpu += p.cpu
@@ -131,32 +145,72 @@ public enum Processes {
         "Terminal", "iTerm", "iTerm2", "Warp", "Ghostty", "kitty", "Alacritty", "WezTerm",
         "zsh", "bash", "fish", "tmux", "ssh", "sshd", "mosh-server", "Claude",
         "zoom.us", "Microsoft Teams", "FaceTime", "Webex", "Tailscale",
+        "Dropbox", "OneDrive", "Google Drive", "Docker", "OrbStack", "Parallels Desktop", "VMware Fusion", "UTM", "qemu-system-aarch64", "qemu-system-x86_64",      // freezing these hangs folders, or whole machines inside them
+        "Karabiner-Elements", "BetterTouchTool", "Keyboard Maestro", "Hammerspoon", "TandemClick",       // these sit between you and the keyboard
         "Microsoft Defender", "Microsoft Intune Agent", "Company Portal", "CleanMyMac", "CrowdStrike Falcon", "1Password",
     ].map { $0.lowercased() })
     static let systemPrefixes = ["/System/", "/usr/", "/sbin/", "/bin/", "/Library/"]
+    /// /usr/local is where people put their own tools, so it isn't part of macOS.
+    static func isSystem(_ path: String) -> Bool { !path.hasPrefix("/usr/local/") && systemPrefixes.contains { path.hasPrefix($0) } }
+    static let shells: Set<String> = ["zsh", "bash", "sh", "fish", "dash", "login", "tmux"]
 
     public static func candidates(_ all: ProcessTable, me: UInt32 = getuid(), selfPid: Int32 = getpid(),
                                   protected extra: Set<String> = [], excluding: Set<Int32> = [],
                                   atLeast: UInt64 = 2 << 30) -> [Candidate] {
-        let extra = Set(extra.map { $0.lowercased() })
+        let extra = Set(extra.map { $0.lowercased() }), shielded = { (n: String) in alwaysProtected.contains(n.lowercased()) || extra.contains(n.lowercased()) }
         var units: [String: Candidate] = [:]
         for p in all.values where p.uid == me && p.pid != selfPid && p.pid > 1 && !excluding.contains(p.pid) {
-            guard !systemPrefixes.contains(where: { p.path.hasPrefix($0) }) else { continue }
-            let n = name(p.path), low = n.lowercased()
-            guard !alwaysProtected.contains(low), !extra.contains(low) else { continue }
-            let b = bundle(p.path), key = b ?? "pid \(p.pid)"
+            let n = name(p.path); guard !isSystem(p.path), !shielded(n) else { continue }
+            let o = owner(p, all); var b = bundle(p.path), key = b ?? "pid \(p.pid)"
+            if b == nil, let ob = bundle(o.path), !isSystem(o.path), !shielded(name(o.path)), o.uid == me, !excluding.contains(o.pid) {
+                b = ob; key = ob               // a tool an app started is part of that app: pausing an editor without its compiler helps nobody
+            } else if b == nil, let up = all[p.ppid], up.pid > 1, !shells.contains(name(up.path)), !shielded(name(up.path)) {
+                key = "\(p.path) under \(p.ppid)"      // the workers of one build
+            }
             if var u = units[key] {
                 u.pids.append(p.pid); u.memory += p.memory
                 if isMain(p, b) && !(all[u.mainPid].map { isMain($0, b) } ?? false) || (isMain(p, b) && p.pid < u.mainPid) { u.mainPid = p.pid }
                 units[key] = u
             } else {
-                let o = owner(p, all)
-                units[key] = Candidate(name: n, bundlePath: b, pids: [p.pid], mainPid: p.pid, memory: p.memory,
+                units[key] = Candidate(name: b.map { name($0 + "/") } ?? n, bundlePath: b, pids: [p.pid], mainPid: p.pid, memory: p.memory,
                                        startedBy: b == nil && o.pid != p.pid ? name(o.path) : nil)
             }
         }
-        return units.values.filter { $0.memory >= atLeast }.sorted { ($0.memory, $1.mainPid) > ($1.memory, $0.mainPid) }
+        // Two programs with one name get numbers, so a request can only mean one of them.
+        let twins = Dictionary(grouping: units.values, by: \.name).filter { $0.value.count > 1 }
+        return units.values.map { u in var u = u; if u.bundlePath == nil, twins[u.name] != nil { u.name += " (\(u.mainPid))" }; return u }
+            .filter { $0.memory >= atLeast }.sorted { ($0.memory, $1.mainPid) > ($1.memory, $0.mainPid) }
     }
+
+    /// What to do when memory is nearly gone.
+    public enum Rescue: Equatable { case pause([Candidate]), blame(String), nothing }
+    /// Whatever is growing is the problem. Pausing something large but steady frees nothing, so if the real cause can't be paused, say so
+    /// rather than freeze a bystander. `before` is what each process held a little earlier.
+    public static func rescue(_ all: ProcessTable, before: [Int32: UInt64], me: UInt32 = getuid(), selfPid: Int32 = getpid(), protected: Set<String> = [], excluding: Set<Int32> = []) -> Rescue {
+        func score(_ pids: [Int32]) -> (Int, UInt64) {
+            let now = pids.reduce(0) { $0 + (all[$1]?.memory ?? 0) }, was = pids.reduce(0) { $0 + (before[$1] ?? 0) }
+            return !before.isEmpty && now > was + 256 << 20 ? (1, now - was) : (0, now)
+        }
+        let c = candidates(all, me: me, selfPid: selfPid, protected: protected, excluding: excluding, atLeast: 1 << 30).map { ($0, score($0.pids)) }.sorted { $0.1 > $1.1 }
+        let ours = Set(candidates(all, me: me, selfPid: selfPid, protected: protected, excluding: excluding, atLeast: 0).flatMap(\.pids)).union(excluding)
+        let others = Dictionary(grouping: all.values.filter { !ours.contains($0.pid) }) { name(owner($0, all).path) }.map { ($0.key, score($0.value.map(\.pid)), $0.value.reduce(0) { $0 + $1.memory }) }
+        if let w = others.max(by: { $0.1 < $1.1 }), w.2 >= 1 << 30 {
+            guard let best = c.first else { return .blame(w.0) }
+            if w.1.0 > best.1.0 || w.1.0 == best.1.0 && w.1.1 > best.1.1 * 2 { return .blame(w.0) }
+        }
+        return c.isEmpty ? .nothing : .pause(c.map(\.0))
+    }
+
+    /// Who is really asking. The nearest program that isn't us or a shell, where it runs, and where it lives if that isn't a normal place.
+    public static func caller(_ p: Proc, _ all: ProcessTable) -> String {
+        var c = p
+        while name(c.path) == "TheGuard" || shells.contains(name(c.path)), let up = all[c.ppid], up.pid > 1 { c = up }
+        let n = name(c.path), o = name(owner(c, all).path), inside = o != n && bundle(owner(c, all).path) != nil ? ", in \(o)," : ""
+        // Anyone can name a folder "System Settings.app". Only an administrator's folders are taken at their word.
+        if let b = bundle(c.path), !["/Applications/", "/System/", "/Library/"].contains(where: { b.hasPrefix($0) }) { return "\u{201C}\(Words.clean(n, 40))\u{201D} from \(Words.clean(home((b as NSString).deletingLastPathComponent), 50))" }
+        return Words.clean(n, 40) + inside
+    }
+    public static func home(_ s: String) -> String { s.replacingOccurrences(of: NSHomeDirectory(), with: "~") }
     private static func isMain(_ p: Proc, _ b: String?) -> Bool {
         b.map { (p.path as NSString).deletingLastPathComponent == $0 + "/Contents/MacOS" } ?? true
     }

@@ -4,7 +4,7 @@ import TheGuardCore
 
 /// Listens to macOS announce who is using the camera, microphone and screen. Costs almost nothing: it sleeps until something changes.
 final class PrivacyWatch: @unchecked Sendable {
-    private var p: Process?, stopped = false, tries = 0
+    private var p: Process?, stopped = false, tries = 0, heard = false
     private let changed: @Sendable ([(Sense, String)], Int32?) -> Void, working: @Sendable (Bool) -> Void
     private var rest = Data(), capture: (pid: Int32, at: Date)?
 
@@ -13,8 +13,10 @@ final class PrivacyWatch: @unchecked Sendable {
     func start() {
         // What was already going on before we arrived.
         DispatchQueue.global(qos: .utility).async { [self] in
-            let s = Processes.run("/usr/bin/log", ["show", "--last", "15m", "--style", "compact", "--predicate", Privacy.filter])
-            if let l = s.split(separator: "\n").last(where: { $0.contains("Active activity") }), let a = Privacy.parse(String(l)) { changed(a, nil) }
+            for back in ["15m", "12h"] {      // something may have been running for a long time
+                let s = Processes.run("/usr/bin/log", ["show", "--last", back, "--style", "compact", "--predicate", Privacy.filter])
+                if let l = s.split(separator: "\n").last(where: { $0.contains("Active activity") }), let a = Privacy.parse(String(l)) { changed(a, nil); return }
+            }
         }
         listen()
     }
@@ -23,14 +25,15 @@ final class PrivacyWatch: @unchecked Sendable {
         p.executableURL = URL(fileURLWithPath: "/usr/bin/log"); p.arguments = ["stream", "--style", "compact", "--predicate", Privacy.filter]
         p.standardOutput = o; p.standardError = FileHandle.nullDevice
         o.fileHandleForReading.readabilityHandler = { [weak self] h in
-            let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { self?.take(d) }
+            // Its first words are proof that macOS is letting us listen. Until then we don't claim to know.
+            let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { if self?.heard == false { self?.heard = true; self?.working(true) }; self?.take(d) }
         }
         p.terminationHandler = { [weak self] _ in
             guard let self, !self.stopped else { return }
-            self.working(false); self.tries += 1      // not an administrator, or macOS restarted its log
+            self.heard = false; self.working(false); self.tries += 1      // not an administrator, or macOS restarted its log
             DispatchQueue.global().asyncAfter(deadline: .now() + min(600, 5 * pow(2, Double(self.tries)))) { if !self.stopped { self.listen() } }
         }
-        do { try p.run(); working(true) } catch { working(false) }
+        do { try p.run() } catch { working(false) }
     }
     private func take(_ d: Data) {
         rest.append(d); if rest.count > 1 << 20 { rest.removeAll() }

@@ -1,7 +1,7 @@
 //! The part that stays running: looks every few seconds, keeps the menu current, warns, and pauses the biggest app when memory is nearly gone.
-use crate::{biggest, change, desk::{self, Act, Menu}, release, reports, snapshot, state_file};
+use crate::{change, desk::{self, Act, Menu}, now, release, reports, snapshot, state_file, strain, suspects};
 use serde_json::{json, Value};
-use std::{collections::HashSet, fs, sync::mpsc::channel, thread, time::{Duration, Instant}};
+use std::{collections::{HashMap, HashSet}, fs, sync::{atomic::{AtomicBool, Ordering::SeqCst}, mpsc::channel}, thread, time::{Duration, Instant}};
 
 const AGENTS: &[(&str, &str, &[&str])] = &[("Claude Code", "claude", &[]), ("Codex", "codex", &[]), ("Gemini", "gemini", &["-i"]), ("Copilot", "copilot", &["-i"]), ("OpenCode", "opencode", &["--prompt"]), ("Qwen Code", "qwen", &["-i"])];
 fn find(c: &str) -> Option<String> {
@@ -17,7 +17,7 @@ fn ask(name: &str) {
 }
 
 /// When to act. Kept apart from the loop so it can be tested without a real emergency.
-#[derive(Default)] pub struct Policy { bad: Option<u64>, low: Option<u64>, acted: Option<u64>, warned: Option<u64>, was: bool }
+#[derive(Default)] pub struct Policy { good: Option<u64>, bad: Option<u64>, low: Option<u64>, acted: Option<u64>, warned: Option<u64>, was: bool }
 #[derive(Debug, PartialEq)] pub enum Do { Pause, Warn, Recovered }
 impl Policy {
     pub fn step(&mut self, t: u64, pressure: &str) -> Option<Do> {
@@ -25,16 +25,24 @@ impl Policy {
         let (bad, low) = (held(&mut self.bad, pressure == "critical", 8), held(&mut self.low, pressure == "warning", 15));
         if bad && self.acted.is_none_or(|a| t - a >= 25) { self.acted = Some(t); self.was = true; return Some(Do::Pause) }
         if low && !self.was && self.warned.is_none_or(|w| t - w >= 1800) { self.warned = Some(t); return Some(Do::Warn) }
-        if self.was && pressure == "normal" { self.was = false; self.acted = None; return Some(Do::Recovered) }
+        if held(&mut self.good, self.was && pressure == "normal", 10) { self.was = false; self.acted = None; return Some(Do::Recovered) }
         None
     }
 }
 
-fn emergency() {
-    let Some((n, mb)) = biggest(2048).filter(|_| crate::held().len() < 60) else { return desk::tell("Your computer is almost out of memory", "Nothing could be paused safely. Save your work and quit something now.") };
-    if change(true, &n)["ok"] != true { return desk::tell("Your computer is almost out of memory", &format!("{n} is using the most. Save your work and quit it now.")) }
-    thread::spawn(move || if desk::choose(&format!("{n} is paused"), &format!("Your computer was almost out of memory, and {n} was using {:.1} GB. Nothing in it is lost.", mb as f64 / 1024.0), &[("resume", "Resume"), ("keep", "Keep Paused")], 600).as_deref() == Some("resume") { change(false, &n); });
+fn emergency(before: &HashMap<String, u64>) {
+    let title = "Your computer is almost out of memory";
+    if crate::held().values().map(|v| &v.1).collect::<HashSet<_>>().len() >= 3 { return desk::tell(title, "Three apps are already paused. Save your work and quit something now.") }
+    let list = match suspects(before) { Ok(l) => l, Err(n) => return desk::tell(title, &format!("{n} is the cause, and it can't be paused safely. Save your work and quit it if you can.")) };
+    let Some((n, mb)) = list.iter().take(3).find(|(n, _)| change(true, n)["ok"] == true).cloned() else { return desk::tell(title, "Nothing could be paused safely. Save your work and quit something now.") };
+    thread::spawn(move || if desk::choose(&format!("{n} is paused"), &format!("Your computer was almost out of memory, and {n} was using {:.1} GB. Its windows stay as they were, but calls and downloads may drop.", mb as f64 / 1024.0), &[("resume", "Resume"), ("keep", "Keep Paused")], 600).as_deref() == Some("resume") { change(false, &n); });
 }
+
+/// Set when we're told to stop, by logging out, Ctrl-C or the system. Whatever is frozen is let go before leaving.
+static STOP: AtomicBool = AtomicBool::new(false);
+#[cfg(unix)] fn listen() { extern "C" fn h(_: i32) { STOP.store(true, SeqCst) } for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] { unsafe { libc::signal(s, h as extern "C" fn(i32) as libc::sighandler_t); } } }
+#[cfg(windows)] fn listen() { unsafe extern "system" fn h(_: u32) -> i32 { STOP.store(true, SeqCst); release(); 0 } unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(h), 1); } }
+
 fn privacy(s: &Value, met: &mut HashSet<String>, now: &mut HashSet<String>) {
     let cur: HashSet<String> = s["privacy"].as_array().into_iter().flatten().map(|a| format!("{}|{}", a["app"].as_str().unwrap_or(""), a["uses"].as_str().unwrap_or(""))).collect();
     for k in cur.difference(now) { if met.insert(k.clone()) {
@@ -48,29 +56,40 @@ pub fn run(only_for: Option<u64>) {
     let Ok(lock) = fs::File::create(state_file().with_file_name("guard.lock")) else { return eprintln!("TheGuard can't write to its folder.") };
     if lock.try_lock().is_err() { return println!("TheGuard is already running.") }
     release();                                                                       // anything a crash left frozen
+    listen();
     let (tx, rx) = channel();
     let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok();
     let agents: Vec<&'static str> = AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect();
     let mut met: HashSet<String> = fs::read(state_file().with_file_name("met.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    let (mut using, mut policy, begin) = (HashSet::new(), Policy::default(), Instant::now());
-    loop {
-        let s = snapshot(60); let p = s["memory_pressure"].as_str().unwrap_or("normal").to_string();
-        match policy.step(begin.elapsed().as_secs(), &p) {
-            Some(Do::Pause) => emergency(),
+    let (mut using, mut policy, begin, mut s) = (HashSet::new(), Policy::default(), Instant::now(), json!({}));
+    let mut past: Vec<(u64, HashMap<String, u64>)> = vec![];
+    while !STOP.load(SeqCst) {
+        // When memory is nearly gone, nothing runs but the check and the rescue: no scans, no other programs.
+        let (_, p) = strain();
+        match policy.step(begin.elapsed().as_secs(), p) {
+            Some(Do::Pause) => emergency(&past.first().map(|x| x.1.clone()).unwrap_or_default()),
             Some(Do::Warn) => { let a = &s["apps"][0]["name"]; desk::tell("Memory is getting low", &format!("{} is using the most. Quit it if you don't need it.", a.as_str().unwrap_or("Something"))) }
             Some(Do::Recovered) => desk::tell("Memory is back to normal", if crate::held().is_empty() { "You can carry on." } else { "It's safe to resume what was paused, from the menu." }),
             None => {}
         }
-        privacy(&s, &mut met, &mut using);
-        if let Some(t) = &mut tray { t.show(Menu::from(&s, agents.clone())) }
-        let rest = Duration::from_secs(if p == "normal" { 4 } else { 1 });
-        match &mut tray { Some(t) => t.pump(rest), None => thread::sleep(rest) }
-        while let Ok(a) = rx.try_recv() { match a {
-            Act::Toggle(n) => { let on = !s["apps"].as_array().into_iter().flatten().any(|x| x["name"] == n.as_str() && x["paused"] == true); let r = change(on, &n); if r["ok"] != true { desk::tell(&format!("{n} wasn't changed"), r["message"].as_str().unwrap_or("")) } }
-            Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Quit => { release(); return }
-        } }
-        if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { println!("watched for {n} seconds, tray: {}", tray.is_some(), n = begin.elapsed().as_secs()); release(); return }
+        if p != "critical" {
+            s = snapshot(60); privacy(&s, &mut met, &mut using);
+            past.push((now(), s["apps"].as_array().into_iter().flatten().filter_map(|a| Some((a["name"].as_str()?.to_string(), a["memory_mb"].as_u64()?))).collect())); past.retain(|x| now().saturating_sub(x.0) <= 40);
+            if let Some(t) = &mut tray { t.show(Menu::from(&s, agents.clone())) }
+        }
+        let until = Instant::now() + Duration::from_millis(if p == "normal" { 4000 } else { 1000 });
+        while Instant::now() < until && !STOP.load(SeqCst) {
+            let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }
+            let mut acted = false;
+            while let Ok(a) = rx.try_recv() { acted = true; match a {
+                Act::Toggle(n) => { let on = !crate::held().values().any(|v| v.1 == n); let r = change(on, &n); if r["ok"] != true { desk::tell(&format!("{n} wasn't changed"), r["message"].as_str().unwrap_or("")) } }
+                Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Quit => STOP.store(true, SeqCst)
+            } }
+            if acted { break }                                                       // show the result now
+        }
+        if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { println!("watched for {n} seconds, tray: {}", tray.is_some(), n = begin.elapsed().as_secs()); break }
     }
+    release()
 }
 
 #[cfg(test)] mod tests {
@@ -79,7 +98,8 @@ pub fn run(only_for: Option<u64>) {
     #[test] fn acts_only_when_it_lasts() { let mut p = Policy::default(); assert!(play(&mut p, 0..6, "critical").is_empty()); assert!(play(&mut p, 6..200, "normal").is_empty()); }
     #[test] fn pauses_waits_then_recovers() {
         let mut p = Policy::default(); assert_eq!(play(&mut p, 0..40, "critical"), vec![(8, Do::Pause), (34, Do::Pause)]);
-        assert_eq!(play(&mut p, 40..80, "normal"), vec![(40, Do::Recovered)]);
+        assert_eq!(play(&mut p, 40..44, "normal"), vec![]);                                             // one good moment isn't a recovery
+        play(&mut p, 44..48, "critical"); assert_eq!(play(&mut p, 48..90, "normal"), vec![(58, Do::Recovered)]);
     }
     #[test] fn warns_rarely() { assert_eq!(play(&mut Policy::default(), 0..3000, "warning").len(), 2); }
 }

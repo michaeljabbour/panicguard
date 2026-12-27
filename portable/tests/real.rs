@@ -12,6 +12,45 @@ fn run(a: &[&str]) -> (bool, Value) {
     let Ok(f) = std::env::var("PG_TICK") else { return };
     for i in 0..3000u32 { std::fs::write(&f, i.to_string()).ok(); sleep(Duration::from_millis(20)); }
 }
+/// Each test gets its own records, so they can't disturb each other.
+fn at(d: &std::path::Path, a: &[&str]) -> Command { let mut c = Command::new(PG); c.args(a).env("LOCALAPPDATA", d).env("XDG_STATE_HOME", d); c }
+/// Killed however the test ends, so a failure can't leave anything running or frozen.
+struct Kid(Child);
+impl Drop for Kid { fn drop(&mut self) { self.0.kill().ok(); self.0.wait().ok(); } }
+impl std::ops::Deref for Kid { type Target = Child; fn deref(&self) -> &Child { &self.0 } }
+impl std::ops::DerefMut for Kid { fn deref_mut(&mut self) -> &mut Child { &mut self.0 } }
+fn copy(d: &std::path::Path, n: &str) -> (Kid, std::path::PathBuf) {
+    let exe = d.join(if cfg!(windows) { format!("{n}.exe") } else { n.into() }); std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap(); let tick = d.join(format!("{n}.tick"));
+    let go = || Command::new(&exe).args(["--exact", "helper", "--nocapture"]).env("PG_TICK", &tick).stdout(Stdio::null()).spawn();
+    let c = (0..20).find_map(|_| go().map_err(|_| sleep(Duration::from_millis(100))).ok()).expect("the helper should start"); sleep(Duration::from_millis(400)); (Kid(c), tick)
+}
+fn alive(t: &std::path::Path) -> bool { let r = || std::fs::read_to_string(t).unwrap_or_default(); let a = r(); sleep(Duration::from_millis(400)); a != r() }
+fn folder(n: &str) -> std::path::PathBuf { let d = std::env::temp_dir().join(format!("tg-{n}-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap(); d }
+
+#[test] fn two_pauses_at_once_are_both_remembered() {
+    let d = folder("race"); let (mut a, ta) = copy(&d, "racea"); let (mut b, tb) = copy(&d, "raceb");
+    for i in 0..6 {
+        let x = at(&d, &["--pause", "racea"]).stdout(Stdio::null()).spawn().unwrap(); let y = at(&d, &["--pause", "raceb"]).stdout(Stdio::null()).spawn().unwrap();
+        for mut c in [x, y] { assert!(c.wait().unwrap().success()) } assert!(!alive(&ta) && !alive(&tb), "round {i}");
+        for n in ["racea", "raceb"] { assert!(at(&d, &["--resume", n]).stdout(Stdio::null()).status().unwrap().success(), "round {i}: {n} was forgotten") } assert!(alive(&ta) && alive(&tb), "round {i}");
+    }
+    for c in [&mut a, &mut b] { c.kill().ok(); c.wait().ok(); }
+}
+#[cfg(unix)] #[test] fn told_to_stop_it_lets_go_first() {
+    let d = folder("stop"); let (mut a, t) = copy(&d, "stopa"); let mut g = Kid(at(&d, &["--guard"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap()); sleep(Duration::from_secs(2));
+    assert!(at(&d, &["--pause", "stopa"]).stdout(Stdio::null()).status().unwrap().success()); assert!(!alive(&t));
+    Command::new("kill").args(["-TERM", &g.id().to_string()]).status().unwrap(); g.wait().unwrap(); assert!(alive(&t), "left frozen after the guard was stopped"); a.kill().ok(); a.wait().ok();
+}
+#[test] fn a_crash_then_a_restart_lets_go() {
+    let d = folder("crash"); let (mut a, t) = copy(&d, "crasha"); assert!(at(&d, &["--pause", "crasha"]).stdout(Stdio::null()).status().unwrap().success()); assert!(!alive(&t));
+    at(&d, &["--guard", "--for", "1"]).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap(); assert!(alive(&t)); a.kill().ok(); a.wait().ok();
+}
+#[test] fn same_name_isnt_the_same_app() {
+    let (d, e) = (folder("twin1"), folder("twin2")); let (mut a, ta) = copy(&d, "twin"); let (mut b, tb) = copy(&e, "twin");
+    let o = at(&d, &["--pause", "twin", "--json"]).output().unwrap(); let r: Value = serde_json::from_slice(&o.stdout).unwrap(); assert_eq!(r["status"], "refused"); assert!(r["message"].as_str().unwrap().contains("Say which"), "{r}");
+    let n = format!("twin ({})", a.id()); assert!(at(&d, &["--pause", &n]).stdout(Stdio::null()).status().unwrap().success(), "{n}"); assert!(!alive(&ta) && alive(&tb), "only the one asked for");
+    assert!(at(&d, &["--resume", &n]).stdout(Stdio::null()).status().unwrap().success()); assert!(alive(&ta)); for c in [&mut a, &mut b] { c.kill().ok(); c.wait().ok(); }
+}
 struct Dummy(Child, std::path::PathBuf, std::path::PathBuf);
 impl Drop for Dummy { fn drop(&mut self) { run(&["--resume", "pgdummy", "--json"]); self.0.kill().ok(); self.0.wait().ok(); std::fs::remove_file(&self.1).ok(); } }
 fn dummy() -> Dummy {

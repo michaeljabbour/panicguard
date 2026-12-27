@@ -15,15 +15,16 @@ jobs:
     defaults: { run: { working-directory: portable } }
     steps:
       - uses: actions/checkout@v5
-      - run: cargo test --release --locked -- --nocapture
+      - run: cargo test --release --locked --features unattended -- --nocapture
         env: { TG_NEED_TRAY: "${{ runner.os == 'Windows' && '1' || '' }}" }
         if: runner.os == 'Windows'
-      - run: cargo test --release --locked
+      - run: cargo test --release --locked --features unattended
         if: runner.os == 'Linux'
       - name: Read the real menu and answer an agent (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq python3-dbus python3-gi dbus-x11 >/dev/null
+          cargo build --release --locked
           dbus-run-session -- /usr/bin/python3 tests/desktop.py target/release/theguard
       - name: Notice a camera in use (Windows)
         if: runner.os == 'Windows'
