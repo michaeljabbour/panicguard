@@ -56,6 +56,7 @@ import TheGuardCore
             let m = model(.day, mac: true); m.tab = .reports; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep")
             let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)
         }
+        for (f, size) in [(Finish.black, ConsoleView.least), (.stone, ConsoleView.usual)] { let w = watch(); w.feedback.begin(); w.feedback.text = "The menu opens slowly when I use my second display"; shot(model(), w, f, "feedback", size) }
         let c = watch(strain: 3.4); c.level = .critical; shot(model(strain: 3.4), c, .black, "critical")
     }
 }

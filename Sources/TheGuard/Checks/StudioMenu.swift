@@ -38,10 +38,10 @@ import TheGuardCore
         case "agent-paused": p.askedBy = "Claude"; return AlertItem(kind: .agentPaused(p), message: Words.agentPaused("Claude", "Music", reason: "Your build needs the memory for about ten minutes."), iconPath: path)
         case "quit": return AlertItem(kind: .quit(p), message: Words.quit("Music"), iconPath: path)
         case "stuck": return AlertItem(kind: .critical, message: Words.criticalNotPaused(u, automatic: true), iconPath: path)
-        case "recovered": return AlertItem(kind: .good, message: Words.recovered([p]), iconPath: path)
+        case "recovered": return AlertItem(kind: .safe, message: Words.recovered([p]), iconPath: path)
         case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: "Music", reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
         case "cpu": return AlertItem(kind: .warning, message: Words.cpu(u), iconPath: path)
-        case "warning": return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
+        case "warning": return AlertItem(kind: .filling("Music"), message: Words.runningOut(u, seconds: 42), iconPath: path)
         default: return Studio.sample(n)
         }
     }
@@ -53,6 +53,20 @@ import TheGuardCore
         let w = watch(s); var v: AnyView = AnyView(EmptyView())
         with(["grouped": grouped, "openGroups": "ai"]) { let m = MenuState(w); change(w, m); v = AnyView(MenuPanel(watch: w, state: m).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.2), radius: 16, y: 8)) }
         return v
+    }
+    /// The panel at the side, with these waiting, the last one newest.
+    static func notices(_ names: [String], _ change: (Watch) -> Void = { _ in }) -> some View {
+        let w = Watch(demo: true); for (i, n) in names.reversed().enumerated() { var a = alert(n); a.at = Date().addingTimeInterval(-[0, 70, 250, 550, 1200, 3700][i]); w.put(a) }; change(w)
+        return AlertStack(watch: w, opaque: true)
+    }
+    /// Reports in every state, from people who don't exist.
+    static func feedback(reading: Bool = false, _ change: (FeedbackDesk) -> Void) -> some View {
+        let d = FeedbackDesk(Watch(demo: true)), agent = Studio.report("Pausing Music drops AirPlay, and it doesn\u{2019}t come back.", agent: "Claude", code: 9)
+        var b = FeedbackBook(), slow = GitHubIssue(number: 41, title: "Menu opens slowly on my second display"), air = GitHubIssue(number: 40, title: "Pausing Music drops AirPlay"), fan = GitHubIssue(number: 12, title: "Show fan speed"); slow.labels = ["in progress"]; air.labels = ["seen"]; fan.open = false; fan.milestone = "0.0.1"
+        for (i, (x, r)) in [(fan, GitHubReplies()), (air, GitHubReplies()), (slow, GitHubReplies(count: 1, latest: "Found it. The menu was measuring the wrong screen.", latestID: 1))].enumerated() { let n = Studio.report(x.title, .waiting, agent: x.number == 40 ? "Claude" : nil, code: UInt64(i + 20)); b.add(n); _ = b.learned(n.id, x, r) }
+        if reading { b.add(agent) }
+        d.pretend(b, issues: [GitHubIssue(number: 5, title: "Menu opens slowly on a second display")], reading: reading ? agent.id : nil); if reading { d.text = agent.note.text }; change(d)
+        return FeedbackPanel(desk: d).finished().clipShape(RoundedRectangle(cornerRadius: 14))
     }
     static func pictures(to dir: URL) {
         for f in Finish.choices {
@@ -75,6 +89,11 @@ import TheGuardCore
                     VStack(spacing: 28) { AlertCard(watch: held, item: alert("recovered"), opaque: true); AlertCard(watch: w, item: alert("agent-paused"), opaque: true); AlertCard(watch: w, item: alert("agent"), opaque: true); AlertCard(watch: w, item: alert("quit"), opaque: true) }
                     VStack(spacing: 28) { AlertCard(watch: w, item: alert("stuck"), opaque: true); AlertCard(watch: w, item: alert("crash"), opaque: true); AlertCard(watch: w, item: alert("capture"), opaque: true); AlertCard(watch: w, item: alert("cpu"), opaque: true) }
                 }, "alerts")
+                save(HStack(alignment: .top, spacing: 23) {
+                    notices(["agent-paused", "privacy", "reply"]); notices(["cpu", "critical", "privacy", "agent", "crash", "reply"]); notices(["report"])
+                    notices([]) { w in w.earlier = true; for (n, t) in ["Claude paused Music", "Claude wants to pause Music", "Music is filling up memory fast", "Your Mac crashed and restarted", "Claude is looking at your screen"].enumerated() { w.events.append(Event(date: Date().addingTimeInterval(-Double(n * n) * 200), text: t)) } }
+                }, "notices")
+                save(HStack(alignment: .top, spacing: 32) { feedback { $0.text = "The menu opens slowly when I use my second display" }; feedback { $0.text = "The menu opens slowly when I use my second display"; $0.preview = true }; feedback { $0.tab = .yours }; feedback(reading: true) { _ in } }, "feedback")
             }
         }
         // Nothing moves here, and nothing is missing. It is what Reduce Motion shows.

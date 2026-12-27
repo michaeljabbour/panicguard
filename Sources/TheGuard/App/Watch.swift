@@ -1,27 +1,6 @@
 import AppKit
 import TheGuardCore
 
-struct Event: Codable, Identifiable { var id = UUID(); var date = Date(); var text: String }
-
-struct AgentAsk: Equatable, Sendable {
-    var who, verb, app, reason: String
-    var exactly: [Int32: UInt64] = [:]        // the processes the person is being asked about, and no others
-    var agent: AgentID?
-}
-
-struct AlertItem: Identifiable {
-    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access), agentPaused(PausedApp), quit(PausedApp), update }
-    let id = UUID()
-    var kind: Kind
-    var message: Message
-    var iconPath: String?
-    var confirming = false
-    /// Warnings tidy themselves away. Anything that needs a decision stays until it gets one.
-    var fades: Bool { switch kind { case .warning, .good, .privacy, .agentPaused, .update: return true; default: return false } }
-    var urgent: Bool { switch kind { case .critical, .paused: return true; default: return false } }
-    var clip: Sound.Clip { switch kind { case .critical, .paused: return .emergency; case .good: return .allClear; case .agentPaused: return .held; case .ask, .quit: return .question; default: return .news } }
-}
-
 @MainActor final class Watch: ObservableObject {
     /// Only published while someone is looking. Redrawing a closed menu was most of what this app used to cost.
     @Published var reading = Reading(freePercent: 100)
@@ -49,9 +28,16 @@ struct AlertItem: Identifiable {
     @Published var trend: [Int] = []
     @Published var appReports: [ReportNote] = []
     private var socket: Int32?
-    @Published var paused: [PausedApp] = []
+    @Published var paused: [PausedApp] = [] { didSet { if paused.isEmpty, !oldValue.isEmpty { alerts.removeAll { if case .safe = $0.kind { return true }; return false } } } }
     @Published var events: [Event] = []
-    @Published var alerts: [AlertItem] = []
+    // The notices. See NoticeBoard.swift.
+    @Published var alerts: [AlertItem] = [] { didSet { settleBoard() } }
+    @Published var chosen: UUID? { didSet { if chosen != oldValue { settleBoard() } } }        // the one a person brought up
+    @Published var earlier = false                 // Earlier today is showing
+    var pointing = false, pinned = false, front: (UUID, Date)?         // pinned: chosen only because the pointer was on it
+    let clock = NoticeClock()
+    var lit: () -> Bool = { Lit.shared.on }         // whether anyone could be looking
+    lazy var feedback = FeedbackDesk(self)
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
@@ -59,7 +45,7 @@ struct AlertItem: Identifiable {
 
     let demo: Bool
     let folder: URL
-    var openConsole: () -> Void = {}, openReports: () -> Void = {}
+    var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
     var policy = Policy()
     /// Whether anyone can see the numbers. Read from the sensors' queue.
@@ -74,7 +60,7 @@ struct AlertItem: Identifiable {
     private var timer: DispatchSourceTimer?
     private var pressure: DispatchSourceMemoryPressure?
     private var interval = 0
-    private var recorder: Recorder?
+    private(set) var recorder: Recorder?
     private var namedApps = Date.distantPast
     private var activity: NSObjectProtocol?
     private var past: [(Date, [String: UInt64])] = []
@@ -112,6 +98,10 @@ struct AlertItem: Identifiable {
                 guard let c = Desk.prepare(q, pid: pid, kin) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
                 return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.turn(q, c) ?? Reply(false, "not_running", "TheGuard is closing.") } }
             }
+            if q.verb.hasPrefix("feedback") {
+                guard let who = kin.agent(of: pid, .looks) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
+                return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.reported(q, by: who.name) ?? Reply(false, "not_running", "TheGuard is closing.") } }
+            }
             // Before the snapshot, so a caller in a hurry is still there. With sharing off it is still worked out, because who may let go of what doesn't depend on it.
             guard let agent = kin.agent(of: pid, Prefs.agentsShare ? .acts : .looks) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
             let all = Processes.snapshot(cpu: false)
@@ -135,7 +125,7 @@ struct AlertItem: Identifiable {
         reportLastCrash()
         // Once a day, whenever macOS finds it convenient. The answer only ever appears as a line in the menu.
         let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 86_400; u.tolerance = 21_600; u.qualityOfService = .background
-        u.schedule { done in Task { @MainActor in if Prefs.updates { _ = await self.checkForUpdates() }; done(.finished) } }; updates = u
+        u.schedule { done in Task { @MainActor in if Prefs.updates { _ = await self.checkForUpdates() }; await self.feedback.daily(); done(.finished) } }; updates = u
     }
     func checkForUpdates() async -> Updates.Answer { let a = await Updates.check(Self.version); if case .newer(let v) = a { newer = v } else if a == .current { newer = nil }; return a }
     /// For the fire drill: the real emergency path, but only ever allowed to touch one throwaway program.
@@ -181,26 +171,29 @@ struct AlertItem: Identifiable {
         if !critical, r.freePercent < policy.limits.forecastBelow { remember() }
         if !critical, watched || level > .calm || r.freePercent < policy.limits.forecastBelow { refreshUsage() }
         for s in policy.step(r) { handle(s, gpuPid) }
+        tidyBoard(r)
     }
 
     private func handle(_ s: Signal, _ gpuPid: Int32?) {
         switch s {
-        case .memoryCritical: critical()
+        case .memoryCritical: alerts.removeAll { $0.key == AlertItem.memory }; critical()
         case .memoryRecovered:
             turns?.pass = 0
             alerts.removeAll { if case .critical = $0.kind { return true }; return false }
-            show(.good, Words.recovered(paused), icon: paused.first?.bundlePath, saying: .clear)
-        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t) }
-        case .memoryRunningOut(let sec): withUsage(cpu: false) { u in let g = self.grower(u); self.warn(Words.runningOut(g, seconds: sec), g) }
-        case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t) }
+            show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: .clear)
+        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t, about: AlertItem.memory) }
+        case .memoryRunningOut(let sec): withUsage(cpu: false) { u in
+            let g = self.grower(u), can = g.map { self.choice($0.name, Processes.snapshot(cpu: false)) != nil } ?? false
+            self.warn(Words.runningOut(g, seconds: sec), g, kind: .filling(can ? g?.name : nil)) }
+        case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t, about: "processor") }
         case .hot(let c): withUsage(cpu: true) { u in
             let t = u.max { $0.cpu < $1.cpu }, m = Words.hot(critical: c, t)
-            if c { self.show(.critical, m, icon: t?.bundlePath) } else { self.warn(m, t) } }
+            if c { self.show(.critical, m, icon: t?.bundlePath, about: "heat") } else { self.warn(m, t, about: "heat") } }
         case .gpuBusy:
             work.async {
                 let all = Processes.snapshot(cpu: false)
                 let o = gpuPid.flatMap { all[$0] }.map { Processes.owner($0, all) }
-                Task { @MainActor in self.warn(Words.gpu(o.map { Processes.name($0.path) }), nil, icon: o.flatMap { Processes.bundle($0.path) }) }
+                Task { @MainActor in self.warn(Words.gpu(o.map { Processes.name($0.path) }), nil, icon: o.flatMap { Processes.bundle($0.path) }, about: "graphics") }
             }
         }
     }
@@ -232,27 +225,13 @@ struct AlertItem: Identifiable {
         }
     }
 
-    private func warn(_ m: Message, _ u: Usage?, icon: String? = nil) {
+    private func warn(_ m: Message, _ u: Usage?, icon: String? = nil, kind: AlertItem.Kind = .warning, about: String? = nil) {
         if let s = snoozedUntil, s > Date() { note(m.title + " (snoozed)"); return }
-        show(.warning, m, icon: icon ?? u?.bundlePath)
+        show(kind, m, icon: icon ?? u?.bundlePath, about: about)
     }
-
-    /// `saying` is the recorded line that is true of it. Most notices have none.
-    func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil, clip: Sound.Clip? = nil, saying: Sound.Line? = nil) {
-        let a = AlertItem(kind: k, message: m, iconPath: icon)
-        if a.fades { alerts.removeAll { if case .agentPaused = $0.kind { return false }; return $0.fades } }      // what an agent did to an app is never hidden by lesser news
-        alerts.append(a)
-        if alerts.count > 4, let i = alerts.firstIndex(where: { if case .paused = $0.kind { return false }; if case .ask = $0.kind { return false }; return true }) { alerts.remove(at: i) }     // never drop a question
-        note(m.title)
-        Sound.shared.play(clip ?? a.clip, saying: saying)
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: m.title + ". " + m.body + (a.fades ? "" : " Press Control Option Command G to answer."),
-            .priority: (a.urgent ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
-    }
-    func dismiss(_ id: UUID) { alerts.removeAll { $0.id == id } }
 
     func note(_ s: String) {
-        events.insert(Event(text: s), at: 0); events = Array(events.prefix(50))
+        events.insert(Event(text: s), at: 0); events = Array(events.prefix(300))
         guard !demo, let d = try? JSONEncoder().encode(events) else { return }
         if let rec = recorder { let e = Sample(latest, event: s); work.async { rec.add(e, urgent: true) } }
         keep(d, "events.json")
@@ -286,7 +265,7 @@ struct AlertItem: Identifiable {
     }
     /// Quitting always goes through the card, where it is confirmed.
     func ask(_ a: PausedApp) {
-        close(a); alerts.append(AlertItem(kind: .paused(a), message: Words.paused(a), iconPath: a.bundlePath, confirming: true))
+        close(a); put(AlertItem(kind: .paused(a), message: Words.paused(a), iconPath: a.bundlePath, confirming: true), front: true)
     }
     func forceQuit(_ a: PausedApp) { pauser?.terminate(a, force: true); note("You force quit \(a.name)"); close(a) }
     func close(_ a: PausedApp) {
@@ -301,6 +280,7 @@ struct AlertItem: Identifiable {
         if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return (Processes.name(u.path + "/"), u.path) }
         return (id.contains(".") ? Processes.name("/" + id) : id, nil)
     }
+    static func bundle(named n: String) -> String? { NSWorkspace.shared.runningApplications.first { $0.bundleURL.map { Processes.name($0.path + "/") } == n }?.bundleURL?.path }
     func sensed(_ a: [(Sense, String)], unknown: String?) {
         let now = Int(Date().timeIntervalSince1970)
         var next: [Access] = []
@@ -339,7 +319,7 @@ struct AlertItem: Identifiable {
         guard always(x.uses) || mode != "never", first || always(x.uses) && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
         if let s = snoozedUntil, s > Date(), !first { return }
         told[x.id] = Date()
-        show(.privacy(x), Words.access(x, first: first), icon: NSWorkspace.shared.runningApplications.first { $0.bundleURL.map { Processes.name($0.path + "/") } == x.app }?.bundleURL?.path)
+        show(.privacy(x), Words.access(x, first: first), icon: Self.bundle(named: x.app))
     }
     /// Only written while we can really see. No file means "unknown", which is not "nobody".
     private func saveAccess() { keep(privacyWorks ? try? JSONEncoder().encode(access) : nil, "access.json") }
@@ -379,6 +359,12 @@ struct AlertItem: Identifiable {
         if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if r.ok { Sound.shared.play(.held) } else { note(r.message) } }
         mark(); lastUsage = .distantPast; refreshUsage()
     }
+    /// From the notice that it is filling up memory.
+    func pause(filling name: String, _ card: UUID) {
+        guard !demo else { return dismiss(card) }
+        let all = Processes.snapshot(cpu: false), r = choice(name, all).map { freeze($0, by: nil) } ?? refusal(name, all)
+        if r.ok { dismiss(card); Sound.shared.play(.held) } else if let i = alerts.firstIndex(where: { $0.id == card }) { alerts[i].kind = .filling(nil); alerts[i].message.body = r.message }
+    }
     func protect(_ n: String, _ on: Bool) { Prefs.protected = on ? Prefs.protected + [n] : Prefs.protected.filter { $0 != n }; lastUsage = .distantPast; refreshUsage() }
     /// Show the change at once, without waiting for the next look.
     func mark() { for i in apps.indices { let on = paused.contains { $0.name == apps[i].name }; if apps[i].paused != on { apps[i].paused = on; apps[i].can_pause = !on && apps[i].why_not == nil } } }
@@ -403,7 +389,7 @@ struct AlertItem: Identifiable {
         }
         if Prefs.agentsPause == "never" { return Reply(false, "refused", "The person doesn't let agents pause apps.") }
         if act { return self.act(r) }
-        guard !alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) else { return Reply(false, "busy", "The person is already being asked something. Try again shortly.") }
+        guard !alerts.contains(where: \.expires) else { return Reply(false, "busy", "The person is already being asked something. Try again shortly.") }
         show(.ask(r), Words.asks(who, r.verb, Words.clean(r.app, 60), reason: r.reason), icon: icon)
         return Reply(true, "asked", "The person has been asked. Check mac_status to see what they decided.")
     }

@@ -45,6 +45,7 @@ import TheGuardCore
         if let v = win.contentView { walk(v, 0) }; return out
     }
     static func run(_ app: AppDelegate) async {
+        guard Lit.shared.on else { print("The screen is locked or asleep, and macOS shows checks nothing then. Unlock it and try again."); exit(2) }
         let w = AppDelegate.watch; w.level = .calm; var bad = 0; func say(_ t: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + t); if !ok { bad += 1 } }
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         func views() -> Int { return NSApp.windows.filter { "\(type(of: $0))".contains("Popover") }.reduce(0) { $0 + hosts($1.contentView) } }

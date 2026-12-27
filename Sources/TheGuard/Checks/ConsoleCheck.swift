@@ -28,6 +28,7 @@ import TheGuardCore
 
     static func run(_ app: AppDelegate) async {
         var bad = 0; func say(_ t: String, _ ok: Bool, _ more: String = "") { print((ok ? "ok    " : "FAIL  ") + t + (ok || more.isEmpty ? "" : ": " + more)); if !ok { bad += 1 } }
+        guard Lit.shared.on else { print("The screen is locked or asleep, and macOS shows checks nothing then. Unlock it and try again."); exit(2) }
         setvbuf(stdout, nil, _IOLBF, 0); app.makeConsole()
         guard let w = app.console, let m = app.model, let v = w.contentView else { print("FAIL  no console"); exit(1) }
         w.alphaValue = 0.02; w.ignoresMouseEvents = true; w.level = .floating; w.saysKey = true; w.orderFrontRegardless(); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: w); await wait(1.5)
@@ -43,8 +44,13 @@ import TheGuardCore
         say("bundle: a protected one offers no pause", part("Terminal").map { !offers($0).contains("Pause") } ?? false)
         await press("Music"); say("bundle: click follows it", m.follow == "Music"); await press("Music"); say("bundle: click again lets go", m.follow == nil)
         func key(_ c: Int, _ s: String) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: UInt16(c)) { w.sendEvent(e) } }
-        for _ in 0..<20 where m.follow == nil && m.tab == .now { key(48, "\t"); await wait(0.05); key(36, "\r"); await wait(0.15) }
-        say("bundle: Tab reaches it and Return follows it", m.follow != nil && m.tab == .now, "\(String(describing: m.follow)) \(m.tab)"); m.follow = nil; m.tab = .now
+        // A made-up Tab only starts the keyboard off in a window that isn't really in front. After that, this is what Tab does.
+        var stops = 0; key(48, "\t"); await wait(0.2)
+        while m.follow == nil, m.tab == .now, stops < 24 {
+            stops += 1; if !((w.firstResponder as? NSView).map { $0.convert($0.bounds, to: v).maxY < ConsoleView.header } ?? true) { key(36, "\r"); await wait(0.15) }        // the header's own buttons are tried below
+            if m.follow == nil { w.selectNextKeyView(nil); await wait(0.1) }
+        }
+        say("bundle: Tab reaches it and Return follows it", m.follow != nil && m.tab == .now, "\(String(describing: m.follow)) \(m.tab) after \(stops)"); m.follow = nil; m.tab = .now
         let rec = 56 + (v.bounds.height - 56 - 256) + 120, left = 96.0, wide = v.bounds.width - 120
         mouse(.leftMouseDown, left + wide * 0.8, rec); mouse(.leftMouseUp, left + wide * 0.8, rec); await wait(0.4); say("record: click goes there", m.pos.map { abs(m.fraction($0) - 0.8) < 0.01 } ?? false, "\(String(describing: m.pos))")
         let one = part("Xcode")?.value; mouse(.leftMouseDown, left + wide * 0.8, rec); for i in 1...10 { mouse(.leftMouseDragged, left + wide * (0.8 - Double(i) * 0.06), rec) }; mouse(.leftMouseUp, left + wide * 0.2, rec); await wait(0.4)
@@ -78,6 +84,14 @@ import TheGuardCore
         // The bar at the top is under the window's own title bar. It has to get the clicks.
         w.setContentSize(ConsoleView.usual); await wait(0.5)
         for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: NSPoint(x: 422, y: v.bounds.height - 28), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) } }; await wait(0.5); say("tabs: a click gets through the title bar", m.tab == .now)
+        // Feedback. In made-up data its browser and its GitHub do nothing.
+        let desk = watch.feedback; await press("console.feedback"); say("feedback: its button opens it", desk.showing && part("feedback") != nil)
+        await press("Continue on GitHub"); say("feedback: with nothing written, nothing goes", desk.book.reports.isEmpty)
+        for c in "Slow" { key(0, String(c)); await wait(0.05) }; say("feedback: typing goes straight in", desk.text == "Slow", "\(desk.text) \(String(describing: w.firstResponder))"); desk.text = "The menu opens slowly. Every time."
+        await press("Idea"); say("feedback: the kinds can be pressed", desk.kind == .idea); await press("See exactly what goes"); let all = parts().map { $0.name + $0.value }.joined(separator: "\n")
+        say("feedback: shows word for word what goes", all.contains("The menu opens slowly. Every time.") && all.contains(desk.systemLine) && all.contains(desk.note.code)); await press("Back"); await press("Continue on GitHub")
+        say("feedback: then it waits to be sent there", desk.tab == .yours && desk.book.reports.map(\.status) == [.waiting] && part("Open it again") != nil); await press("Remove"); say("feedback: and can be taken away", desk.book.reports.isEmpty)
+        await press("Close feedback"); say("feedback: closes", !desk.showing && part("feedback") == nil)
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await wait(2); var a = cpu(); await wait(5); print(String(format: "      open, with every line moving: %.1f%% of one core", (cpu() - a) / 5 * 100))
         // Three days of the record, read while the window goes on answering.

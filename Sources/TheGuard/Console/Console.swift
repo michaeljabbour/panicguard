@@ -109,11 +109,23 @@ struct ConsoleView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(minWidth: Self.least.width, maxWidth: .infinity, minHeight: Self.least.height, maxHeight: .infinity).font(.system(size: 13))
+        .overlay(alignment: .topTrailing) { FeedbackOver(desk: watch.feedback) }
         .ignoresSafeArea().finished(critical: watch.level == .critical)
     }
     static let least = CGSize(width: 900, height: 640), usual = CGSize(width: 1080, height: 720), header = 56.0
 }
 
+private struct FeedbackOver: View {
+    @ObservedObject var desk: FeedbackDesk
+    var body: some View { if desk.showing { FeedbackPanel(desk: desk).padding(.top, 52).padding(.trailing, 20) } }
+}
+private struct FeedbackButton: View {
+    @ObservedObject var desk: FeedbackDesk
+    var body: some View {
+        let go = { if desk.showing { desk.close() } else { desk.begin() } }
+        Button("Feedback", action: go).buttonStyle(QuietButton(on: desk.showing, quiet: !desk.showing, height: 30)).tabbed(go).fixedSize().accessibilityIdentifier("console.feedback")
+    }
+}
 private struct ConsoleHeader: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
@@ -125,6 +137,7 @@ private struct ConsoleHeader: View {
                 Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
                 if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
                 Spacer()
+                FeedbackButton(desk: watch.feedback)
                 ConsoleAsk(watch: watch, topic: "How is my Mac doing, and is there anything I should do?")
             }.padding(.leading, 94).padding(.trailing, 20)
             HStack(spacing: 2) {

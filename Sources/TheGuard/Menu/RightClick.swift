@@ -18,7 +18,7 @@ enum ActionMenu {
         required init(coder: NSCoder) { fatalError() }
         @objc func fire() { let g = go; MainActor.assumeIsolated { g() } }
     }
-    private static let breaks: Set<Deed> = [.ask, .neverPause, .snooze, .leave, .oneList, .monitor, .tellEveryTime]
+    private static let breaks: Set<Deed> = [.ask, .neverPause, .earlier, .snooze, .leave, .oneList, .monitor, .tellEveryTime]
     @MainActor static func make(_ l: [PartAction], dark: Bool) -> NSMenu {
         let m = NSMenu(); m.autoenablesItems = false; m.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         for (i, a) in l.enumerated() { if i > 0, breaks.contains(a.deed) { m.addItem(.separator()) }; m.addItem(Row(a, dark: dark)) }

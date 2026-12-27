@@ -1,6 +1,6 @@
 import Foundation
 
-public struct Message: Equatable {
+public struct Message: Equatable, Sendable {
     public var title: String
     public var body: String
     public init(_ title: String, _ body: String) {

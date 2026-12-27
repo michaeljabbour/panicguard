@@ -18,8 +18,8 @@ import XCTest
     /// The names on the drawing, once, so a change to the contract is a choice and not an accident.
     func testTheTableSaysWhatTheDrawingSays() {
         XCTAssertEqual(ActionTable.rows.map(\.part), ActionRow.Part.allCases)
-        XCTAssertEqual(ActionTable.rows.map(\.rightClick), ["Open, Console, Snooze, Settings, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Open every kind, Close every kind, Show as one list", "Rank, Show its history, Open Activity Monitor",
-            "Show today\u{2019}s uses, Change access, Tell me every time", "Pause, Ask, Show in Finder, Never pause, Quit", "Put it first, Ask it to use less, Hold it, Never let it bid", "Go to this moment, Replay from here, Ask, Copy", "Go to this moment, Replay from here, Ask, Copy", "Ask, Show in Finder, Copy the report", "Snooze for an hour, Open the console"])
+        XCTAssertEqual(ActionTable.rows.map(\.rightClick), ["Open, Console, Earlier today, Send feedback, Snooze, Settings, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Pause, Ask, Show in Finder, Never pause, Quit", "Open every kind, Close every kind, Show as one list", "Rank, Show its history, Open Activity Monitor",
+            "Show today\u{2019}s uses, Change access, Tell me every time", "Pause, Ask, Show in Finder, Never pause, Quit", "Put it first, Ask it to use less, Hold it, Never let it bid", "Go to this moment, Replay from here, Ask, Copy", "Go to this moment, Replay from here, Ask, Copy", "Ask, Show in Finder, Copy the report", "Snooze for an hour, Open the console, Send feedback about it"])
         for r in ActionTable.rows { XCTAssertFalse(r.point.isEmpty || r.click.isEmpty || r.keys.isEmpty, r.name); if let i = r.more.firstIndex(where: \.quits) { XCTAssertEqual(i, r.more.count - 1, "\(r.name): Quit is last") } }
     }
     /// Every row that lives in the menu, on the mark or on an alert: what the real right-click offers, in order, and what pointing, clicking and the keyboard really do.
@@ -43,6 +43,7 @@ import XCTest
             switch row.part {
             case .mark:
                 var opened = 0; same(Offers.mark(w, open: { opened += 1 }, settings: {})); Offers.mark(w, open: { opened += 1 }, settings: {})[0].run(); XCTAssertEqual(opened, 1)
+                Offers.mark(w, open: {}, settings: {})[2].run(); XCTAssertTrue(w.earlier); Offers.mark(w, open: {}, settings: {})[3].run(); XCTAssertTrue(w.feedback.showing)
                 XCTAssertTrue(Words.mark(.calm, paused: [], []).hasPrefix("Your Mac is fine."))
             case .line:
                 points(.app("Music"), "Thickness: 9.6 GB", "Movement: 14%", "Bead"); same(m.offer(.app("Music")))
@@ -66,6 +67,7 @@ import XCTest
                 m.offer(.sense(.screen))[2].run(); XCTAssertTrue(w.always(.screen)); XCTAssertTrue(m.offer(.sense(.screen))[2].ticked); m.offer(.sense(.screen))[2].run(); XCTAssertFalse(w.always(.screen))
             case .alert:
                 var console = 0; w.openConsole = { console += 1 }; let l = Offers.alert(w); same(l); l[0].run(); XCTAssertNotNil(w.snoozedUntil); l[1].run(); XCTAssertEqual(console, 1)
+                var asked = 0; w.openFeedback = { asked += 1 }; Offers.alert(w, StudioMenu.alert("critical"))[2].run(); XCTAssertEqual(asked, 1); XCTAssertTrue(w.feedback.showing); XCTAssertTrue(w.feedback.text.hasPrefix("The notice that an app was paused")); XCTAssertFalse(w.feedback.text.contains("Music"))
             // In the console and the agents view, the list that is really shown there, for every state it can be in.
             case .bundle:
                 for held in [false, true] { for kept in [false, true] { var a = w.apps[0]; a.paused = held; let l = ConsoleMenu.bundle(a, agent: "Claude Code", past: false, shielded: kept); acts(l, .bundle)

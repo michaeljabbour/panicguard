@@ -12,19 +12,22 @@ import SwiftUI
         switch name {
         case "critical": return AlertItem(kind: .paused(p), message: Words.paused(p), iconPath: path)
         case "stuck": return AlertItem(kind: .critical, message: Words.criticalNotPaused(u, automatic: true), iconPath: path)
-        case "recovered": return AlertItem(kind: .good, message: Words.recovered([p]), iconPath: path)
+        case "recovered": return AlertItem(kind: .safe, message: Words.recovered([p]), iconPath: path)
         case "cpu": return AlertItem(kind: .warning, message: Words.cpu(u), iconPath: path)
         case "crash": let r = PanicReport(file: "/", date: Date(), process: "Safari", summary: ""); return AlertItem(kind: .crash(r), message: Words.crashed(r, before: Sample(Reading(freePercent: 70))))
         case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: app, reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
         case "privacy": let x = Access(app: "Claude", uses: .screen, ai: true, since: 0); return AlertItem(kind: .privacy(x), message: Words.access(x, first: true), iconPath: "/Applications/Claude.app")
         case "back": return AlertItem(kind: .good, message: Words.back([app]), iconPath: path)
+        case "report": let r = report("Pausing Music drops AirPlay, and it doesn\u{2019}t come back.", agent: "Claude"); return AlertItem(kind: .report(r.id), message: Words.wantsToReport(r), iconPath: "/Applications/Claude.app")
+        case "reply": return AlertItem(kind: .reply("tg-22222222"), message: Message("Fixed, thanks to you", "You wrote \u{201C}The menu opens slowly on a second display\u{201D}. It\u{2019}s in version 0.6."))
         case "update": return AlertItem(kind: .update, message: Words.newer("0.5", mine: "0.4"))
         case "agent-paused", "quit": return StudioMenu.alert(name)
         case "capture": return AlertItem(kind: .capture, message: Words.captureStuck)
-        default: return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
+        default: return AlertItem(kind: .filling(app), message: Words.runningOut(u, seconds: 42), iconPath: path)
         }
     }
-    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy", "agent-paused", "quit", "back", "update"]
+    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy", "agent-paused", "quit", "back", "report", "reply", "update"]
+    static func report(_ t: String, _ s: FeedbackStatus = .asked, agent: String? = nil, code: UInt64 = 7) -> FeedbackReport { FeedbackReport(FeedbackNote(kind: .problem, text: t, agent: agent, code: Feedback.code(code)), status: s) }
 
     static func panelWatch(_ state: Level, paused: Bool = false) -> Watch {
         let w = Watch(demo: true)
@@ -58,12 +61,13 @@ import SwiftUI
         guard let d = r.representation(using: .png, properties: [:]) else { print("failed \(url.lastPathComponent)"); return }
         try? d.write(to: url)
     }
-    static func snapshots(to dir: URL) {
+    /// `only` is one of menu, coming, agents and console, so they can be made side by side.
+    static func snapshots(to dir: URL, only: String? = nil) {
+        func want(_ n: String) -> Bool { only == nil || only == n }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        StudioMenu.pictures(to: dir); coming(dir); StudioAgents.pictures(to: dir)
-        NSApp.appearance = NSAppearance(named: .aqua)
-        ConsoleStudio.snapshots(to: dir)
-        for i in PluckedString.notes.indices { try? PluckedString.wav(PluckedString.samples(hz: PluckedString.notes[i])).write(to: dir.appendingPathComponent("string-\(i).wav")) }
+        if want("menu") { StudioMenu.pictures(to: dir) }; if want("coming") { coming(dir) }; if want("agents") { StudioAgents.pictures(to: dir) }
+        if want("console") { NSApp.appearance = NSAppearance(named: .aqua); ConsoleStudio.snapshots(to: dir) }
+        if only == nil { for i in PluckedString.notes.indices { try? PluckedString.wav(PluckedString.samples(hz: PluckedString.notes[i])).write(to: dir.appendingPathComponent("string-\(i).wav")) } }
     }
     /// First run, leaving, the marks and the icon.
     static func coming(_ dir: URL) {

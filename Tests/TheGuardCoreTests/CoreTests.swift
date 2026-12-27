@@ -363,7 +363,19 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(i["protocolVersion"] as? String, "2025-03-26")
         XCTAssertNil(AgentServer(fake).handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
         let t = try XCTUnwrap((try call(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app"])     // and no way to quit anything
+        XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app", "send_feedback", "feedback_status"])     // and no way to quit anything
+    }
+    func testFeedbackGoesThroughTheRunningApp() throws {
+        final class Desk: AgentBackend {
+            func snapshot(_ n: Int) -> Snapshot { fatalError() }; func reports(_ d: Int) -> [ReportNote] { [] }; func history(_ h: Double) -> [Sample] { [] }; func change(_ v: String, _ a: String, _ r: String) -> Reply { fatalError() }
+            var got: [Line.Request] = []; func turn(_ q: Line.Request) -> Reply { got.append(q); return Reply(true, "asked", "ok") }
+        }
+        let d = Desk(), s = AgentServer(d); func ask(_ n: String, _ a: String) -> String { s.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(n)","arguments":\#(a)}}"#)! }
+        XCTAssertTrue(ask("send_feedback", #"{"kind":"idea","text":"One\nTwo"}"#).contains("asked")); XCTAssertEqual(d.got[0].verb, "feedback"); XCTAssertEqual(d.got[0].kind, "idea"); XCTAssertEqual(d.got[0].text, "One\nTwo")
+        XCTAssertTrue(ask("send_feedback", #"{"kind":"rant","text":"x"}"#).contains("invalid")); XCTAssertEqual(d.got.count, 1); _ = ask("feedback_status", "{}"); XCTAssertEqual(d.got[1].verb, "feedback_status")
+        XCTAssertTrue(try text(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"feedback_status"}}"#).contains("not_running"))
+        // The longest text there can be, with everything in it that grows on the way, still arrives whole.
+        let p = "/tmp/pgf-\(getpid()).sock", t = String(repeating: "\"\n", count: Feedback.mostBytes / 2 - 1) + "x"; defer { unlink(p) }; XCTAssertNotNil(Line.listen(p) { q, _ in Reply(q.text == t, "asked", "") }); XCTAssertTrue(Line.send(p, .feedback(.problem, t)).ok)
     }
     func testStatusIsTheContract() throws {
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(try text(#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"mac_status","arguments":{"limit":2}}}"#).utf8))

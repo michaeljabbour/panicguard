@@ -31,12 +31,13 @@ struct PartAction: Identifiable {
     }
     static func mark(_ w: Watch, open: @escaping () -> Void, settings: @escaping () -> Void) -> [PartAction] {
         let quiet = (w.snoozedUntil ?? .distantPast) > Date()
-        return [PartAction(.open, run: open), PartAction(.openConsole) { w.openConsole() }, PartAction(.snooze, quiet ? "Unsnooze" : "Snooze for an hour", tip: "Emergencies still get through.") { w.snooze(!quiet) },
+        return [PartAction(.open, run: open), PartAction(.openConsole) { w.openConsole() }, PartAction(.earlier) { w.earlier = true }, PartAction(.feedback) { w.feedback.begin() },
+                PartAction(.snooze, quiet ? "Unsnooze" : "Snooze for an hour", tip: "Emergencies still get through.") { w.snooze(!quiet) },
                 PartAction(.settings, "Settings\u{2026}", run: settings), PartAction(.leave, "Quit TheGuard") { NSApp.terminate(nil) }]
     }
-    static func alert(_ w: Watch) -> [PartAction] {
+    static func alert(_ w: Watch, _ a: AlertItem? = nil) -> [PartAction] {
         let quiet = (w.snoozedUntil ?? .distantPast) > Date()
-        return [PartAction(.snoozeHour, quiet ? "Unsnooze" : nil, tip: "Emergencies still get through.") { w.snooze(!quiet) }, PartAction(.console) { w.openConsole() }]
+        return [PartAction(.snoozeHour, quiet ? "Unsnooze" : nil, tip: "Emergencies still get through.") { w.snooze(!quiet) }, PartAction(.console) { w.openConsole() }, PartAction(.feedbackAbout) { w.feedback.begin(about: a) }]
     }
 }
 
@@ -50,11 +51,11 @@ extension Watch {
         if let p = paused.first(where: { $0.name == a.name }) { return ask(p) }
         guard a.canQuit, !alerts.contains(where: { if case .quit(let p) = $0.kind { return p.name == a.name }; return false }) else { return }
         guard let r = demo && a.name != Self.standIn ? nil : NSWorkspace.shared.runningApplications.first(where: { $0.bundleURL?.path == a.bundlePath }) else {
-            if demo { alerts.append(AlertItem(kind: .quit(PausedApp(name: a.name, bundlePath: a.bundlePath, startedBy: nil, mainPid: 0, members: [:], memory: 0)), message: Words.quit(a.name), iconPath: a.bundlePath)) } else { NSSound.beep() }
+            if demo { put(AlertItem(kind: .quit(PausedApp(name: a.name, bundlePath: a.bundlePath, startedBy: nil, mainPid: 0, members: [:], memory: 0)), message: Words.quit(a.name), iconPath: a.bundlePath), front: true) } else { NSSound.beep() }
             return
         }
         let id = r.processIdentifier, p = PausedApp(name: a.name, bundlePath: a.bundlePath, startedBy: nil, mainPid: id, members: [id: Processes.startTime(id)], memory: UInt64(a.memory_mb) << 20)
-        alerts.append(AlertItem(kind: .quit(p), message: Words.quit(a.name), iconPath: a.bundlePath))
+        put(AlertItem(kind: .quit(p), message: Words.quit(a.name), iconPath: a.bundlePath), front: true)
     }
     /// The only app a rehearsal may really quit: one it started itself.
     static var standIn: String?

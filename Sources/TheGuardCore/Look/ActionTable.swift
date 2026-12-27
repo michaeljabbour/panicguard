@@ -2,24 +2,24 @@ import Foundation
 
 /// Something a right-click offers. The words here are the table's. A menu may add the app's or the agent's name.
 public enum Deed: String, CaseIterable, Sendable {
-    case open, openConsole, snooze, settings, leave
+    case open, openConsole, earlier, feedback, snooze, settings, leave
     case pause, ask, reveal, neverPause, quit
     case openKinds, closeKinds, oneList
     case rank, history, monitor
     case todaysUses, access, tellEveryTime
     case first, less, hold, neverBid
     case goHere, replay, copy, copyReport
-    case snoozeHour, console
+    case snoozeHour, console, feedbackAbout
     public var title: String {
         switch self {
-        case .open: return "Open"; case .openConsole: return "Console"; case .snooze: return "Snooze"; case .settings: return "Settings"; case .leave, .quit: return "Quit"
+        case .open: return "Open"; case .openConsole: return "Console"; case .earlier: return "Earlier today"; case .feedback: return "Send feedback"; case .snooze: return "Snooze"; case .settings: return "Settings"; case .leave, .quit: return "Quit"
         case .pause: return "Pause"; case .ask: return "Ask"; case .reveal: return "Show in Finder"; case .neverPause: return "Never pause"
         case .openKinds: return "Open every kind"; case .closeKinds: return "Close every kind"; case .oneList: return "Show as one list"
         case .rank: return "Rank"; case .history: return "Show its history"; case .monitor: return "Open Activity Monitor"
         case .todaysUses: return "Show today\u{2019}s uses"; case .access: return "Change access"; case .tellEveryTime: return "Tell me every time"
         case .first: return AgentAct.first.title; case .less: return AgentAct.less.title; case .hold: return AgentAct.hold.title; case .neverBid: return AgentAct.neverBid.title
         case .goHere: return "Go to this moment"; case .replay: return "Replay from here"; case .copy: return "Copy"; case .copyReport: return "Copy the report"
-        case .snoozeHour: return "Snooze for an hour"; case .console: return "Open the console"
+        case .snoozeHour: return "Snooze for an hour"; case .console: return "Open the console"; case .feedbackAbout: return "Send feedback about it"
         }
     }
     // The same words with a name or a state in them. The menu, the console and the alerts all take them from here.
@@ -48,7 +48,7 @@ public struct ActionRow: Identifiable, Equatable, Sendable {
 public enum ActionTable {
     static let app: [Deed] = [.pause, .ask, .reveal, .neverPause, .quit], time: [Deed] = [.goHere, .replay, .ask, .copy]
     public static let rows: [ActionRow] = [
-        .init(part: .mark, name: "The mark in the menu bar", point: "Says how the computer is", click: "Opens the menu", more: [.open, .openConsole, .snooze, .settings, .leave], keyboard: "Control Option Command G", keys: [.hotKey]),
+        .init(part: .mark, name: "The mark in the menu bar", point: "Says how the computer is", click: "Opens the menu", more: [.open, .openConsole, .earlier, .feedback, .snooze, .settings, .leave], keyboard: "Control Option Command G", keys: [.hotKey]),
         .init(part: .line, name: "An app\u{2019}s line", point: "Explains it: thickness, movement, felt, bead", click: "Raises it into its last hour", more: app, keyboard: "Up and Down to move, Return to open", keys: [.up, .down, .enter]),
         .init(part: .pauseButton, name: "The pause button", point: "Warns that calls and downloads may drop", click: "Pauses, or resumes", more: app, keyboard: "Space", keys: [.space]),
         .init(part: .cord, name: "A cord", point: "Counts its apps and adds up their memory", click: "Parts it into its apps", more: [.openKinds, .closeKinds, .oneList], keyboard: "Return", keys: [.enter]),
@@ -59,7 +59,7 @@ public enum ActionTable {
         .init(part: .record, name: "The time record", point: "Reads out that moment", click: "Goes there. Drag to move through time", more: time, keyboard: "Left and Right", keys: [.left, .right]),
         .init(part: .crash, name: "A crash mark", point: "Says what crashed, and when", click: "Opens its report", more: time, keyboard: "Tab, then Return", keys: [.tab, .enter]),
         .init(part: .report, name: "A report", point: "Highlights it", click: "Shows what happened", more: [.ask, .reveal, .copyReport], keyboard: "Tab, then Return", keys: [.tab, .enter]),
-        .init(part: .alert, name: "An alert", point: "Waits for as long as you point at it", click: "Does what the button says", more: [.snoozeHour, .console], keyboard: "Escape gives the safe answer", keys: [.escape]),
+        .init(part: .alert, name: "An alert", point: "Waits for as long as you point at it", click: "Does what the button says", more: [.snoozeHour, .console, .feedbackAbout], keyboard: "Escape gives the safe answer", keys: [.escape]),
     ]
     public static subscript(_ p: ActionRow.Part) -> ActionRow { rows.first { $0.part == p }! }
 }

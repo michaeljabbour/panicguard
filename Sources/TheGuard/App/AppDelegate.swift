@@ -70,6 +70,7 @@ import SwiftUI
         }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
         Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
+        Self.watch.openFeedback = { [weak self] in self?.menu.performClose(nil); if self?.console?.isKeyWindow != true { self?.openConsole() } }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)
             let d = DispatchSource.makeSignalSource(signal: s, queue: .global(qos: .userInitiated)), f = Self.watch.folder.appendingPathComponent("paused.json"), real = !Self.watch.demo

@@ -73,6 +73,6 @@ private struct Goodbye: View {
         let quiet = watch.level == .calm && watch.alerts.isEmpty && watch.paused.isEmpty && (watch.snoozedUntil ?? .distantPast) < Date()
         guard NewVersion.tell(v, told: store.string(forKey: "toldVersion"), upFor: Date().timeIntervalSince(began), quiet: quiet) else { DispatchQueue.main.asyncAfter(deadline: .now() + 600) { [weak self] in self?.look() }; return }
         store.set(v, forKey: "toldVersion")
-        watch.alerts.append(AlertItem(kind: .update, message: Words.newer(v, mine: Watch.version)))      // not `show`: this isn't worth a sound
+        watch.show(.update, Words.newer(v, mine: Watch.version), silent: true)      // this isn't worth a sound
     }
 }

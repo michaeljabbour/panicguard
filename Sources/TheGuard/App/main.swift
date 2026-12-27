@@ -20,7 +20,7 @@ MainActor.assumeIsolated {
     let every = CommandLine.arguments, cut = every.firstIndex(of: "--") ?? every.count, args = Array(every[..<cut]), command = Array(every.dropFirst(cut + 1))
     func value(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     if args.contains("--help") {
-        print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --claim <mb> [--least mb] [--minutes n] [--uses a,b] [--bid 0-100] [--reason why] [-- command]\n                      claim memory for heavy work; with a command, wait, run it and give it back\n  --renew <claim>, --release <claim>\n  --turns             who has claimed what\n  --drill             try every known trick on the alarms, with real programs\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
+        print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --claim <mb> [--least mb] [--minutes n] [--uses a,b] [--bid 0-100] [--reason why] [-- command]\n                      claim memory for heavy work; with a command, wait, run it and give it back\n  --renew <claim>, --release <claim>\n  --turns             who has claimed what\n  --feedback <text>   report a problem with TheGuard for a person to read and send (--kind problem|idea|question)\n  --feedback-status   what came of reports; add --json for programs\n  --drill             try every known trick on the alarms, with real programs\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds (--only menu|coming|agents|console)\n  --icon <file.png>   save the app icon"); exit(0)
     }
     StudioAgents.handle(args)
     let direct = DirectBackend()
@@ -44,6 +44,15 @@ MainActor.assumeIsolated {
         var q = Line.Request(verb: v, reason: value("--reason") ?? ""); q.claim = id; let r = direct.turn(q); print(r.turn.map { AgentServer.json($0) } ?? r.message); exit(["go", "wait", "released"].contains(r.turn?.answer) ? 0 : 1)
     } }
     if args.contains("--turns") { let r = direct.turn(.init(verb: "turns")); print(AgentServer.json(r, pretty: true)); exit(r.ok ? 0 : 1) }
+    if args.contains("--feedback-status") {
+        let r = direct.turn(.init(verb: "feedback_status"))
+        if args.contains("--json") { print(AgentServer.json(r, pretty: true)) } else { print(r.ok ? (r.reports ?? []).map { "\($0.code)  \($0.title)\n             \($0.says)" + ($0.latest_reply.map { "\n             Reply: \($0)" } ?? "") }.joined(separator: "\n") + (r.reports?.isEmpty == false ? "" : r.message) : r.message) }
+        exit(r.ok ? 0 : 1)
+    }
+    if let t = value("--feedback") {
+        guard let k = FeedbackKind(rawValue: value("--kind") ?? "problem") else { print("The kind is problem, idea or question."); exit(2) }
+        let r = direct.turn(.feedback(k, t)); print(args.contains("--json") ? AgentServer.json(r) : r.message); exit(r.ok ? 0 : 1)
+    }
     if args.contains("--json") {
         print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
     }
@@ -75,7 +84,7 @@ MainActor.assumeIsolated {
         do { if v == "on" { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch { print("macOS said no: \(error.localizedDescription)"); exit(1) }
         print("Open at login is \(SMAppService.mainApp.status == .enabled ? "on" : "off")."); exit(0)
     }
-    if let d = value("--snapshot") { _ = NSApplication.shared; Studio.snapshots(to: URL(fileURLWithPath: d)); exit(0) }
+    if let d = value("--snapshot") { _ = NSApplication.shared; Studio.snapshots(to: URL(fileURLWithPath: d), only: value("--only")); exit(0) }
     if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
     if let d = value("--rehearse") {
         AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested

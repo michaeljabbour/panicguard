@@ -77,7 +77,7 @@ final class TurnToolTests: XCTestCase {
         XCTAssertEqual(Array(try names(true).suffix(3)), ["claim", "renew", "release"])
     }
     func testOffMeansAsBefore() throws {
-        XCTAssertNil((try ask(#"{"id":1,"method":"initialize"}"#, on: false)["result"] as? [String: Any])?["instructions"]); XCTAssertEqual(try names(false).count, 5)
+        XCTAssertNil((try ask(#"{"id":1,"method":"initialize"}"#, on: false)["result"] as? [String: Any])?["instructions"]); XCTAssertEqual(try names(false).count, 7)
         let r = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":900}}}"#, on: false); XCTAssertTrue("\(r)".contains("off")); XCTAssertTrue(fake.asked.isEmpty)
     }
     func testOddNumbersDoNoHarmAndNobodyCanSayWhoTheyAre() throws {
