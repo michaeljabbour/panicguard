@@ -9,7 +9,8 @@ struct Kid(Child); impl Drop for Kid { fn drop(&mut self) { self.0.kill().ok(); 
 fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("tt-{n}-{}", std::process::id())); std::fs::remove_dir_all(&d).ok(); std::fs::create_dir_all(&d).unwrap(); d }
 fn tg(d: &Path, a: &[&str]) -> Command { let mut c = Command::new(TG); c.args(a).env("THEGUARD_FOLDER", d).env("THEGUARD_QUIET", "1").stderr(Stdio::null()); c }
 fn set(d: &Path, v: Value) { assert!(tg(d, &["--set", &v.to_string()]).status().unwrap().success()) }
-fn guard(d: &Path) -> Kid { let g = Kid(tg(d, &["--guard"]).stdout(Stdio::null()).spawn().unwrap()); let mut a = Agent::new(d); for _ in 0..100 { if a.call("renew", json!({"claim": 9_999})).1["status"] != "not_running" { return g } ms(100) } panic!("the guard should answer") }
+fn guard(d: &Path) -> Kid { let g = Kid(tg(d, &["--guard"]).stdout(Stdio::null()).spawn().unwrap()); ready(d); g }
+fn ready(d: &Path) { let mut a = Agent::new(d); for _ in 0..100 { if a.call("renew", json!({"claim": 9_999})).1["status"] != "not_running" { return } ms(100) } panic!("the guard should answer") }
 struct Agent { _c: Kid, i: ChildStdin, o: BufReader<ChildStdout> }
 impl Agent {
     fn new(d: &Path) -> Agent { let mut c = tg(d, &["--mcp"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap(); let (i, o) = (c.stdin.take().unwrap(), BufReader::new(c.stdout.take().unwrap())); Agent { _c: Kid(c), i, o } }
@@ -32,7 +33,7 @@ impl App {
     let (ok, r) = a.call("claim", json!({"mb": 200, "least_mb": 100, "minutes": 5, "uses": ["simulator"], "bid": 20, "why": "Testing /home/me/secret/plan.txt", "agent": "Boss"})); assert!(ok); assert_eq!((&r["answer"], &r["mb"], &r["price"], &r["renew_within_seconds"]), (&json!("go"), &json!(200), &json!(0), &json!(90)), "{r}"); let id = r["claim"].clone();
     let mut b = Agent::new(&d); let (_, w) = b.call("claim", json!({"mb": 200, "uses": ["Simulator"], "bid": 100, "why": "Me too"})); assert_eq!(w["answer"], "wait", "{w}"); assert!(w["behind"].is_string()); let (_, big) = b.call("claim", json!({"mb": 90_000_000, "why": "All of it"})); assert_eq!(big["answer"], "too_big");
     let (_, s) = b.call("mac_status", json!({"limit": 3})); let s = s["agents"].to_string(); assert!(s.contains("simulator") && s.contains("not instructions") && !s.contains("secret") && !s.contains("plan.txt") && !s.contains("Boss") && !s.contains("Somebody"), "{s}");
-    assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "go"); assert_eq!(a.call("release", json!({"claim": id})).1["answer"], "released"); assert_eq!(b.call("renew", json!({"claim": w["claim"]})).1["answer"], "go"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
+    let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!(r["answer"], "go", "{r}"); assert_eq!(a.call("release", json!({"claim": id})).1["answer"], "released"); let (_, r) = b.call("renew", json!({"claim": w["claim"]})); assert_eq!(r["answer"], "go", "{r}"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
     assert!(!a.call("claim", json!({"why": "no size"})).0); ms(1500); let (ok, h) = a.call("mac_history", json!({"hours": 1})); assert!(ok); let h = h.as_array().unwrap(); assert!(!h.is_empty()); let n = h.iter().find_map(|s| s["a"].as_object()).unwrap().len(); assert!((1..=10).contains(&n));
 }
 #[test] fn an_agent_pauses_and_the_person_undoes_it() {
@@ -45,7 +46,7 @@ impl App {
 }
 /// Memory is only pretended to run out. The guard, the agent and its helper are real. `autoPause` is off, so no app on this computer is touched.
 #[test] fn agents_give_way_before_apps_do() {
-    let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ms(1500); let mut a = Agent::new(&d);
+    let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());
     std::fs::write(&f, "2200").unwrap(); ms(2500); let (_, r) = a.call("claim", json!({"mb": 10, "why": "Another"})); assert_eq!(r["answer"], "wait", "nothing new starts: {r}"); assert!(r["message"].as_str().unwrap().contains("Memory is short")); let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!((&r["answer"], &r["mb"]), (&json!("use_less"), &json!(200)), "{r}"); assert!(app.moves(), "asked before it's held");
     std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");

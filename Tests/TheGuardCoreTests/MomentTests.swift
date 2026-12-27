@@ -22,9 +22,9 @@ final class MomentTests: XCTestCase {
         for size in [CGSize(width: 900, height: 328), CGSize(width: 1080, height: 408), CGSize(width: 1900, height: 800)] { for k in stride(from: 0.2, through: 3.5, by: 0.1) {
             let raw = apps.map { ($0.0, Int(Double($0.1) * k)) }, used = Int(18_330 * k), crowded = !HarpPlan.fits(size, Bundle256.group(raw, usedMB: used, totalMB: total), width: width)
             let b = Bundle256.group(raw, usedMB: used, totalMB: total, most: HarpPlan.rows(size, crowded: crowded)), p = HarpPlan(size, b, crowded: crowded, width: width)
-            let boxes = b.indices.map { CGRect(x: p.labels[$0].x, y: p.labels[$0].y + 3, width: width(b[$0]), height: 15) }
+            let boxes = b.indices.map { (i: Int) -> CGRect in let l = p.labels[i], y: CGFloat = CGFloat(l.y) + 3; return CGRect(x: CGFloat(l.x), y: y, width: CGFloat(width(b[i])), height: 15) }
             for (i, r) in boxes.enumerated() { XCTAssertFalse(r.intersects(p.number), "\(size) \(k) \(b[i].name)"); XCTAssertLessThanOrEqual(r.maxX, size.width); XCTAssertGreaterThanOrEqual(r.minY, 0); for j in boxes.indices where j > i { XCTAssertFalse(r.intersects(boxes[j]), "\(size) \(k) \(b[i].name) \(b[j].name)") }
-                XCTAssertFalse(CGRect(x: p.left + Double(b[i].at) * p.pitch, y: 0, width: Double(b[i].count) * p.pitch, height: p.ends[i]).intersects(p.number), "\(k) lines over the number") }
+                XCTAssertFalse(CGRect(x: CGFloat(Double(p.left) + Double(b[i].at) * Double(p.pitch)), y: 0, width: CGFloat(Double(b[i].count) * Double(p.pitch)), height: CGFloat(p.ends[i])).intersects(p.number), "\(k) lines over the number") }
             XCTAssertGreaterThan(p.font, 70); XCTAssertLessThanOrEqual(p.senses.maxY, size.height)
         } }
         let b = Bundle256.group(apps, usedMB: 18_330, totalMB: total), s = CGSize(width: 1080, height: 408), p = HarpPlan(s, b, crowded: false, width: width)

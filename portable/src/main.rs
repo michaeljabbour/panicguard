@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod claims; mod desk; mod drill; mod family; mod guard; mod keep; mod line; mod privacy; mod record; mod reports; mod rubric; mod state; mod today; mod turns; mod updates;
+mod claims; mod desk; mod drill; mod family; mod guard; mod keep; mod line; mod privacy; mod record; mod reports; mod rubric; mod state; mod today; mod turns; mod ui; mod updates;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use state::{AppView, Level, Readings};
@@ -383,6 +383,15 @@ fn answer(line: &str) -> Option<Value> {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let after = |f: &str| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1));
+    if let Some(k) = after("--window") { // one window, started by the guard
+        let at = after("--at").and_then(|s| s.split(',').map(|x| x.parse().ok()).collect::<Option<Vec<i32>>>()).and_then(|v| v.try_into().ok()); let w = ui::wire::which(k, after("--page").map_or("", |s| s));
+        #[cfg(feature = "pictures")] if a.iter().any(|x| x == "--demo") { ui::window::local(ui::demo::Demo::new(ui::demo::Scene::Calm, ui::finish::Os::HERE), w, at); return }
+        if !ui::window::child(w, at) { std::process::exit(1) } return
+    }
+    #[cfg(feature = "pictures")] if let Some(n) = after("--demo-guard").and_then(|n| n.parse().ok()) { // the pipes and the windows, with an invented computer behind them
+        let d = ui::demo::Demo::new(ui::demo::Scene::Calm, ui::finish::Os::HERE); d.set.lock().unwrap().movement = !a.iter().any(|x| x == "--still"); ui::wire::serve(d); println!("opened: {}", ui::wire::open(ui::wire::which(after("--kind").map_or("panel", |s| s), "now"), Some([1200, 0, 30, 24]))); thread::sleep(Duration::from_secs(n)); let ok = ui::wire::SHOWN.load(std::sync::atomic::Ordering::SeqCst); println!("a window appeared: {ok}, and can again: {}", ui::wire::able()); ui::wire::close_all(); if !ok { std::process::exit(1) } return
+    }
+    #[cfg(feature = "pictures")] if let Some(d) = after("--snapshot") { if !ui::shot::save(d) { std::process::exit(1) } return }
     if let Some(i) = a.iter().position(|x| x == "--play") { drill::play(&a[i + 1..]) }
     else if let Some(s) = after("--set").filter(|_| cfg!(feature = "unattended")) {      // for tests. Released, only a window can change a setting
         let mut k = keep::Keep::open(state_file().parent().unwrap().into()); let mut v = json!(keep::settings()); for (n, x) in serde_json::from_str::<Value>(s).unwrap().as_object().unwrap() { v[n] = x.clone() } assert!(k.write("settings.last.json", v.to_string().as_bytes()) && k.write("settings.json", v.to_string().as_bytes()));
