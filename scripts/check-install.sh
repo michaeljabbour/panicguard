@@ -28,7 +28,7 @@ install --no-open; is "update: a new copy is in place" not same "$one"; is "upda
 one="$(stat -f %i "$APP")"; bash -c 'exec -a "$0" "$1" stubborn' "$BIN" "$T/Dummy" & R=$!; disown; pids+=("$R"); sleep 0.3
 install --no-open; is "won't close: says what to do" says "Quit it from its menu"; is "won't close: the old copy is untouched" same "$one"; is "won't close: isn't forced" kill -0 "$R"; kill -KILL "$R"
 mkdir "$T/shut"; chmod 500 "$T/shut"; ./scripts/install.sh --to "$T/shut" --no-open > "$T/out" 2>&1; is "no permission: says so" says "can't write"
-script -q "$T/tty" ./scripts/install.sh --to "$D" --no-open >/dev/null 2>&1; if grep -q '~^~^' "$T/tty" && grep -q -- '---' "$T/tty"; then say "terminal: one line that fills" yes; else say "terminal: one line that fills" no; fi
+script -q "$T/tty" ./scripts/install.sh --to "$D" --no-open </dev/null >/dev/null 2>&1; if grep -q '~^~^' "$T/tty" && grep -q -- '---' "$T/tty"; then say "terminal: one line that fills" yes; else say "terminal: one line that fills" no; fi
 
 if [ "${1:-}" = --remove ]; then
   remove() { HOME="$T/home" ./scripts/uninstall.sh --from "$D" > "$T/out" 2>&1; }
