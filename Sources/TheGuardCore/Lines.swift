@@ -39,10 +39,10 @@ public final class Lines {
     }
     /// Stops a line at once, for felt.
     public func still(_ i: Int) { let o = i * Self.points; for j in o..<o + Self.points { u[j] = 0; v[j] = 0 } }
-    /// How far each point of line `i` sits from rest at time `t`. `out` must hold `points` values.
-    public func offsets(_ i: Int, _ t: Float, swing: Float, _ out: inout [Float]) {
-        let z = seed[i], o = i * Self.points, s = Self.shape
-        let a = 0.62 * swing * cos(t * (9 + z * 4) + z * 9), b = 0.34 * swing * cos(t * (15 + z * 5) + z * 30), c = 0.2 * swing * cos(t * (24 + z * 6) + z * 50)
+    /// How far each point of line `i` sits from rest at time `t`. `out` must hold `points` values. Lines given the same `like` move together, each `behind` the one before.
+    public func offsets(_ i: Int, _ t: Float, swing: Float, like: Float? = nil, behind: Float = 0, _ out: inout [Float]) {
+        let z = like ?? seed[i], q = behind, o = i * Self.points, s = Self.shape
+        let a = 0.62 * swing * cos(t * (9 + z * 4) + z * 9 + q), b = 0.34 * swing * cos(t * (15 + z * 5) + z * 30 + q), c = 0.2 * swing * cos(t * (24 + z * 6) + z * 50 + q)
         for j in 0..<Self.points { out[j] = u[o + j] + a * s[0][j] + b * s[1][j] + c * s[2][j] }
     }
     public var resting: Bool { awake.isEmpty }

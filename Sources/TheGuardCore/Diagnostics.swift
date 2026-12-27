@@ -138,7 +138,7 @@ public extension Words {
         case .macCrash: return Message("Your Mac crashed", "macOS itself failed, and the Mac restarted. One crash is usually a bug in macOS. If it keeps happening, install macOS updates and run Apple Diagnostics.")
         case .outOfMemory: return Message("Memory ran short", "macOS closed background programs to free some. Apps with your work in them are closed last.\(n > 1 ? " This happened \(times(n))." : "")")
         case .overLimit: return Message("A background program was closed", "It went over the memory limit macOS sets for it. Your Mac had enough memory, and macOS restarts these when they're needed.\(n > 1 ? " This happened \(times(n))." : "")")
-        case .appCrash: return Message("\(d.name) crashed", "Only \(d.name) was affected, not your Mac.\(n > 1 ? " It has crashed \(times(n)). An update for it may help." : "")")
+        case .appCrash: return Message("\(d.name) crashed" + (n > 1 ? " \(times(n))" : ""), "Only \(d.name) was affected, not your Mac. Open it again. An update for it may help.")
         case .hiccup: return Message("\(d.name) hit a small problem", "It reported a fault to its makers and carried on. Nothing closed.\(n > 1 ? " This happened \(times(n))." : "")")
         case .heavyDisk:
             return Message("\(d.name) wrote a lot to disk", "\(d.amount ?? "A lot") in \(d.span.map(span) ?? "a while"). macOS makes a note when a program does this. \(d.stopped ? "macOS stopped it." : "It was left running, and nothing is broken.")\(often)")
