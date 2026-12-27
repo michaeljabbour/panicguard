@@ -76,6 +76,7 @@ struct AlertCard: View {
         case .good: return ("checkmark", .green)
         case .crash: return ("arrow.counterclockwise", .indigo)
         case .capture: return ("record.circle", .orange)
+        case .update: return ("arrow.down", .blue)
         case .privacy(let a): return (a.uses.symbol, a.uses.color)
         case .ask(let r): return (r.verb == "pause" ? "pause.fill" : "play.fill", .blue)
         }
@@ -169,6 +170,9 @@ struct AlertCard: View {
         } else if case .capture = item.kind {
             Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
+        } else if case .update = item.kind {
+            Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
+            Button("See What’s New") { NSWorkspace.shared.open(Updates.page); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
             Button("Snooze for an Hour") { watch.snoozedUntil = Date().addingTimeInterval(3600); watch.dismiss(item.id) }.buttonStyle(PlainButton())
             Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).modifier(Escape(on: first))

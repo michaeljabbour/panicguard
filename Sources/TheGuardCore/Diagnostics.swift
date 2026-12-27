@@ -24,7 +24,7 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
     public static let folders = ["/Library/Logs/DiagnosticReports", NSHomeDirectory() + "/Library/Logs/DiagnosticReports"]
 
     /// Where TheGuard keeps its own copies of Mac crash reports. Cleaning apps delete the originals, often before anyone has read them.
-    public static let kept = NSHomeDirectory() + "/Library/Application Support/TheGuard/crashes"
+    public static let kept = Place.folder.path + "/crashes"
     @discardableResult public static func keep(from: String = folders[0], to: String = kept, most: Int = 10) -> Int {
         let fm = FileManager.default; var n = 0
         for f in ((try? fm.contentsOfDirectory(atPath: from)) ?? []) where f.hasSuffix(".panic") && !f.hasPrefix(".") && !fm.fileExists(atPath: to + "/" + f) {

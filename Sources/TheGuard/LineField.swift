@@ -60,6 +60,10 @@ final class LineModel {
     }
 }
 
+private struct Hushed: EnvironmentKey { static let defaultValue = false }
+/// Set when TheGuard is leaving: every line goes still.
+extension EnvironmentValues { var hushed: Bool { get { self[Hushed.self] } set { self[Hushed.self] = newValue } } }
+
 /// All the lines in one Canvas. It asks for frames only while something should move and someone can see it.
 struct LineField: View {
     let lines: [LineSpec]
@@ -67,10 +71,12 @@ struct LineField: View {
     var visible = true
     @Environment(\.accessibilityReduceMotion) private var reduce
     @AppStorage("movement") private var movement = true
+    @Environment(\.hushed) private var hushed
     @State private var awake = 0          // raised by a touch, so a resting field starts drawing again
     private struct Look: Hashable { let width: Double, color: Color }
 
     var body: some View {
+        let lines = hushed ? self.lines.map { var l = $0; l.swing = 0; l.bead = false; return l } : self.lines
         let still = reduce || !movement, moving = visible && !still && (awake > 0 || lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { frame in
             Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
@@ -92,6 +98,7 @@ struct LineField: View {
         .allowsHitTesting(false).accessibilityHidden(true)        // the row beside each line already says it in words
         // A change of felt or height needs a moment of frames even when nothing swings.
         .onChange(of: lines.map { [$0.id, "\($0.felt)", "\($0.trend != nil)"] }) { _, _ in rouse(1.5) }
+        .onChange(of: hushed) { _, _ in rouse(1) }
         .onReceive(NotificationCenter.default.publisher(for: Self.touched, object: model)) { _ in rouse(4.5) }
     }
     static let touched = Notification.Name("theguard.line.touched")
