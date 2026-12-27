@@ -53,6 +53,8 @@ public struct Thresholds {
     public var heatFor = 15.0
     public var quietPeriod = 1800.0              // same warning at most twice an hour
     public init() {}
+    /// With agents taking turns, memory is meant to be used down to what is kept free. So warnings start just under that.
+    public static func keeping(_ floorMB: Int, of totalMB: Int) -> Thresholds { var t = Thresholds(); (t.lowFree, t.recoveredFree) = Turns.lines(totalMB, floorMB); return t }
 }
 
 /// Decides when something is worth interrupting a person for. No side effects, so every rule is testable.
