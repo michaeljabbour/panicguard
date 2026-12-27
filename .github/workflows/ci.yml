@@ -63,6 +63,14 @@ jobs:
           if (Seen) { throw 'still says so after it stopped' }
           Stop-Process $p
       - run: cargo run --release --locked
+      - name: Double-clicked, it goes to the tray (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process target/release/theguard.exe; Start-Sleep 4
+          $p = @(Get-CimInstance Win32_Process -Filter "Name='theguard.exe'" | Where-Object { $_.CommandLine -match '--guard' })
+          if ($p.Count -ne 1) { throw "expected one in the tray, found $($p.Count)" }
+          Stop-Process -Id $p[0].ProcessId
       - name: Check that every alarm still rings, on real programs
         run: cargo run --release --locked -- --drill
         timeout-minutes: 4

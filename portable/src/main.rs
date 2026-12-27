@@ -404,8 +404,16 @@ fn answer(line: &str) -> Option<Value> {
     Some(json!({"jsonrpc": "2.0", "id": id, "result": r}))
 }
 
+/// Double-clicked, Windows gives it a console of its own. Nobody typed anything, so it goes to the tray, without that console.
+#[cfg(windows)] fn opened() -> bool {
+    use std::{os::windows::process::CommandExt, process::{Command, Stdio}};
+    let mut l = [0u32; 2]; if unsafe { windows_sys::Win32::System::Console::GetConsoleProcessList(l.as_mut_ptr(), 2) } != 1 { return false }
+    std::env::current_exe().is_ok_and(|e| Command::new(e).arg("--guard").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).creation_flags(0x0800_0000 /* no window */).spawn().is_ok())
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(windows)] if a.is_empty() && opened() { return }
     let after = |f: &str| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1));
     if let Some(k) = after("--window") { // one window, started by the guard
         let at = after("--at").and_then(|s| s.split(',').map(|x| x.parse().ok()).collect::<Option<Vec<i32>>>()).and_then(|v| v.try_into().ok()); let w = ui::wire::which(k, after("--page").map_or("", |s| s)); let start = after("--page").cloned().unwrap_or_default();
