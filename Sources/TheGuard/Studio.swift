@@ -37,7 +37,7 @@ import SwiftUI
                   a("Terminal", "/System/Applications/Utilities/Terminal.app", 300, 2, 4, 0, "Pausing it could lock you out or break your Mac.")]
         w.privacyWorks = true; let t0 = Date()
         for (n, u, ai, ago, c) in [("Wispr Flow", Sense.microphone, true, 700.0, 9), ("TandemClick", .screen, true, 95, 41), ("Mac screenshot", .screen, false, 4000, 2)] as [(String, Sense, Bool, Double, Int)] { for _ in 0..<c { w.today.began(Access(app: n, uses: u, ai: ai, since: 0), t0.addingTimeInterval(-ago)) } }
-        w.access = ["ChatGPT", "TandemClick", "Wispr Flow"].map { Access(app: $0, uses: .keyboard, ai: true, since: 0) }; w.recent = (0..<62).map { i in let x = Double(i); return Reading(time: Date().addingTimeInterval(x - 62), freePercent: 40, cpu: 38 + 22 * sin(x / 6) + 8 * sin(x / 2.3), gpu: 45 + 30 * sin(x / 9 + 1)) }
+        w.access = ["ChatGPT", "TandemClick", "Wispr Flow"].map { Access(app: $0, uses: .keyboard, ai: true, since: 0) }
         if big { w.access += [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Music", uses: .microphone, ai: false, since: 0)] }
         if big && !paused { w.open = "Music"; w.trend = (0..<40).map { 2000 + $0 * $0 * 5 }; w.appReports = [] }
         w.events = [Event(text: "Memory is back to normal"), Event(date: Date().addingTimeInterval(-300), text: "Music is filling up memory fast")]

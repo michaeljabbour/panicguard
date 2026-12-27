@@ -29,7 +29,7 @@ final class AgentWordsTests: XCTestCase {
     func testThePersonHasTheLastWord() {
         XCTAssertEqual(AgentWords.choices(turn()).map(\.title), ["Put it first", "Ask it to use less", "Hold it", "Never let it bid"]); XCTAssertTrue(AgentWords.choices(turn()).allSatisfy(\.enabled))
         let h = AgentWords.choices(turn(.held)); XCTAssertEqual(h[2], AgentChoice(title: "Let it carry on", act: nil, enabled: true)); XCTAssertFalse(h[1].enabled)
-        var t = turn(); t.first = true; XCTAssertEqual(AgentWords.bid(t).0, "First"); XCTAssertFalse(AgentWords.choices(t)[0].enabled); t.first = false; t.mayBid = false; XCTAssertEqual(AgentWords.bid(t).0, "No bid"); XCTAssertEqual(AgentWords.choices(t)[3].title, "Let it bid again")
+        var t = turn(); t.first = true; XCTAssertEqual(AgentWords.bid(t).0, "First"); XCTAssertEqual(AgentWords.choices(t)[0], AgentChoice(title: "Don’t put it first", act: .first, enabled: true)); t.first = false; t.mayBid = false; XCTAssertEqual(AgentWords.bid(t).0, "No bid"); XCTAssertEqual(AgentWords.choices(t)[3].title, "Let it bid again")
     }
     func testAtMostThreeWithWorkOnHoldFirstAndTheRestCounted() {
         var s = AgentsState(); s.signals = [note("a"), note("b"), note("c"), note("d", "late", .hold)]; s.more = 2; let x = AgentWords.shown(s)
