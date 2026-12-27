@@ -122,7 +122,7 @@ struct SettingsView: View {
     private func sample(_ w: Double) -> some View {
         LineField(lines: strands(w), model: lines, visible: seen).frame(width: w, height: 74).overlay(Color.clear.contentShape(Rectangle()).onContinuousHover { h in
             guard case .active(let q) = h else { last = nil; return }; defer { last = q }
-            guard let l = last else { return }; for s in strands(w) where !s.felt && q.x >= s.from.x && q.x <= s.to.x && (l.y - s.from.y) * (q.y - s.from.y) <= 0 && l.y != q.y { LineField.touch(lines, s.id, at: (q.x - s.from.x) / max(1, s.to.x - s.from.x), pull: q.y > l.y ? 10 : -10) }
+            guard let l = last else { return }; for s in strands(w) where !s.felt && q.x >= s.from.x && q.x <= s.to.x && (l.y - s.from.y) * (q.y - s.from.y) <= 0 && l.y != q.y { LineField.touch(lines, s.id, at: (q.x - s.from.x) / max(1, s.to.x - s.from.x), pull: q.y > l.y ? 10 : -10); LineSound.pluck(s.width) }
         }).accessibilityHidden(true)
     }
     private func strands(_ w: Double) -> [LineSpec] {

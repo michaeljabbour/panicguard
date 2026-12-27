@@ -9,5 +9,6 @@ let package = Package(
         .target(name: "TheGuardCore"),
         .executableTarget(name: "TheGuard", dependencies: ["TheGuardCore"]),
         .testTarget(name: "TheGuardCoreTests", dependencies: ["TheGuardCore"]),
+        .testTarget(name: "TheGuardTests", dependencies: ["TheGuard", "TheGuardCore"]),
     ]
 )

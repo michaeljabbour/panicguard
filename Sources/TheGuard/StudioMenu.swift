@@ -1,0 +1,80 @@
+import AppKit
+import SwiftUI
+import TheGuardCore
+
+/// The menu and the alerts, in every state and every finish, with made-up apps.
+@MainActor enum StudioMenu {
+    enum Scene: String, CaseIterable { case calm, strain, paused, agent, asks, alarm }
+
+    static func watch(_ s: Scene) -> Watch {
+        let w = Watch(demo: true), calm = s == .calm, total = calm ? 64.0 : 16.0
+        func a(_ n: String, _ gb: Double, _ c: Int, _ g: Int, _ p: String?, can: Bool = true) -> AppLoad {
+            let m = Int((gb / total * 100).rounded()), held = n == "Music" && (s == .paused || s == .agent)
+            return AppLoad(name: n, rag: Loads.rag(memory: m, cpu: c, gpu: g), memoryMB: Int(gb * 1024), memory: m, cpu: c, gpu: g, paused: held, whyNot: can ? nil : "Pausing it could lock you out or break your Mac.", path: p)
+        }
+        let sys = "/System/Applications/"
+        func small(_ gb: Double, _ c: Int) -> [AppLoad] { [a("Music", gb, c, 0, sys + "Music.app"), a("Preview", 1.4, 52, 36, sys + "Preview.app"), a("Mail", 0.68, 2, 0, sys + "Mail.app"), a("Notes", 0.37, 1, 0, sys + "Notes.app"), a("Terminal", 0.29, 4, 0, sys + "Utilities/Terminal.app", can: false)] }
+        switch s {
+        case .calm:
+            w.reading = Reading(freePercent: 72, cpu: 50, gpu: 50)
+            w.apps = [a("Xcode", 4.2, 18, 2, "/Applications/Xcode.app"), a("Preview", 2.9, 4, 3, sys + "Preview.app"), a("Music", 2.2, 2, 0, sys + "Music.app"), a("Claude", 1.8, 3, 11, "/Applications/Claude.app"), a("ChatGPT", 1.4, 2, 0, "/Applications/ChatGPT.app"), a("Microsoft Edge", 1.3, 1, 2, "/Applications/Microsoft Edge.app"),
+                      a("Spotlight", 1.2, 9, 0, nil, can: false), a("Terminal", 1.1, 1, 4, sys + "Utilities/Terminal.app", can: false), a("Mail", 0.68, 0, 0, sys + "Mail.app"), a("WindowServer", 0.47, 3, 27, nil, can: false), a("Notes", 0.37, 0, 0, sys + "Notes.app"), a("Finder", 0.22, 0, 0, "/System/Library/CoreServices/Finder.app", can: false)]
+            w.access = [Access(app: "ChatGPT", uses: .microphone, ai: true, since: 0)]
+        case .strain: w.level = .warning; w.reading = Reading(freePercent: 11, pressure: 2, cpu: 64, gpu: 38, heat: 1); w.apps = small(9.6, 14); w.access = [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Music", uses: .microphone, ai: false, since: 0)]
+        case .paused, .agent: w.level = .warning; w.reading = Reading(freePercent: 16, pressure: 2, cpu: 47, gpu: 36, heat: 1); w.apps = small(9.6, 0)
+            var p = PausedApp(name: "Music", bundlePath: sys + "Music.app", startedBy: nil, mainPid: 0, members: [:], memory: UInt64(9.6 * 1024) << 20); if s == .agent { p.askedBy = "Claude" }; w.paused = [p]
+        case .asks: w.reading = Reading(freePercent: 22, cpu: 64, gpu: 38, heat: 1); w.apps = small(7.9, 14); w.access = [Access(app: "Claude", uses: .screen, ai: true, since: 0)]; w.alerts = [alert("agent")]
+        case .alarm: w.level = .critical; w.reading = Reading(freePercent: 3, pressure: 4, cpu: 71, gpu: 38, heat: 2); w.apps = small(12.6, 60); w.access = [Access(app: "Music", uses: .microphone, ai: false, since: 0)]
+        }
+        w.privacyWorks = true; w.today.began(Access(app: "Claude", uses: .screen, ai: true, since: 0), Date().addingTimeInterval(-120)); w.popoverOpen = true
+        return w
+    }
+    static func rising(_ gb: Double) -> [Int] { (0..<40).map { i in let x = Double(i) / 39; return Int(gb * 1024 * (0.12 + 0.86 * pow(x, 2.1) + 0.05 * sin(Double(i) * 1.9))) } }
+    /// An alert about an app everyone has, so the picture is the same on any Mac.
+    static func alert(_ n: String) -> AlertItem {
+        let path = "/System/Applications/Music.app"; var p = PausedApp(name: "Music", bundlePath: path, startedBy: nil, mainPid: 0, members: [:], memory: UInt64(12.6 * 1024) << 20), u = Usage(name: "Music", bundlePath: path, memory: 14 << 30, cpu: 1100); u.memory = p.memory
+        switch n {
+        case "critical": return AlertItem(kind: .paused(p), message: Words.paused(p), iconPath: path)
+        case "agent-paused": p.askedBy = "Claude"; return AlertItem(kind: .agentPaused(p), message: Words.agentPaused("Claude", "Music", reason: "Your build needs the memory for about ten minutes."), iconPath: path)
+        case "quit": return AlertItem(kind: .quit(p), message: Words.quit("Music"), iconPath: path)
+        case "stuck": return AlertItem(kind: .critical, message: Words.criticalNotPaused(u, automatic: true), iconPath: path)
+        case "recovered": return AlertItem(kind: .good, message: Words.recovered([p]), iconPath: path)
+        case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: "Music", reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
+        case "cpu": return AlertItem(kind: .warning, message: Words.cpu(u), iconPath: path)
+        case "warning": return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
+        default: return Studio.sample(n)
+        }
+    }
+    /// For this run only. Nobody's settings are changed.
+    static func with(_ s: [String: Any], _ go: @MainActor () -> Void) {
+        let d = Prefs.d, was = d.volatileDomain(forName: UserDefaults.argumentDomain); d.setVolatileDomain(was.merging(s) { $1 }, forName: UserDefaults.argumentDomain); go(); d.setVolatileDomain(was, forName: UserDefaults.argumentDomain)
+    }
+    static func menu(_ s: Scene, grouped: Bool = false, _ change: (Watch, MenuState) -> Void = { _, _ in }) -> some View {
+        let w = watch(s); var v: AnyView = AnyView(EmptyView())
+        with(["grouped": grouped, "openGroups": "ai"]) { let m = MenuState(w); change(w, m); v = AnyView(MenuPanel(watch: w, state: m).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.2), radius: 16, y: 8)) }
+        return v
+    }
+    static func pictures(to dir: URL) {
+        for f in Finish.choices {
+            NSApp.appearance = NSAppearance(named: f.isDark ? .darkAqua : .aqua); let back = Color(hex: 0xC6C8C9)
+            with(["finish": f.rawValue, "movement": true, "protected": [String]()]) {
+                @MainActor func save<V: View>(_ v: V, _ n: String) { Studio.write(v.padding(40).background(back), dir.appendingPathComponent("\(n)-\(f.rawValue).png")) }
+                save(HStack(alignment: .top, spacing: 32) {
+                    menu(.calm, grouped: true); menu(.calm); menu(.strain) { w, _ in w.open = "Music"; w.trend = rising(10) }; menu(.paused)
+                }, "menu")
+                save(HStack(alignment: .top, spacing: 32) { menu(.agent) { w, _ in w.open = "Music"; w.trend = rising(9.6) }; menu(.asks); menu(.alarm); menu(.strain) { _, m in m.sense = .screen; m.day = true } }, "states")
+                save(HStack(alignment: .top, spacing: 32) {
+                    menu(.calm) { _, m in m.hover = .app("Preview") }; menu(.calm) { _, m in m.hover = .app("Mail"); m.cursor = .app("Mail") }; menu(.calm) { _, m in m.key = true }; menu(.calm, grouped: true) { _, m in m.hover = .group(.developer); m.cursor = .group(.ai) }; menu(.calm) { _, m in m.hover = .reading(.gpu); m.cursor = .sense(.camera) }
+                }, "actions")
+                let w = Watch(demo: true), held = watch(.paused)
+                save(HStack(alignment: .top, spacing: 32) {
+                    VStack(spacing: 28) { AlertCard(watch: w, item: alert("critical"), opaque: true); AlertCard(watch: w, item: alert("privacy"), opaque: true); AlertCard(watch: w, item: alert("warning"), opaque: true); AlertCard(watch: w, item: alert("critical"), opaque: true, confirming: true) }
+                    VStack(spacing: 28) { AlertCard(watch: held, item: alert("recovered"), opaque: true); AlertCard(watch: w, item: alert("agent-paused"), opaque: true); AlertCard(watch: w, item: alert("agent"), opaque: true); AlertCard(watch: w, item: alert("quit"), opaque: true) }
+                    VStack(spacing: 28) { AlertCard(watch: w, item: alert("stuck"), opaque: true); AlertCard(watch: w, item: alert("crash"), opaque: true); AlertCard(watch: w, item: alert("capture"), opaque: true); AlertCard(watch: w, item: alert("cpu"), opaque: true) }
+                }, "alerts")
+            }
+        }
+        // Nothing moves here, and nothing is missing. It is what Reduce Motion shows.
+        with(["finish": "black", "movement": false]) { NSApp.appearance = NSAppearance(named: .darkAqua); Studio.write(HStack(alignment: .top, spacing: 32) { menu(.calm); menu(.strain) { w, _ in w.open = "Music"; w.trend = rising(10) }; menu(.paused); menu(.alarm) }.padding(40).background(Color(hex: 0xC6C8C9)), dir.appendingPathComponent("still.png")) }
+    }
+}

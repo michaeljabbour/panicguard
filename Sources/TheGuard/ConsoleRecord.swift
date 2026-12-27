@@ -78,17 +78,26 @@ struct ConsoleRecord: View {
 
     // MARK: moving through it
 
-    private func surface(_ w: Double) -> some View {
-        let spot = asked ?? model.pos ?? model.range.upperBound, list = ConsoleMenu.record(Moment.clock(spot), agent: ConsoleAsk.first()?.name)
-        let here = model.pos ?? model.range.upperBound, mine = ConsoleMenu.record(Moment.clock(here), agent: ConsoleAsk.first()?.name)
-        return RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.001)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.ink, lineWidth: focused ? 1.5 : 0)).contentShape(Rectangle())
+    private func arrow(_ k: KeyPress) -> KeyPress.Result {
+        let far: Double = k.modifiers.contains(.shift) ? 10 : 1
+        if k.key == .leftArrow { model.nudge(-far) } else { model.nudge(far) }
+        return .handled
+    }
+    private func pad(_ w: Double, _ spot: Date, _ list: [ConsoleAct]) -> some View {
+        RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.001)).overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(p.ink, lineWidth: focused ? 1.5 : 0)).contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { focused = true; peek = nil; model.go(model.date($0.location.x / w)) })
             .onContinuousHover { h in if case .active(let q) = h { let d = model.date(q.x / w); peek = d; asked = d } else { peek = nil } }
             .contextMenu { ConsoleActs(acts: list) { run($0, spot) } }
+    }
+    private func surface(_ w: Double) -> some View {
+        let spot = asked ?? model.pos ?? model.range.upperBound, list = ConsoleMenu.record(Moment.clock(spot), agent: ConsoleAsk.first()?.name)
+        let here = model.pos ?? model.range.upperBound, mine = ConsoleMenu.record(Moment.clock(here), agent: ConsoleAsk.first()?.name)
+        let spoken: String = model.pos.map { (t: Date) -> String in model.moment(t, totalMB: totalMB)?.text ?? "\(Moment.clock(t)): nothing recorded" } ?? "Now"
+        return pad(w, spot, list)
             .focusable().focusEffectDisabled().focused($focused)
-            .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { k in model.nudge((k.key == .leftArrow ? -1 : 1) * (k.modifiers.contains(.shift) ? 10 : 1)); return .handled }
+            .onKeyPress(keys: [.leftArrow, .rightArrow], phases: [.down, .repeat]) { k in arrow(k) }
             .onKeyPress(.home) { model.go(model.range.lowerBound); return .handled }.onKeyPress(.end) { model.toNow(); return .handled }
-            .accessibilityElement().accessibilityLabel("Time record").accessibilityIdentifier("console.record").accessibilityValue(model.pos.map { model.moment($0, totalMB: totalMB)?.text ?? "\(Moment.clock($0)): nothing recorded" } ?? "Now").accessibilityHint("Moves through time")
+            .accessibilityElement().accessibilityLabel("Time record").accessibilityIdentifier("console.record").accessibilityValue(spoken).accessibilityHint("Moves through time")
             .accessibilityAdjustableAction { model.nudge($0 == .decrement ? -5 : 5) }
             .accessibilityActions { ForEach(mine) { a in Button(a.title) { run(a, here) } } }
     }

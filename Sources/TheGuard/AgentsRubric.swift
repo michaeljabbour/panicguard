@@ -18,6 +18,15 @@ struct AgentRubric: View {
             Text("The limits haven’t been read yet. They appear here as soon as they are.").font(.system(size: 15)).padding(.horizontal, 40).padding(.top, 36)
         }
     }
+    private func figure(_ g: RubricSignal, _ l: AgentWords.Limit, _ now: Rubric, _ new: Rubric, on: Bool, _ row: CGFloat, _ col: CGFloat) -> some View {
+        let c = Cell(id: g.id, limit: l), x = g[keyPath: l.path], moved = now.signals.first { $0.id == g.id }.map { $0[keyPath: l.path] != x } ?? true
+        let back: Color = on ? p.wash : hover == c ? p.wash.opacity(0.5) : .clear, traits: AccessibilityTraits = on ? [.isButton, .isSelected] : .isButton
+        return Text(AgentWords.limit(g, x)).font(.system(size: 15, weight: on ? .semibold : .regular)).underline(moved).monospacedDigit().lineLimit(1).frame(width: 78, height: min(32, row - 4))
+            .background(back, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.ink, lineWidth: on && grid ? 2 : 0))
+            .frame(width: col, height: row).contentShape(Rectangle()).onTapGesture { cell = c }.onHover { hover = $0 ? c : hover == c ? nil : hover }
+            .accessibilityElement(children: .ignore).accessibilityLabel("\(AgentWords.plain(g.asks)) \(l.title)").accessibilityValue(AgentWords.limit(g, x)).accessibilityAddTraits(traits)
+            .accessibilityAction { cell = c }.accessibilityAdjustableAction { d in cell = c; nudge(new, g, l, d == .increment ? 1 : -1) }
+    }
     private func table(_ now: Rubric, _ new: Rubric) -> some View {
         let row = min(46, max(34, (size.height - 14 - 22 - 96) / CGFloat(new.signals.count))), col: CGFloat = size.width >= 1000 ? 118 : 100, s = new.signals.first { $0.id == cell.id } ?? new.signals[0]
         return VStack(alignment: .leading, spacing: 0) {
@@ -26,14 +35,7 @@ struct AgentRubric: View {
                 HStack(spacing: 0) {
                     Text(AgentWords.plain(g.asks, 90)).font(.system(size: 15)).lineLimit(1).minimumScaleFactor(0.8).help(AgentWords.plain(g.asks))
                     Spacer(minLength: 8)
-                    ForEach(AgentWords.Limit.allCases, id: \.self) { l in
-                        let c = Cell(id: g.id, limit: l), on = s.id == g.id && cell.limit == l, x = g[keyPath: l.path], moved = now.signals.first { $0.id == g.id }.map { $0[keyPath: l.path] != x } ?? true
-                        Text(AgentWords.limit(g, x)).font(.system(size: 15, weight: on ? .semibold : .regular)).underline(moved).monospacedDigit().lineLimit(1).frame(width: 78, height: min(32, row - 4))
-                            .background(on ? p.wash : hover == c ? p.wash.opacity(0.5) : .clear, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(p.ink, lineWidth: on && grid ? 2 : 0))
-                            .frame(width: col, height: row).contentShape(Rectangle()).onTapGesture { cell = c }.onHover { hover = $0 ? c : hover == c ? nil : hover }
-                            .accessibilityElement(children: .ignore).accessibilityLabel("\(AgentWords.plain(g.asks)) \(l.title)").accessibilityValue(AgentWords.limit(g, x)).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityAction { cell = c }.accessibilityAdjustableAction { d in cell = c; nudge(new, g, l, d == .increment ? 1 : -1) }
-                    }
+                    ForEach(AgentWords.Limit.allCases, id: \.self) { l in figure(g, l, now, new, on: s.id == g.id && cell.limit == l, row, col) }
                 }.frame(height: row)
             } } }
             // One stop for the keyboard. Arrows move between limits, plus and minus move the limit itself.
