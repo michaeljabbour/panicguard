@@ -14,7 +14,7 @@ Then open <http://localhost:8000>. Opening `index.html` straight from the folder
 
 - **Finishes** are at the top of `style.css`. The lines read their colors from there.
 - **The invented computer** is `APPS` in `app.js`. Never put a real person's there.
-- **Downloads.** Nothing to do. When a release is published, `scripts/build-site.py` gives each system in it a download button in place of its commands. A system without a download keeps its commands.
+- **Downloads.** Nothing to do. When a release is published, `scripts/build-site.py` gives each system in it a download button, with the commands for building it underneath. A system without a download shows only its commands.
 - **The address of `social.png`** is in full in `index.html`, because social sites need that. It works once this folder is on `main`. Change it if the page gets its own address.
 
 ## Where it is

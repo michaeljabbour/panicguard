@@ -1,6 +1,6 @@
 # Changes
 
-## 0.5, not released yet
+## 0.5.0, December 2026
 
 **New**
 - Every app is a line: thickness is memory, movement is work, and felt holds it still. Four finishes.
