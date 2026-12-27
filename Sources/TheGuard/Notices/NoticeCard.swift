@@ -1,53 +1,6 @@
 import AppKit
-import Combine
-import TheGuardCore
 import SwiftUI
-
-/// Small copies, kept. The originals run to a megapixel each, and were most of what an open menu held in memory.
-@MainActor private var icons: [String: NSImage] = [:]
-@MainActor func forgetIcons() { icons = [:] }
-@MainActor func appIcon(_ path: String?) -> NSImage? {
-    guard let path else { return nil }; if let i = icons[path] { return i }
-    let big = NSWorkspace.shared.icon(forFile: path), n = 104
-    guard let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: n, pixelsHigh: n, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return big }
-    r.size = NSSize(width: 52, height: 52)
-    NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: r); big.draw(in: NSRect(x: 0, y: 0, width: 52, height: 52)); NSGraphicsContext.restoreGraphicsState()
-    let i = NSImage(size: r.size); i.addRepresentation(r); if icons.count > 80 { icons = [:] }; icons[path] = i; return i
-}
-
-/// Whether anyone can be looking at the screen at all. macOS goes on calling windows visible behind the lock screen, and lines that move there only use power.
-@MainActor final class Lit: ObservableObject {
-    static let shared = Lit(), changed = Notification.Name("theguard.lit")
-    @Published private(set) var on = true
-    private var locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false, asleep = false, away = false, watching: [NSObjectProtocol] = []
-    init() {
-        func hear(_ c: NotificationCenter, _ n: Notification.Name, _ f: @escaping @MainActor (Lit) -> Void) { watching.append(c.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if let self { f(self); self.settle() } } }) }
-        let w = NSWorkspace.shared.notificationCenter, d = DistributedNotificationCenter.default()
-        hear(d, .init("com.apple.screenIsLocked")) { $0.locked = true }; hear(d, .init("com.apple.screenIsUnlocked")) { $0.locked = false; $0.asleep = false }
-        hear(w, NSWorkspace.screensDidSleepNotification) { $0.asleep = true }; hear(w, NSWorkspace.screensDidWakeNotification) { $0.asleep = false }
-        hear(w, NSWorkspace.sessionDidResignActiveNotification) { $0.away = true }; hear(w, NSWorkspace.sessionDidBecomeActiveNotification) { $0.away = false }
-        on = !locked
-    }
-    private func settle() { let o = !(locked || asleep || away); if o != on { on = o; NotificationCenter.default.post(name: Self.changed, object: nil) } }
-}
-
-/// Says whether its window can really be seen. A menu that has closed keeps its views, and SwiftUI never tells them.
-struct Seen: NSViewRepresentable {
-    let change: (Bool) -> Void
-    final class V: NSView {
-        var change: ((Bool) -> Void)?, watching: Any?, lit: Any?, was: Bool?
-        override func viewDidMoveToWindow() {
-            if let w = watching { NotificationCenter.default.removeObserver(w) }; watching = nil
-            if let window { watching = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tell() } } }
-            if lit == nil { lit = NotificationCenter.default.addObserver(forName: Lit.changed, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tell() } } }
-            tell()
-        }
-        func tell() { let on = Lit.shared.on && window?.occlusionState.contains(.visible) == true; if on != was { was = on; let c = change; DispatchQueue.main.async { c?(on) } } }
-        deinit { for w in [watching, lit] { if let w { NotificationCenter.default.removeObserver(w) } } }
-    }
-    func makeNSView(context: Context) -> V { let v = V(); v.change = change; return v }
-    func updateNSView(_ v: V, context: Context) { v.change = change }
-}
+import TheGuardCore
 
 /// The buttons on cards. The prominent one is always the safe choice.
 struct PlainButton: ButtonStyle {
@@ -213,48 +166,3 @@ private struct CardLine: View {
         }
     }
 }
-
-struct AlertStack: View {
-    @ObservedObject var watch: Watch
-    @Environment(\.accessibilityReduceMotion) private var still
-    var body: some View {
-        VStack(spacing: 10) {
-            ForEach(watch.alerts) { AlertCard(watch: watch, item: $0).transition(still ? .opacity : .move(edge: .trailing).combined(with: .opacity)) }
-        }
-        .padding(16).fixedSize()
-        .animation(still ? nil : .spring(duration: 0.35, bounce: 0.15), value: watch.alerts.map(\.id))
-    }
-}
-
-/// Borderless windows normally refuse the keyboard. This one accepts it when asked, so nobody needs a mouse.
-final class CardWindow: NSPanel { override var canBecomeKey: Bool { true } }
-
-/// Floats above everything, on every desktop, and never takes the keyboard from what you are typing in.
-@MainActor final class AlertPanel {
-    private let panel = CardWindow(contentRect: .init(x: 0, y: 0, width: 422, height: 200), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-    private var watching: AnyCancellable?, sizing: Any?
-
-    init(_ watch: Watch, invisible: Bool = false) {
-        if invisible { panel.alphaValue = 0; panel.ignoresMouseEvents = true }     // tests shouldn't look like alarms
-        panel.level = .statusBar; panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        panel.becomesKeyOnlyIfNeeded = true; panel.hidesOnDeactivate = false; panel.title = "TheGuard"
-        let host = NSHostingController(rootView: AlertStack(watch: watch))
-        host.sizingOptions = .preferredContentSize
-        panel.contentViewController = host      // built now, so showing it later needs almost no memory
-        sizing = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.place() } }
-        watching = watch.$alerts.receive(on: DispatchQueue.main).sink { [weak self] a in
-            guard let self else { return }
-            if a.isEmpty { self.panel.orderOut(nil) } else { self.place(); self.panel.orderFrontRegardless() }
-        }
-    }
-    var showing: Bool { panel.isVisible }
-    func focus() { if panel.isVisible { panel.makeKeyAndOrderFront(nil) } else { NSSound.beep() } }
-    private func place() {
-        guard let s = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: s.maxX - panel.frame.width, y: s.maxY - panel.frame.height))
-        panel.invalidateShadow()
-    }
-}
-
