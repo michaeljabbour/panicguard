@@ -62,7 +62,7 @@ impl Keep {
     /// Does it hold exactly what TheGuard wrote? Reads the file only if it looks touched.
     fn fits(&mut self, f: &str) -> bool {
         let p = self.path(f); let (Some(s), Some(now)) = (self.seals.get(f).copied(), stamp(&p)) else { return false };
-        if self.seen.get(f) == Some(&now) && now.0 == s.len { return true }
+        if self.seen.get(f) == Some(&now) && now.0 == s.len && (cfg!(unix) || f.contains('/')) { return true }      // Windows lets a program set every time back, so there the small files are read each time
         let Ok(b) = fs::read(&p) else { return false }; let is = (b.len() as u64, sum(START, &b));
         if is == (s.len, s.sum) { self.seen.insert(f.into(), now); if s.next.is_some() { self.seals.get_mut(f).unwrap().next = None } return true }
         if s.next == Some(is) { return self.done(f, is) }
@@ -132,7 +132,7 @@ pub fn crash(k: &mut Keep, from: &Path, name: &str) {
     use super::*;
     fn at(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("tg-keep-{n}-{}", std::process::id())); fs::remove_dir_all(&d).ok(); fs::create_dir_all(&d).unwrap(); d }
     #[test] fn its_own_writes_never_ring() {
-        let d = at("own"); let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty());
+        let d = at("own"); for f in ["today.json", "paused.json", "no-updates"] { fs::write(d.join(f), "{}").unwrap(); } let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty(), "files from a version that had no seals");
         for i in 0..40 { assert!(k.write("settings.json", format!("{{\"n\":{i}}}").as_bytes())); assert!(k.line(RECORD, now(), &format!("{{\"t\":{i}}}\n"))); assert!(k.changed().is_empty(), "round {i}"); }
         drop(k); let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty(), "nor after a restart"); assert_eq!(k.lines("record", 0).len(), 40);
         let s = fs::read(d.join("settings.json")).unwrap(); fs::write(d.join("settings.json"), s).unwrap(); assert!(k.changed().is_empty(), "the same words written again change nothing");

@@ -43,6 +43,9 @@ jobs:
           if (Seen) { throw 'still says so after it stopped' }
           Stop-Process $p
       - run: cargo run --release --locked
+      - name: Check that every alarm still rings, on real programs
+        run: cargo run --release --locked -- --drill
+        timeout-minutes: 4
       - name: What it costs to leave running
         run: cargo run --release --locked -- --guard --for 60
       - uses: actions/upload-artifact@v4
