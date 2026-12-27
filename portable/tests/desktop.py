@@ -1,9 +1,10 @@
 """A stand-in Linux desktop. Reads the real tray menu over D-Bus and answers the real approval question."""
 import json, os, shutil, subprocess, sys, tempfile, threading, time
-import dbus, dbus.service, dbus.mainloop.glib
+import dbus, dbus.service, dbus.mainloop, dbus.mainloop.glib
 from gi.repository import GLib
 
-G = os.path.abspath(sys.argv[1]); dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); bus = dbus.SessionBus(); found, notes, say = [], [], ["yes"]; sys.stdout.reconfigure(line_buffering=True)
+# Asking is done on a thread of its own, on connections that the loop never touches. Sharing one corrupts memory, and loses clicks.
+G = os.path.abspath(sys.argv[1]); dbus.mainloop.glib.threads_init(); dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); bus = dbus.SessionBus(); found, notes, say = [], [], ["yes"]; sys.stdout.reconfigure(line_buffering=True)
 
 class Watcher(dbus.service.Object):
     I = "org.kde.StatusNotifierWatcher"
@@ -62,7 +63,7 @@ def test():
             if found: break
             time.sleep(0.2)
         assert found, "no tray icon appeared"; time.sleep(3); name, path = found[0]
-        other = dbus.SessionBus(private=True); get = lambda k: dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties").Get("org.kde.StatusNotifierItem", k)
+        other = dbus.SessionBus(private=True, mainloop=dbus.mainloop.NULL_MAIN_LOOP); get = lambda k: dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties").Get("org.kde.StatusNotifierItem", k)
         _, root = dbus.Interface(other.get_object(name, get("Menu")), "com.canonical.dbusmenu").GetLayout(0, -1, dbus.Array([], "s")); l = [x for x in labels(root) if x[0]]
         print("THE MENU"); [print("   ", t, "" if on else "(information)") for t, on in l]; text = "\n".join(t for t, _ in l)
         for want in ["Your computer is", "Memory ", "Camera: not used today", "Microphone: ", "Look for New Versions", "Pause", "Quit TheGuard"]: assert want in text, want
@@ -76,7 +77,7 @@ def test():
     finally: p.kill(); guard.kill(); os.unlink(d); GLib.idle_add(loop.quit)
 def click(name, path, label):
     """Chooses a line of the real menu, as a person would."""
-    other = dbus.SessionBus(private=True); props = dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties"); menu = dbus.Interface(other.get_object(name, props.Get("org.kde.StatusNotifierItem", "Menu")), "com.canonical.dbusmenu")
+    other = dbus.SessionBus(private=True, mainloop=dbus.mainloop.NULL_MAIN_LOOP); props = dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties"); menu = dbus.Interface(other.get_object(name, props.Get("org.kde.StatusNotifierItem", "Menu")), "com.canonical.dbusmenu")
     def find(n): return int(n[0]) if str(n[1].get("label", "")) == label else next((i for i in map(find, n[2]) if i is not None), None)
     i = find(menu.GetLayout(0, -1, dbus.Array([], "s"))[1]); assert i is not None, label; menu.Event(i, "clicked", dbus.Int32(0, variant_level=1), dbus.UInt32(0))
 def until(what, f, secs=12):
@@ -97,4 +98,4 @@ def told(d):
         say[0] = "no"; r = agent("pause_app", "This one then", "tgother"); print("   ", r); assert r["status"] == "paused" and state(q) == "T"; time.sleep(1.5); say[0] = "quit"; click(*found[0], "Quit TheGuard"); print("CLICKED, and TheGuard", "is running" if guard.poll() is None else "has gone"); until("it should ask before quitting", lambda: any(n[0] == "Quit TheGuard?" for n in notes)); print("QUITTING"); print("   ", notes[-1]); assert "tgother" in notes[-1][1]
         assert guard.wait(20) == 0 and state(q) != "T"
     finally: p.kill(); q.kill(); guard.kill(); os.unlink(e); shutil.rmtree(home, ignore_errors=True)
-threading.Thread(target=test, daemon=True).start(); GLib.timeout_add_seconds(170, loop.quit); loop.run(); sys.stdout.flush(); os._exit(result[0])      # two D-Bus connections on two threads don't always survive an ordinary exit
+threading.Thread(target=test, daemon=True).start(); GLib.timeout_add_seconds(170, loop.quit); loop.run(); sys.stdout.flush(); os._exit(result[0])      # nothing is left to tidy
