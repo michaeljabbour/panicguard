@@ -113,7 +113,7 @@ public final class Desk {
         if mine(a, c) { return nil }
         if resumed.contains(where: { $0.app == c.name && $0.who == a.name }) { agents.refusedPause(a, app: c.name, undoes: true, now: now); perform(now); return Reply(false, "refused", "The person resumed \(c.name) a few minutes ago. Leave it alone.") }
         if last.values.contains(where: { f in f.agent.id != a.id && f.kin.contains { c.pids.contains($0.pid) } }) { return Reply(false, "refused", "That is another agent’s work. Claim what you need instead.") }
-        if let used, used < 600 { agents.refusedPause(a, app: c.name, undoes: false, now: now); perform(now); return Reply(false, "refused", used < 5 ? "The person is using \(c.name)." : "The person may have used \(c.name) in the last ten minutes.") }
+        if let used, used < 600 { agents.refusedPause(a, app: c.name, undoes: false, now: now); perform(now); return Reply(false, "refused", used < 5 ? "The person is using \(c.name)." : "The person used \(c.name) in the last ten minutes.") }
         return nil
     }
     /// Its own work, which it may always hold.

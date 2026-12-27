@@ -383,22 +383,23 @@ struct AlertItem: Identifiable {
     private var said: [String: Date] = [:]                // apps the person said no about
     func asked(_ q: Line.Request, by who: String, _ all: ProcessTable, agent: AgentID? = nil) -> Reply {
         guard ["pause", "resume"].contains(q.verb) else { return Reply(false, "invalid", "Only pause and resume are possible.") }
-        var r = AgentAsk(who: who, verb: q.verb, app: q.app, reason: Words.clean(q.reason), agent: agent), icon: String?
+        var r = AgentAsk(who: who, verb: q.verb, app: q.app, reason: Words.clean(q.reason), agent: agent), icon: String?, act = Prefs.agentsAct
         if q.verb == "pause" {
             guard let c = choice(q.app, all) else { return refusal(q.app, all) }
             r.exactly = Pauser.exactly(c); icon = c.bundlePath
             if let agent, let turns, !turns.desk.mine(agent, c) {
                 if Prefs.agentsPause == "never" { return Reply(false, "refused", "The person doesn't let agents pause apps. Claim the memory you need instead.") }
                 if let no = turns.desk.objection(agent, c, secondsSinceUsed: sinceUsed(c, all), now: Desk.uptime()) { return no }
+                if cantTellIfUsed(c, all) { act = false }
             } else if agent != nil { r.agent = nil; let x = freeze(c, by: who, only: r.exactly); if let p = paused.last, x.ok { turns?.desk.own(p, by: agent!) }; return x }          // its own work, which it may always hold
-            if !Prefs.agentsAct, let t = said[q.app], Date().timeIntervalSince(t) < 600 { return Reply(false, "refused", "The person said no to this a few minutes ago.") }
+            if !act, let t = said[q.app], Date().timeIntervalSince(t) < 600 { return Reply(false, "refused", "The person said no to this a few minutes ago.") }
         } else {
             guard let p = paused.first(where: { $0.name == q.app }) else { return Reply(false, "refused", "\(Words.clean(q.app, 60)) isn't paused.") }
             r.exactly = p.members; icon = p.bundlePath
-            if let agent, let turns { return turns.desk.mayResume(p, agent) ? act(r) : Reply(false, "refused", "You can only resume what you paused yourself.") }
+            if let agent, let turns { return turns.desk.mayResume(p, agent) ? self.act(r) : Reply(false, "refused", "You can only resume what you paused yourself.") }
         }
         if Prefs.agentsPause == "never" { return Reply(false, "refused", "The person doesn't let agents pause apps.") }
-        if Prefs.agentsAct { return act(r) }
+        if act { return self.act(r) }
         guard !alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) else { return Reply(false, "busy", "The person is already being asked something. Try again shortly.") }
         show(.ask(r), Words.asks(who, r.verb, Words.clean(r.app, 60), reason: r.reason), icon: icon)
         return Reply(true, "asked", "The person has been asked. Check mac_status to see what they decided.")

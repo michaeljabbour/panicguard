@@ -24,6 +24,14 @@ import XCTest
             XCTAssertEqual(w.asked(.init(verb: "resume", app: "Big"), by: "codex", [:], agent: a).status, "refused"); XCTAssertTrue(stopped(p.processIdentifier)); w.stop(); XCTAssertFalse(stopped(p.processIdentifier))
         }
     }
+    /// Just started, it can't know what the person used a minute ago. So it asks, even if agents may act.
+    func testItAsksWhileItCantKnow() throws {
+        Prefs.d.set(true, forKey: "agentsShare"); let was = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); Prefs.d.setVolatileDomain(["agentsPause": "tell"], forName: UserDefaults.argumentDomain); defer { Prefs.d.setVolatileDomain(was, forName: UserDefaults.argumentDomain) }
+        let p = Process(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("Asked \(getpid()).app/Contents/MacOS"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let exe = dir.appendingPathComponent("Asked"); try? FileManager.default.copyItem(atPath: "/bin/sleep", toPath: exe.path)
+        p.executableURL = exe; p.arguments = ["60"]; try p.run(); addTeardownBlock { p.terminate(); try? FileManager.default.removeItem(at: dir.deletingLastPathComponent().deletingLastPathComponent()) }
+        let w = watch(); w.drill(on: p.processIdentifier); let r = w.asked(.init(verb: "pause", app: "Asked \(getpid())"), by: "codex", Processes.snapshot(cpu: false), agent: AgentID(id: 1, pid: 1, name: "codex"))
+        XCTAssertEqual(r.status, "asked", r.message); XCTAssertFalse(stopped(p.processIdentifier)); w.stop()
+    }
     /// Quitting lets go before it waits for anything.
     func testLettingGoComesFirst() throws {
         let w = watch(), (p, _) = try frozen(w), pid = p.processIdentifier; XCTAssertTrue(stopped(pid))

@@ -93,9 +93,10 @@ extension Watch {
         guard let t = turns else { return nil }; let b = c.bundlePath ?? all[c.mainPid].flatMap { Processes.bundle(Processes.owner($0, all).path) }
         if using.contains(where: { $0.app == c.name }) { return 0 }
         guard let b else { return nil }; if b == t.front { return 0 }
-        // Before TheGuard started, nobody was looking. Until ten minutes have passed it can't say that an app wasn't used.
-        return Int(Date().timeIntervalSince(t.lastUsed[b] ?? t.since))
+        return t.lastUsed[b].map { Int(Date().timeIntervalSince($0)) }
     }
+    /// Before TheGuard started, nobody was looking. Until ten minutes have passed it can't say that an app wasn't used, so the person is asked.
+    func cantTellIfUsed(_ c: Candidate, _ all: ProcessTable) -> Bool { turns.map { Date().timeIntervalSince($0.since) < 600 } == true && sinceUsed(c, all) == nil }
     /// An agent paused something. The person hears about it at once, unless they were just asked.
     func agentPaused(_ p: PausedApp, by a: AgentID, _ reason: String) {
         guard let t = turns else { return }; t.desk.paused(p, by: a, why: reason, now: Desk.uptime()); publish(); guard Prefs.agentsPause == "tell" else { return }
