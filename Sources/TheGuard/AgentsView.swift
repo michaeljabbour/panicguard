@@ -62,23 +62,8 @@ struct PlainWords: ButtonStyle {
         c.label.font(.system(size: 13, weight: .medium)).foregroundStyle(p.ink).underline(focused).padding(.horizontal, 8).frame(minWidth: 28, minHeight: 34).opacity(c.isPressed ? 0.6 : 1).contentShape(Rectangle())
     }
 }
-/// Tells whether any of the window can be seen, so lines stop when it is covered, hidden or put away.
-private struct SeenReader: NSViewRepresentable {
-    let tell: (Bool) -> Void
-    final class Reader: NSView {
-        var tell: (Bool) -> Void = { _ in }, watching: NSObjectProtocol?
-        override func viewDidMoveToWindow() {
-            if let o = watching { NotificationCenter.default.removeObserver(o); watching = nil }
-            guard let w = window else { return }
-            watching = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: w, queue: .main) { [weak self, weak w] _ in MainActor.assumeIsolated { self?.tell(w?.occlusionState.contains(.visible) == true) } }
-        }
-        deinit { if let o = watching { NotificationCenter.default.removeObserver(o) } }
-    }
-    func makeNSView(context: Context) -> Reader { let r = Reader(); r.tell = tell; return r }
-    func updateNSView(_ r: Reader, context: Context) { r.tell = tell }
-}
 extension View {
-    func whenSeen(_ tell: @escaping (Bool) -> Void) -> some View { background(SeenReader(tell: tell).accessibilityHidden(true)) }
+    func whenSeen(_ tell: @escaping (Bool) -> Void) -> some View { background(Seen(change: tell).accessibilityHidden(true)) }
     /// Tab reaches it and Return or Space presses it, even when the system's own keyboard navigation is off.
     @MainActor func tabbed(_ press: @escaping () -> Void) -> some View {
         focusable(!NSApp.isFullKeyboardAccessEnabled).focusEffectDisabled().onKeyPress(keys: [.return, .space]) { _ in press(); return .handled }

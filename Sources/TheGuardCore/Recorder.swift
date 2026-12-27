@@ -21,8 +21,9 @@ public struct Sample: Codable, Equatable, Sendable {
     }
     init(t: Int, m: Int, p: Int, s: Int, c: Int, g: Int, h: Int, u: Int?) { self.t = t; self.m = m; self.p = p; self.s = s; self.c = c; self.g = g; self.h = h; self.u = u }
     public var date: Date { Date(timeIntervalSince1970: Double(t)) }
+    public static let totalMB = Int(ProcessInfo.processInfo.physicalMemory >> 20)
     /// Memory in use as shown, percent. `m` is what macOS acts on.
-    public func used(of totalMB: Int) -> Int { u.map { min(100, Int((Double($0) / Double(max(1, totalMB)) * 100).rounded())) } ?? m }
+    public func used(of totalMB: Int = Sample.totalMB) -> Int { u.map { min(100, Int((Double($0) / Double(max(1, totalMB)) * 100).rounded())) } ?? m }
     public var biggest: (name: String, mb: Int)? { a?.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
 }
 
@@ -107,18 +108,18 @@ public final class Recorder: @unchecked Sendable {     // safe from any thread
             return bars[min(7, max(0, top * 8 / 101))]
         })
     }
-    public static func report(_ all: [Sample]) -> String {
+    public static func report(_ all: [Sample], totalMB: Int = Sample.totalMB) -> String {
         let r = all.filter { $0.e == nil }
         guard let a = r.first, let b = r.last else { return "Nothing recorded for that time." }
-        func line(_ n: String, _ k: KeyPath<Sample, Int>) -> String {
-            let v = r.map { $0[keyPath: k] }
+        func line(_ n: String, _ k: (Sample) -> Int) -> String {
+            let v = r.map(k)
             return n.padding(toLength: 10, withPad: " ", startingAt: 0) + spark(v) + "  now \(v.last!)%, highest \(v.max()!)%"
         }
         var peak: [String: Int] = [:]
         for s in r { for (k, v) in s.a ?? [:] { peak[k] = max(peak[k] ?? 0, v) } }
         let f = Date.FormatStyle(date: .abbreviated, time: .shortened)
         var out = ["\(a.date.formatted(f)) to \(b.date.formatted(f)), \(r.count) readings", "",
-                   line("Memory", \.m), line("Processor", \.c), line("Graphics", \.g),
+                   line("Memory") { $0.used(of: totalMB) }, line("Processor") { $0.c }, line("Graphics") { $0.g },
                    "Heat      highest: \(["normal", "warm", "hot", "too hot"][min(3, max(0, r.map(\.h).max()!))])",
                    "Swap      highest: \(Words.size(UInt64(max(0, r.map(\.s).max()!)) << 20))", "",
                    "Biggest apps at their peak: " + peak.sorted { $0.value > $1.value }.prefix(5).map { "\($0.key) \(Words.size(UInt64($0.value) << 20))" }.joined(separator: ", ")]

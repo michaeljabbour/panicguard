@@ -14,7 +14,7 @@ public struct Trend: Identifiable, Equatable, Sendable {
         var out: [Trend] = []
         for c in crashes where c >= first.date && c <= last.date.addingTimeInterval(60) {
             let b = v.last { $0.date < c && c.timeIntervalSince($0.date) < 300 }
-            out.append(Trend(kind: .crash, title: "Your Mac crashed at \(clock(c))", detail: b.map { $0.m >= 90 || $0.p >= 4 ? "Memory was \($0.m)% used just before." : "Memory was only \($0.m)% used, so running out is unlikely to be why." } ?? "Nothing was recorded just before.", from: c.addingTimeInterval(-300), to: c, app: nil))
+            out.append(Trend(kind: .crash, title: "Your Mac crashed at \(clock(c))", detail: b.map { $0.m >= 90 || $0.p >= 4 ? "Memory was \($0.used())% used just before." : "Memory was only \($0.used())% used, so running out is unlikely to be why." } ?? "Nothing was recorded just before.", from: c.addingTimeInterval(-300), to: c, app: nil))
         }
         // Stretches where something stayed high. Short dips don't end one.
         func stretches(_ hot: (Sample) -> Bool, atLeast: Double) -> [(Date, Date)] {
@@ -29,7 +29,7 @@ public struct Trend: Identifiable, Equatable, Sendable {
         for (k, n, f) in [(Kind.cpu, "The processor", { (s: Sample) in s.c >= 75 }), (.gpu, "Graphics", { (s: Sample) in s.g >= 85 })] {
             if let (a, b) = stretches(f, atLeast: 300).max(by: { $0.1.timeIntervalSince($0.0) < $1.1.timeIntervalSince($1.0) }) { out.append(Trend(kind: k, title: "\(n) worked hard for \(long(a, b))", detail: "From \(clock(a)). Slow, but not dangerous.", from: a, to: b, app: nil)) }
         }
-        if out.isEmpty { let m = v.map(\.m).max()!; out = [Trend(kind: .calm, title: "Nothing unusual", detail: "Memory peaked at \(m)%, and nothing stayed busy for long.", from: first.date, to: last.date, app: nil)] }
+        if out.isEmpty { let m = v.map { $0.used() }.max()!; out = [Trend(kind: .calm, title: "Nothing unusual", detail: "Memory peaked at \(m)%, and nothing stayed busy for long.", from: first.date, to: last.date, app: nil)] }
         return Array(out.sorted { ($0.kind.rawValue, $1.to) < ($1.kind.rawValue, $0.to) }.prefix(limit))
     }
 

@@ -96,3 +96,11 @@ final class SafetyTests: XCTestCase {
         a.tick(800, f(), .init(usedMB: 9_000)); XCTAssertEqual(a.parties[1]?.noes.count, 0)
     }
 }
+
+final class ReportTests: XCTestCase {
+    /// People are shown one figure for memory everywhere. What macOS acts on is a different one, and stays inside.
+    func testTheReportSaysWhatTheMenuSays() {
+        let r = Reading(freePercent: 93, usedBytes: 40 << 30, totalBytes: 64 << 30), all = (0..<9).map { _ in Sample(r) }
+        XCTAssertTrue(Recorder.report(all, totalMB: 64 << 10).contains("now 63%, highest 63%")); XCTAssertEqual(all[0].used(of: 64 << 10), 63)
+    }
+}

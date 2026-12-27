@@ -85,13 +85,14 @@ struct LineField: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @AppStorage("movement") private var movement = true
     @Environment(\.hushed) private var hushed
+    @ObservedObject private var lit = Lit.shared
     @State private var awake = 0          // raised by a touch, so a resting field starts drawing again
     private struct Look: Hashable { let width: Double, color: Color }
 
     var body: some View {
         // "When touched" holds the lines still until someone points at them. Reduce Motion holds them always, and so does leaving.
         let still = reduce, movement = movement && !hushed, lines = movement ? self.lines : self.lines.map { var l = $0; l.swing = 0; if hushed { l.bead = false }; return l }
-        let moving = visible && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
+        let moving = visible && lit.on && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
         TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { frame in
             Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
                 let now = still || !moving ? Date() : frame.date
