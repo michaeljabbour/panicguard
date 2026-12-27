@@ -15,7 +15,7 @@ struct ConsoleReports: View {
                 Text(model.loaded ? s.title + " this week" : "Reading reports…").font(.system(size: 30, weight: .light)).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 Text(model.loaded ? s.body : " ").font(.system(size: 14)).foregroundStyle(p.quiet).lineLimit(1)
             }.padding(.horizontal, 40).padding(.top, 22)
-            WeekLine(broken: model.broken).frame(height: 116).accessibilityHidden(true)
+            WeekLine(broken: model.broken).padding(.vertical, -30).frame(height: 116).allowsHitTesting(false).accessibilityHidden(true)
             HStack(spacing: 0) { ForEach((0..<7).reversed(), id: \.self) { day($0).frame(maxWidth: .infinity) } }
             HStack(alignment: .top, spacing: 44) {
                 ScrollView { list.padding(2) }.frame(width: 334)

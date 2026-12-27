@@ -90,6 +90,9 @@ import TheGuardCore
     func crashes(_ r: [Diagnostic]) -> [CrashMark] { CrashMark.on(r.map { ($0, Self.time($0)) }, range, apart: range.upperBound.timeIntervalSince(range.lowerBound) / 30) }
 }
 
+/// Can say it has the keyboard when it hasn't, so a check can try the keys without taking the real one.
+final class ConsoleWindow: NSWindow { var saysKey = false; override var isKeyWindow: Bool { saysKey || super.isKeyWindow } }
+
 struct ConsoleView: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
