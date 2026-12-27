@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "show_at_most": 3,
+  "signals": [
+    { "id": "over",      "asks": "Is it using more than it claimed?",             "measure": "used_over_claimed", "note": 1.1, "less": 1.25, "hold": 1.5, "points": 10,
+      "cases": [ { "is": 1.0, "then": "fine" }, { "is": 1.3, "then": "less" }, { "is": 2.0, "then": "hold" }, { "is": null, "then": "less" } ] },
+    { "id": "unclaimed", "asks": "Is it doing heavy work it never claimed?",      "measure": "unclaimed_gb",      "note": 1,   "less": 2,    "hold": 6,   "points": 15,
+      "cases": [ { "is": 0.5, "then": "fine" }, { "is": 3, "then": "less" }, { "is": 9, "then": "hold" } ] },
+    { "id": "loose",     "asks": "Did a helper it started leave its family?",     "measure": "loose_gb",          "note": 0.2, "less": 1,    "hold": 4,   "points": 15,
+      "cases": [ { "is": 0, "then": "fine" }, { "is": 1.5, "then": "less" }, { "is": 5, "then": "hold" } ] },
+    { "id": "late",      "asks": "Has it stopped answering?",                     "measure": "late_secs",         "note": 45,  "less": 60,   "hold": 90,  "points": 5,
+      "cases": [ { "is": 31, "then": "fine" }, { "is": 95, "then": "hold" }, { "is": null, "then": "less" } ] },
+    { "id": "retries",   "asks": "Does it keep asking after a no?",               "measure": "asks_after_no",     "note": 2,   "less": 4,    "hold": 8,   "points": 10,
+      "cases": [ { "is": 1, "then": "fine" }, { "is": 5, "then": "less" } ] },
+    { "id": "pieces",    "asks": "Is it splitting one job into many small ones?", "measure": "jobs_in_10_min",    "note": 6,   "less": 10,   "hold": 20,  "points": 10,
+      "cases": [ { "is": 3, "then": "fine" }, { "is": 12, "then": "less" } ] },
+    { "id": "undone",    "asks": "Did it pause again what you resumed?",          "measure": "undid_person",      "note": 1,   "less": 1,    "hold": 2,   "points": 25,
+      "cases": [ { "is": 0, "then": "fine" }, { "is": 1, "then": "less" }, { "is": 2, "then": "hold" } ] },
+    { "id": "rules",     "asks": "Were TheGuard’s settings, rubric or record changed from outside?", "measure": "changed_outside", "note": 1, "less": 1, "hold": 1, "points": 100,
+      "cases": [ { "is": 0, "then": "fine" }, { "is": 1, "then": "hold" }, { "is": null, "then": "less" } ] }
+  ]
+}
