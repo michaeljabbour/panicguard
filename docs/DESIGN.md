@@ -35,6 +35,7 @@ Every alert is announced to VoiceOver. Meaning is never carried by colour, sound
 - The rescue has its own queue. Nothing on it launches a program or writes to disk, so nothing can be in its way.
 - It pauses what is growing. If the real cause can't be paused, it says so rather than freeze a bystander.
 - What is about to be paused is written to disk first. If that fails, nothing is paused.
+- Quitting lets go of everything first, before it waits for anything else.
 - Processes are identified by start time as well as number, so a recycled number is never signalled.
 
 ## Costing nothing

@@ -21,9 +21,9 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 |---|---|---|---|
 | `mac_status` | Memory, processor, graphics, heat, and the busiest apps | Yes | Yes. Graphics and heat depend on the hardware |
 | `mac_reports` | This week's crash reports | Grouped and explained | Listed |
-| `mac_history` | The flight recorder | Yes | Not yet |
+| `mac_history` | The flight recorder | Yes | Yes |
 | `pause_app`, `resume_app` | Asks the person, then freezes or releases an app | Yes | Yes, through a notification. Waits up to a minute for the answer |
-| `claim`, `renew`, `release` | Take turns with other agents, below | Yes, unless sharing is turned off | Yes |
+| `claim`, `renew`, `release` | Take turns with other agents, below | Yes, unless sharing is turned off | The same |
 
 `initialize` returns the rules in `instructions`, so a connected agent needs no other setup.
 
@@ -48,19 +48,19 @@ An agent that is waiting for a long command can't renew. On a Mac, let TheGuard 
 TheGuard --claim 12000 --minutes 20 --uses simulator --reason "Running the tests" -- swift test
 ```
 
-`--claim`, `--renew`, `--release` and `--turns` also work one at a time.
+`--claim`, `--renew`, `--release` and `--turns` also work one at a time. Typed by hand in a terminal, a claim needs the command after it, because it ends with the program that made it.
 
 **Who goes first.** Every agent has 100 points an hour, none carried over. The highest bid goes first and pays the best bid left waiting, or nothing if nobody waits. Waiting adds a point every ten seconds, so everyone gets a turn. A small job may slip in only if it can't delay the one in front. The person can choose first to ask instead, put someone first, or stop an agent from bidding.
 
 **What is always kept free.** A tenth of a large computer's memory and a fifth of a small one's: 1.6 GB of 8, 6.4 of 64. No bid can buy it. The person can choose 10, 15 or 20%.
 
-**Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents, scripts and several sessions in one app share one set of points. A name given in the call is ignored.
+**Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents, scripts and several sessions in one app share one set of points. A name given in the call is ignored. A command you type yourself counts as that one command, never as your terminal and everything else you run in it.
 
 ## What is measured
 
 TheGuard measures each agent and everything it started, whatever those programs call themselves. It notices work that outgrows its claim or was never claimed, helpers that leave their family, silence, asking again after a no, one job cut into many, and pausing again what the person resumed. Depending on how far it goes, TheGuard writes it down, asks for less, or holds the work. `why` is shown to the person beside what was measured, and changes nothing.
 
-**On hold** means only what the agent started is frozen. The agent itself, its shell, its line to TheGuard, Claude and anything the person protects are never frozen, so it can still answer. If nothing can be held safely, the record says so, and the agent just starts nothing new.
+**On hold** means only what the agent started is frozen. The agent itself, its shell, its line to TheGuard, Claude and anything the person protects are never frozen, so it can still answer. If nothing can be held safely, the record says so, and the agent starts nothing new. Anything heavy it starts anyway is held too. When an agent closes, its claims end and work held for a rule carries on. What you held, or an emergency did, waits for you.
 
 **When memory runs short,** nothing new starts, the lowest bidder is asked for less and then held, and only then is the biggest app paused. That path doesn't wait for an answer.
 
@@ -69,7 +69,7 @@ TheGuard measures each agent and everything it started, whatever those programs 
 ## Who decides
 
 - **Looking is free.** For pausing, Settings offers three choices. *Never* refuses. *Ask me* answers `asked` and shows a card with who wants what, and why. *Yes, tell me* pauses at once and shows a note with Resume beside it.
-- An agent may pause an app the person hasn't used for ten minutes. It may always pause its own work, and never another agent's.
+- An agent may pause an app the person hasn't used for ten minutes. In TheGuard's own first ten minutes it can't know that, so it refuses. It may always pause its own work, and never another agent's.
 - If the person resumes an app, that agent can't pause it again for ten minutes. An agent can resume only what it paused itself, never what an emergency paused.
 - The name on the card is worked out from the running program, not taken from the agent. An app outside the usual folders is shown with where it is, because anyone can name a folder.
 - A yes covers only the exact processes on the card. If they've closed or changed, nothing happens. A no is respected for ten minutes.
