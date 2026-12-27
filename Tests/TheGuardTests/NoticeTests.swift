@@ -39,6 +39,12 @@ import XCTest
     func testSafeToResumeStaysOnlyWhileSomethingIsPaused() {
         guard case .paused(let p) = StudioMenu.alert("critical").kind else { return XCTFail() }; w.paused = [p]; put("recovered"); XCTAssertFalse(w.clock.running); w.paused = []; XCTAssertTrue(w.alerts.isEmpty)
     }
+    /// The good news takes the emergency's place. It once waited behind it as a line.
+    func testRecoveringReplacesTheEmergency() {
+        var t = Date(); func feed(_ free: Int, _ s: Int) { for _ in 0..<s / 2 { t += 2; w.take(Reading(time: t, freePercent: free)) } }
+        w.paused = Studio.panelWatch(.critical).paused; if w.paused.isEmpty { w.paused = StudioMenu.watch(.paused).paused }; XCTAssertFalse(w.paused.isEmpty)
+        feed(4, 12); put("critical"); feed(60, 20); XCTAssertEqual(w.board.count, 1); guard case .safe? = w.board.first?.kind else { return XCTFail("\(titles)") }
+    }
     func testWhatIsNoLongerTrueLeaves() {
         put("warning"); w.show(.warning, Message("Hot", ""), about: "heat"); w.level = .warning; w.tidyBoard(Reading(freePercent: 90)); XCTAssertEqual(w.alerts.count, 2); w.level = .calm; w.tidyBoard(Reading(freePercent: 90)); XCTAssertEqual(titles, ["Hot"])
         say("Old", ago: 3700); put("quit", ago: 3700); w.tidyBoard(Reading(freePercent: 90)); XCTAssertEqual(titles, ["Quit Music?", "Hot"], "a question waits as long as it takes")

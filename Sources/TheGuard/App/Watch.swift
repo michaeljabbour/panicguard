@@ -179,7 +179,7 @@ import TheGuardCore
         case .memoryCritical: alerts.removeAll { $0.key == AlertItem.memory }; critical()
         case .memoryRecovered:
             turns?.pass = 0
-            alerts.removeAll { if case .critical = $0.kind { return true }; return false }
+            alerts.removeAll { switch $0.kind { case .critical, .paused: return true; default: return false } }        // no longer true, and it would stand in front of the good news
             show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: .clear)
         case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t, about: AlertItem.memory) }
         case .memoryRunningOut(let sec): withUsage(cpu: false) { u in

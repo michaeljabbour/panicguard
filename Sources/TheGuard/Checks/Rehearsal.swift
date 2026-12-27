@@ -74,7 +74,7 @@ import TheGuardCore
         feed(4, seconds: 12); await wait(1.5); shoot("drill")
         check("drill: the program is really paused", state(p).hasPrefix("T") && watch.paused.map(\.name) == ["Drill"])
         feed(60, seconds: 20); await wait()
-        let l = await labels(); check("drill: recovery offers to resume", l.contains("Resume Drill"))
+        let l = await labels(); check("drill: recovery offers to resume", l.contains("Resume Drill")); if !l.contains("Resume Drill") { print("      it shows \(l), the board has \(watch.alerts.map(\.key))") }
         _ = await press("Resume Drill"); await wait()
         check("drill: it runs again", !state(p).hasPrefix("T") && p.isRunning && watch.paused.isEmpty && watch.alerts.isEmpty)
         let asked = watch.asked(.init(verb: "pause", app: "Drill", reason: "Testing\nthe request"), by: "Test Agent", Processes.snapshot(cpu: false)); await wait()
