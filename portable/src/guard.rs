@@ -362,12 +362,12 @@ impl Guard {
 /// `--guard`: watching, with the menu in the tray.
 pub fn run(only_for: Option<u64>) {
     let Some(g) = start() else { return }; let (tx, rx) = channel(); let begin = Instant::now();
-    let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok(); let mut leaving = None::<std::sync::mpsc::Receiver<bool>>;
+    let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok(); let mut leaving = None::<std::sync::mpsc::Receiver<bool>>; crate::ui::wire::serve(g.clone());
     while !STOP.load(SeqCst) {
         let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }
         while let Ok(a) = rx.try_recv() { use desk::Act::*; match a {
             Toggle(n) => { let r = if crate::held().values().any(|v| v.1 == n) { g.resume(&n) } else { g.pause(&n) }; if !r.ok { desk::tell(&format!("{n} wasn't changed"), &r.message) } }
-            Look => Act::look(&*g), Monitor => desk::monitor(), Ask(n) => ask_helper(n), Update => updates::open(), Updates => { let mut s = g.settings(); s.updates = !s.updates; if !s.updates { g.core().version = None } g.set(s); g.fresh.store(true, SeqCst) },
+            Look => Act::look(&*g), Monitor => desk::monitor(), Ask(n) => ask_helper(n), Open(w) => { crate::ui::wire::open(w, None); } Update => updates::open(), Updates => { let mut s = g.settings(); s.updates = !s.updates; if !s.updates { g.core().version = None } g.set(s); g.fresh.store(true, SeqCst) },
             Outside(k) => { let r = Act::outside(&*g, k); if !r.ok { desk::tell("The change wasn't used", &r.message) } }
             // With something held, it asks once and says what will start again. Otherwise it just goes.
             Quit => { let h = Act::held(&*g); if h.is_empty() || leaving.is_some() { STOP.store(true, SeqCst) } else { let (t, r) = channel(); leaving = Some(r); thread::spawn(move || { t.send(desk::choose("Quit TheGuard?", &format!("{} will start running again. After that, nothing holds an app back if memory runs out.", h.join(", ")), &[("stay", "Stay"), ("quit", "Quit")], 60).as_deref() != Some("stay")).ok(); }); } }
@@ -378,7 +378,7 @@ pub fn run(only_for: Option<u64>) {
         if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { let n = begin.elapsed().as_secs(); let me = sysinfo::Pid::from_u32(std::process::id()); let mut y = sysinfo::System::new(); y.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[me]), true, sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory());
             let (ms, mb) = y.process(me).map_or((0, 0), |x| (x.accumulated_cpu_time(), x.memory() >> 20)); println!("watched for {n} seconds, tray: {}, used {:.2}% of a core and {mb} MB", tray.is_some(), ms as f64 / 10.0 / n.max(1) as f64); break }
     }
-    g.stop(); DONE.store(true, SeqCst);
+    crate::ui::wire::close_all(); g.stop(); DONE.store(true, SeqCst);
 }
 /// `--forget`: deletes everything it kept, and stops opening at login. For whoever removes the app.
 pub fn forget() {
