@@ -4,7 +4,7 @@
 
 ![The menu](docs/pictures/menu.png)
 
-TheGuard is a small menu for Mac, Windows and Linux.
+TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](https://michaeljabbour.github.io/theguard/).
 
 - **It keeps a runaway app from taking the computer down.** It names the app in plain words, and pauses it when memory is nearly gone. Pausing can be undone.
 - **It tells you who's watching.** You're told when an app uses your camera, microphone or screen, with AI apps marked.

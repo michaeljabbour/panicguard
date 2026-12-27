@@ -14,7 +14,9 @@ Then open <http://localhost:8000>. Opening `index.html` straight from the folder
 
 - **Finishes** are at the top of `style.css`. The lines read their colors from there.
 - **The invented computer** is `APPS` in `app.js`. Never put a real person's there.
-- **Downloads.** Once a release is published, replace a system's `.command` block in `index.html` with `<a class="button" href="https://github.com/michaeljabbour/theguard/releases/latest">Download for Mac</a>` and change the line under it. A system without a `.command` simply gets no copy button.
+- **Downloads.** Nothing to do. When a release is published, `scripts/build-site.py` gives each system in it a download button in place of its commands. A system without a download keeps its commands.
 - **The address of `social.png`** is in full in `index.html`, because social sites need that. It works once this folder is on `main`. Change it if the page gets its own address.
 
-It isn't published anywhere yet.
+## Where it is
+
+<https://michaeljabbour.github.io/theguard/>. `.github/workflows/pages.yml` publishes it when this folder changes on `main`, and when a release is published.

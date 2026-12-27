@@ -14,6 +14,7 @@
 - Windows and Linux have the panel, console, notices, sounds, feedback and the same rules for agents.
 
 **Changed**
+- On Windows, double-clicking TheGuard starts it in the tray.
 - On the Mac it needs far less memory: about 25 MB until you open a window, and under 100 at its busiest. It used to reach 370.
 - Its records now fit in 100 MB of disk.
 - The day's list of who listened is no longer dropped when TheGuard starts.
