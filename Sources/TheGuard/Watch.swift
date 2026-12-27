@@ -18,7 +18,8 @@ struct AlertItem: Identifiable {
     var confirming = false
     /// Warnings tidy themselves away. Anything that needs a decision stays until it gets one.
     var fades: Bool { switch kind { case .warning, .good, .privacy, .agentPaused, .update: return true; default: return false } }
-    var tone: Tone { switch kind { case .critical, .paused: return .critical; case .good: return .resolved; default: return .notice } }
+    var urgent: Bool { switch kind { case .critical, .paused: return true; default: return false } }
+    var clip: Sound.Clip { switch kind { case .critical, .paused: return .emergency; case .good: return .allClear; case .agentPaused: return .held; case .ask, .quit: return .question; default: return .news } }
 }
 
 @MainActor final class Watch: ObservableObject {
@@ -89,7 +90,7 @@ struct AlertItem: Identifiable {
         pauser = Pauser(file: folder.appendingPathComponent("paused.json"))
         if pauser?.unreadable == true { show(.critical, Words.recordLost) }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("events.json")) { events = (try? JSONDecoder().decode([Event].self, from: d)) ?? [] }
-        if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath) }      // after the past is loaded, or saying this would replace it
+        if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath, clip: .released) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder)
@@ -140,10 +141,12 @@ struct AlertItem: Identifiable {
     /// For the fire drill: the real emergency path, but only ever allowed to touch one throwaway program.
     private var only: Int32?
     func forgetRefusals() { said = [:] }
-    func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill.json")) }
+    /// Its own record each time. Another drill starting up would take a shared one for what a crash left behind, and let everything go.
+    func drill(on pid: Int32) { only = pid; policy = Policy(); let f = FileManager.default.temporaryDirectory.appendingPathComponent("theguard-drill-\(getpid())-\(pid).json"); drilled = f; pauser = Pauser(file: f) }
+    private var drilled: URL?
 
     /// Letting go comes first. Everything else can wait, and might have to.
-    func stop() { pauser?.resumeAll(); updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    func stop() { pauser?.resumeAll(); if let f = drilled { try? FileManager.default.removeItem(at: f) }; updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 
@@ -186,7 +189,7 @@ struct AlertItem: Identifiable {
         case .memoryRecovered:
             turns?.pass = 0
             alerts.removeAll { if case .critical = $0.kind { return true }; return false }
-            show(.good, Words.recovered(paused), icon: paused.first?.bundlePath)
+            show(.good, Words.recovered(paused), icon: paused.first?.bundlePath, saying: .clear)
         case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t) }
         case .memoryRunningOut(let sec): withUsage(cpu: false) { u in let g = self.grower(u); self.warn(Words.runningOut(g, seconds: sec), g) }
         case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t) }
@@ -220,10 +223,10 @@ struct AlertItem: Identifiable {
                 if Prefs.autoPause, self.paused.filter({ self.turns?.desk.isWork($0) != true }).count < 3, case .pause(let list) = plan { for c in list.prefix(3) where a == nil { a = self.pauser?.pause(c) } }
                 if let a {
                     self.paused = self.pauser!.paused
-                    self.show(.paused(a), Words.paused(a), icon: a.bundlePath)
+                    self.show(.paused(a), Words.paused(a), icon: a.bundlePath, saying: .paused)
                 } else if !self.alerts.contains(where: { if case .critical = $0.kind { return true }; return false }) {
-                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil) }
-                    else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath) }
+                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil, saying: .critical) }
+                    else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath, saying: .critical) }
                 }
             }
         }
@@ -234,17 +237,17 @@ struct AlertItem: Identifiable {
         show(.warning, m, icon: icon ?? u?.bundlePath)
     }
 
-    func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil) {
+    /// `saying` is the recorded line that is true of it. Most notices have none.
+    func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil, clip: Sound.Clip? = nil, saying: Sound.Line? = nil) {
         let a = AlertItem(kind: k, message: m, iconPath: icon)
         if a.fades { alerts.removeAll { if case .agentPaused = $0.kind { return false }; return $0.fades } }      // what an agent did to an app is never hidden by lesser news
         alerts.append(a)
         if alerts.count > 4, let i = alerts.firstIndex(where: { if case .paused = $0.kind { return false }; if case .ask = $0.kind { return false }; return true }) { alerts.remove(at: i) }     // never drop a question
         note(m.title)
-        Sound.shared.play(a.tone)
-        if a.tone == .critical { Sound.shared.say(m.spoken) }
+        Sound.shared.play(clip ?? a.clip, saying: saying)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: m.title + ". " + m.body + (a.fades ? "" : " Press Control Option Command G to answer."),
-            .priority: (a.tone == .critical ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
+            .priority: (a.urgent ? NSAccessibilityPriorityLevel.high : .medium).rawValue])
     }
     func dismiss(_ id: UUID) { alerts.removeAll { $0.id == id } }
 
@@ -262,7 +265,7 @@ struct AlertItem: Identifiable {
 
     // MARK: what a person can do
 
-    func resume(_ a: PausedApp) { close(a); turns?.desk.personResumed(a, now: Desk.uptime()); pauser?.resume(a); paused = pauser?.paused ?? []; note("You resumed \(a.name)") }
+    func resume(_ a: PausedApp) { close(a); turns?.desk.personResumed(a, now: Desk.uptime()); pauser?.resume(a); paused = pauser?.paused ?? []; Sound.shared.play(.released); note("You resumed \(a.name)") }
 
     /// Asks politely first, so apps can offer to save. Force is only offered if that fails.
     func quit(_ a: PausedApp) {
@@ -373,7 +376,7 @@ struct AlertItem: Identifiable {
     }
     func toggle(_ a: AppLoad) {
         guard !demo else { return pretend(a) }
-        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if !r.ok { note(r.message) } }
+        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if r.ok { Sound.shared.play(.held) } else { note(r.message) } }
         mark(); lastUsage = .distantPast; refreshUsage()
     }
     func protect(_ n: String, _ on: Bool) { Prefs.protected = on ? Prefs.protected + [n] : Prefs.protected.filter { $0 != n }; lastUsage = .distantPast; refreshUsage() }

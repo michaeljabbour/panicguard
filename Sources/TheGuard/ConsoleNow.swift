@@ -54,7 +54,7 @@ struct ConsoleNow: View {
             // One surface for the pointer. The names above it are what the keyboard and VoiceOver use.
             Color.clear.contentShape(Rectangle()).frame(width: area.width, height: plan.lowest + 8)
                 .onContinuousHover { h in
-                    guard case .active(let q) = h else { over = nil; last = nil; return }
+                    guard case .active(let q) = h else { LineField.drag(lines, from: last, to: nil, []); over = nil; last = nil; return }
                     pluck(q, b, plan); last = q; let n = plan.hit(q, b, width: width)?.name; if n != over { over = n }
                 }
                 .onTapGesture { q in let n = plan.hit(q, b, width: width)?.name; model.follow = n == model.follow ? nil : n }
@@ -90,15 +90,15 @@ struct ConsoleNow: View {
             out.append(LineSpec(id: "\(i)", from: CGPoint(x: q, y: 0), to: CGPoint(x: q, y: plan.crowded ? plan.freeEnd : plan.freeEnd + 84 * pow(u, 1.8) + 12 * sin(u * 6.283 + 1)), width: 0.8, color: p.line.opacity(0.42))) }
         return out
     }
-    /// Crossing a line bends it.
+    /// Crossing a line catches it. Only the ones near the pointer are looked at. A sweep sounds once for each app it crosses.
     private func pluck(_ q: CGPoint, _ b: [Bundle256], _ plan: HarpPlan) {
-        guard let l = last, l != q, !still else { return }
-        let a = (min(l.x, q.x) - plan.left) / plan.pitch, z = (max(l.x, q.x) - plan.left) / plan.pitch, way = q.x > l.x ? -5.0 : 5; var hit: Bundle256?
-        for i in max(0, Int(a.rounded(.up)))..<max(0, Int(a.rounded(.up)), min(Bundle256.lines, Int(z.rounded(.down)) + 1)) {
-            let end = b.firstIndex { i >= $0.at && i < $0.at + $0.count }.map { plan.ends[$0] } ?? plan.freeEnd
-            if q.y < end { LineField.touch(lines, "\(i)", at: q.y / end, pull: way); hit = b.first { i >= $0.at && i < $0.at + $0.count } ?? hit }
+        guard !still, last != q else { return }
+        let l = last ?? q, a = Int(((min(l.x, q.x) - plan.left - 10) / plan.pitch).rounded(.down)), z = Int(((max(l.x, q.x) - plan.left + 10) / plan.pitch).rounded(.up)); guard z >= 0, a < Bundle256.lines else { LineField.drag(lines, from: last, to: q, []); return }
+        let near: [LineModel.Wire] = (max(0, a)...min(Bundle256.lines - 1, max(0, z))).map { i in
+            let k = b.firstIndex { i >= $0.at && i < $0.at + $0.count }, x = plan.left + Double(i) * plan.pitch, mb = k.map { b[$0].mb } ?? 0
+            return .init("\(i)", CGPoint(x: x, y: 0), CGPoint(x: x, y: k.map { plan.ends[$0] } ?? plan.freeEnd), Lines.width(gb: Double(mb) / 1024, total: Double(totalMB) / 1024))
         }
-        if let hit { LineSound.pluck(Lines.width(gb: Double(hit.mb) / 1024, total: Double(totalMB) / 1024)) }       // once for a sweep, however many it crosses
+        var seen = Set<Double>(); LineSound.strum(LineField.drag(lines, from: last, to: q, near, sounds: false).filter { seen.insert($0.width).inserted })
     }
 
     // MARK: a bundle
@@ -181,7 +181,7 @@ struct ConsoleSenses: View {
     private func tile(_ s: Sense) -> some View {
         let t = text(s), name = s == .keyboard ? "Keyboard and mouse" : s.rawValue.capitalized
         return HStack(spacing: 9) {
-            Image(systemName: s.symbol).font(.system(size: 13)).frame(width: 28, height: 28).foregroundStyle(t.on ? p.ground : p.ink).background(t.on ? p.ink : p.wash, in: RoundedRectangle(cornerRadius: 8))
+            SenseMark(sense: s).stroke(t.on ? p.ground : p.ink, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)).frame(width: 15, height: 15).frame(width: 28, height: 28).background(t.on ? p.ink : p.wash, in: RoundedRectangle(cornerRadius: 8))
             VStack(alignment: .leading, spacing: 0) { Text(t.who).fontWeight(.medium).lineLimit(1).truncationMode(.tail); Text(t.how).foregroundStyle(p.quiet).lineLimit(1).minimumScaleFactor(0.92) }.font(.system(size: 12.5))
         }.contentShape(Rectangle()).help("\(name): \(t.who), \(t.how)").contextMenu { Button("Change access…") { NSWorkspace.shared.open(s.settings) } }
         .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue("\(t.who), \(t.how)").accessibilityAction(named: "Change access") { NSWorkspace.shared.open(s.settings) }

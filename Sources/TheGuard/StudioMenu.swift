@@ -62,6 +62,9 @@ import TheGuardCore
                 save(HStack(alignment: .top, spacing: 32) {
                     menu(.calm, grouped: true); menu(.calm); menu(.strain) { w, _ in w.open = "Music"; w.trend = rising(10) }; menu(.paused)
                 }, "menu")
+                // Nobody is listening, but one app may follow the keyboard and had the microphone earlier. Its name must not look like news about the keyboard.
+                let before: (Watch) -> Void = { w in w.access = [Access(app: "Wispr Flow", uses: .keyboard, ai: true, since: 0)]; w.today.began(Access(app: "Zoom", uses: .microphone, ai: false, since: 0), Date().addingTimeInterval(-7200)); w.today.ended(Access(app: "Zoom", uses: .microphone, ai: false, since: 0), Date().addingTimeInterval(-7000)); w.today.began(Access(app: "Wispr Flow", uses: .microphone, ai: true, since: 0), Date().addingTimeInterval(-600)); w.today.ended(Access(app: "Wispr Flow", uses: .microphone, ai: true, since: 0), Date().addingTimeInterval(-590)) }
+                save(HStack(alignment: .top, spacing: 32) { menu(.calm); menu(.calm) { _, m in m.day = true }; menu(.calm) { w, _ in before(w) }; menu(.calm) { w, m in before(w); m.day = true }; menu(.calm) { w, m in before(w); m.sense = .keyboard; m.day = true } }, "listening")
                 save(HStack(alignment: .top, spacing: 32) { menu(.agent) { w, _ in w.open = "Music"; w.trend = rising(9.6) }; menu(.asks); menu(.alarm); menu(.strain) { _, m in m.sense = .screen; m.day = true } }, "states")
                 save(HStack(alignment: .top, spacing: 32) {
                     menu(.calm) { _, m in m.hover = .app("Preview") }; menu(.calm) { _, m in m.hover = .app("Mail"); m.cursor = .app("Mail") }; menu(.calm) { _, m in m.key = true }; menu(.calm, grouped: true) { _, m in m.hover = .group(.developer); m.cursor = .group(.ai) }; menu(.calm) { _, m in m.hover = .reading(.gpu); m.cursor = .sense(.camera) }

@@ -16,6 +16,19 @@ final class LineTests: XCTestCase {
         while !l.resting { l.step(1 / 30); l.offsets(0, 0, swing: 0, &a); XCTAssertEqual(a.first, 0); XCTAssertEqual(a.last, 0); top = max(top, a.map(abs).max()!); n += 1; if n > 900 { return XCTFail("never slept") } }
         XCTAssertLessThanOrEqual(top, 14)
     }
+    /// A caught line goes where the pointer is and stays there without shaking. Let go, it rings from that shape.
+    func testACaughtLineFollowsAndRingsWhenLetGo() {
+        let l = Lines(1); var a = [Float](repeating: 0, count: Lines.points); func now() -> [Float] { l.offsets(0, 0, swing: 0, &a); return a }
+        l.hold(0, at: 0.5, pull: 5); for _ in 0..<10 { l.step(1 / 60) }; XCTAssertEqual(now()[16], 5, accuracy: 0.05); XCTAssertEqual(now()[8], 2.5, accuracy: 0.05); let was = now(); l.step(1 / 60); XCTAssertEqual(now()[16], was[16], accuracy: 0.01)
+        for _ in 0..<600 { l.step(1 / 60) }; XCTAssertFalse(l.resting, "it's still held"); l.letGo(0); var low: Float = 0; for _ in 0..<60 { l.step(1 / 60); low = min(low, now()[16]) }; XCTAssertLessThan(low, -2, "it swings past the middle")
+        var n = 0; while !l.resting, n < 900 { l.step(1 / 60); n += 1 }; XCTAssertTrue(l.resting)
+    }
+    /// The small quick waves go first, as in a real string. If they lasted, a touched line would look jagged.
+    func testARingingLineTurnsSmooth() {
+        let l = Lines(1); l.pluck(0, at: 0.2, pull: 6); var a = [Float](repeating: 0, count: Lines.points)
+        func rough() -> Float { l.offsets(0, 0, swing: 0, &a); let top = max(0.001, a.map(abs).max()!); return (1..<Lines.points - 1).map { abs(a[$0 - 1] - 2 * a[$0] + a[$0 + 1]) }.max()! / top }
+        let sharp = rough(); var later: Float = 0; for i in 0..<90 { l.step(1 / 60); if i > 60 { l.offsets(0, 0, swing: 0, &a); if a.map(abs).max()! > 0.8 { later = max(later, rough()) } } }; XCTAssertLessThan(later, sharp / 3)
+    }
     func testThicknessIsMemoryAndMovementIsWork() {
         let w = stride(from: 0.1, through: 64, by: 0.5).map { Lines.width(gb: $0, total: 64) }; XCTAssertEqual(w, w.sorted())
         XCTAssertEqual(Lines.width(gb: 1, total: 64), 1.45, accuracy: 0.001)

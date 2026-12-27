@@ -72,8 +72,8 @@ struct AgentTurns: View {
         .padding(.vertical, 3).padding(.horizontal, 26).contentShape(Rectangle())
     }
     private func hover(_ h: HoverPhase, _ all: [LineSpec]) {
-        guard case .active(let q) = h else { last = nil; return }
-        if let o = last, !still, q.x > left, q.x < left + width { for l in all where !l.felt && (o.y - l.from.y) * (q.y - l.from.y) < 0 && q.x > l.from.x && q.x < l.to.x { LineField.touch(model, l.id, at: (q.x - l.from.x) / max(1, l.to.x - l.from.x)) } }
+        guard case .active(let q) = h else { LineField.drag(model, from: last, to: nil, []); last = nil; return }
+        if !still { LineField.drag(model, from: last, to: q, all.filter { !$0.felt }.map { .init($0) }) }
         last = q
     }
     private func lines(_ turns: [AgentTurn], _ row: CGFloat, _ axis: TurnAxis) -> [LineSpec] {

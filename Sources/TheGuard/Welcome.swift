@@ -65,7 +65,7 @@ struct WelcomeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Group { if model.step == 3 { MarkView(draws: draws).frame(width: 120, height: 84).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 14) } else { LineField(lines: specs, model: lines) } }
-                .frame(width: 316, height: model.step == 3 ? 146 : 196).overlay(Pointer { q in if let q { cross(q) } else { last = nil } }.accessibilityHidden(true))
+                .frame(width: 316, height: model.step == 3 ? 146 : 196).overlay(Pointer { q in if let q { cross(q) } else { LineField.drag(lines, from: last, to: nil, []); last = nil } }.accessibilityHidden(true))
             VStack(alignment: .leading, spacing: 8) {
                 Text(words.0).font(.system(size: 25)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.9).accessibilityAddTraits(.isHeader).accessibilityFocused($onTitle)
                 if model.step < 3 { Text(words.1).font(.system(size: 14.5)).lineSpacing(3).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) } else { choices }
@@ -95,8 +95,7 @@ struct WelcomeView: View {
     }
     /// A line is touched when the pointer passes over it, whichever way it came.
     private func cross(_ q: CGPoint) {
-        defer { last = q }; guard let a = last else { return }
-        for l in specs where (a.y < l.from.y) != (q.y < l.from.y) && (l.from.x...l.to.x).contains(q.x) { LineField.touch(lines, l.id, at: (q.x - l.from.x) / (l.to.x - l.from.x), pull: q.y > a.y ? 6 : -6) }
+        LineField.drag(lines, from: last, to: q, specs.filter { !$0.felt }.map { .init($0) }, sounds: false); last = q
     }
 }
 

@@ -137,6 +137,24 @@ import XCTest
         let (_, m) = menu(.calm); let r = m.rows(), y = r[2].line; _ = m.lines.slot(r[2].id)
         m.move(CGPoint(x: 100, y: y - 6), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y - 2), r); XCTAssertTrue(m.lines.resting); m.move(CGPoint(x: 100, y: y + 3), r); XCTAssertFalse(m.lines.resting)
     }
+    /// It follows the pointer first, and only rings when it slips off, wherever the pointer went.
+    func testALineCatchesThenSlips() {
+        let m = LineModel(), w = [LineModel.Wire("a", CGPoint(x: 0, y: 50), CGPoint(x: 200, y: 50), 2)]; func at(_ y: Double) -> CGPoint { CGPoint(x: 100, y: y) }
+        XCTAssertTrue(m.drag(from: at(40), to: at(48), w).isEmpty); XCTAssertFalse(m.holding); XCTAssertTrue(m.drag(from: at(48), to: at(53), w).isEmpty); XCTAssertTrue(m.holding)
+        let s = m.drag(from: at(53), to: at(58), w); XCTAssertEqual(s.count, 1); XCTAssertEqual(s[0].at, 0.5, accuracy: 0.01); XCTAssertFalse(m.holding)
+        XCTAssertEqual(m.drag(from: at(58), to: at(10), w).count, 1, "a quick sweep plucks at once"); let hard = m.drag(from: at(10), to: at(90), w)[0].force, soft = s[0].force; XCTAssertGreaterThan(hard, soft)
+        _ = m.drag(from: at(90), to: at(47), w); XCTAssertTrue(m.holding); _ = m.drag(from: at(47), to: nil, []); XCTAssertFalse(m.holding, "leaving lets go")
+        for step in [0.1, 0.5, 5, 10] as [Double] { for way in [1.0, -1] { let start = 50 - 20 * way; var n = 0, y = start; while abs(y - start) < 40 { n += m.drag(from: at(y), to: at(y + step * way), w).count; y += step * way }; XCTAssertEqual(n, 1, "once for each crossing, even stopping right on it: \(step) \(way)") } }
+        let up = [LineModel.Wire("b", CGPoint(x: 50, y: 0), CGPoint(x: 50, y: 200), 2)]; XCTAssertEqual(m.drag(from: CGPoint(x: 40, y: 100), to: CGPoint(x: 70, y: 100), up).count, 1); XCTAssertTrue(m.drag(from: CGPoint(x: 40, y: 300), to: CGPoint(x: 70, y: 300), up).isEmpty, "past its end")
+    }
+    /// A name is never left without saying what it did, because it may stand next to another picture.
+    func testTheListeningRowSaysWhatHappenedAndOpens() {
+        let (w, m) = menu(.calm), a = Access(app: "Dictation", uses: .microphone, ai: true, since: 0); w.access = [Access(app: "Dictation", uses: .keyboard, ai: true, since: 0)]; w.today = DayLog(); w.today.began(a, Date()); w.today.ended(a, Date()); w.today.began(Access(app: "Zoom", uses: .microphone, ai: false, since: 0), Date().addingTimeInterval(-60))
+        XCTAssertEqual(m.shown, .microphone); XCTAssertEqual(m.sentence(.microphone), "Dictation listened"); XCTAssertEqual(m.sentence(.keyboard), "Dictation can see typing"); XCTAssertEqual(m.day(.microphone).map(\.app), ["Dictation", "Zoom"])
+        w.access.append(Access(app: "Zoom", uses: .microphone, ai: false, since: 0)); XCTAssertEqual(m.sentence(.microphone), "Zoom is listening"); XCTAssertEqual(m.day(.microphone).map(\.app), ["Zoom", "Dictation"], "whoever is listening now comes first")
+        XCTAssertFalse(m.day); m.click(.who); XCTAssertTrue(m.day); m.click(.sense(.screen)); XCTAssertTrue(m.day && m.shown == .screen, "it stays open and shows the other"); m.click(.who); XCTAssertFalse(m.day)
+        m.click(.who); _ = m.press(.escape); XCTAssertFalse(m.day)
+    }
     func testKindsAddUpAndTheChoiceIsRemembered() {
         let (w, m) = menu(.calm); m.grouped = true; var sum = 0; for r in m.rows() { if case .group(_, let l, _) = r.kind { sum += l.reduce(0) { $0 + $1.memory_mb } } }; XCTAssertEqual(sum, w.apps.reduce(0) { $0 + $1.memory_mb })
         guard case .group(.system, _, _)? = m.rows().last?.kind else { return XCTFail("macOS goes last") }

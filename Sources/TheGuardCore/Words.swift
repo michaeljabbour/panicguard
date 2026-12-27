@@ -3,9 +3,8 @@ import Foundation
 public struct Message: Equatable {
     public var title: String
     public var body: String
-    public var spoken: String
-    public init(_ title: String, _ body: String, spoken: String? = nil) {
-        self.title = title; self.body = body; self.spoken = spoken ?? title + "."
+    public init(_ title: String, _ body: String) {
+        self.title = title; self.body = body
     }
 }
 
@@ -38,8 +37,7 @@ public enum Words {
     public static func paused(_ a: PausedApp) -> Message {
         let by = a.startedBy.map { ", started by \($0)," } ?? ""
         return Message("\(a.name) is paused",
-            "Your Mac was almost out of memory, and \(a.name)\(by) was using \(size(a.memory)). Pausing stops it taking more. Its windows stay as they were, but calls and downloads may drop.",
-            spoken: "\(a.name) is paused. Your Mac was almost out of memory.")
+            "Your Mac was almost out of memory, and \(a.name)\(by) was using \(size(a.memory)). Pausing stops it taking more. Its windows stay as they were, but calls and downloads may drop.")
     }
     public static func asks(_ who: String, _ verb: String, _ app: String, reason: String) -> Message {
         let why = reason.isEmpty ? "It didn't say why." : "It says: \u{201C}\(reason)\u{201D}"
@@ -48,10 +46,9 @@ public enum Words {
     public static func criticalNotPaused(_ top: Usage?, automatic: Bool) -> Message {
         let who = top.map { "\($0.name) is using the most, \(size($0.memory)). " } ?? ""
         return Message("Your Mac is almost out of memory",
-            who + (automatic ? "I couldn't safely pause anything, so save your work and quit something now." : "Save your work and quit something now."),
-            spoken: "Your Mac is almost out of memory. Save your work.")
+            who + (automatic ? "I couldn't safely pause anything, so save your work and quit something now." : "Save your work and quit something now."))
     }
-    public static func blame(_ n: String) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. Save your work, then quit it or what it's running.", spoken: "Your Mac is almost out of memory. Save your work.") }
+    public static func blame(_ n: String) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. Save your work, then quit it or what it's running.") }
     public static let recordLost = Message("Something may still be paused", "TheGuard's record of paused apps was damaged. If an app isn't responding, force quit it and open it again.")
     public static func low(_ top: Usage?) -> Message {
         guard let t = top else { return Message("Memory is getting low", "Quit an app you aren't using.") }

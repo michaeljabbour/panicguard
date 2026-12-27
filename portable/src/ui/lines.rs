@@ -8,6 +8,7 @@ const MODES: usize = 3;
 const STEP: f32 = 0.004;                 // seconds. Stable while STEP * sqrt(TENSION) < 1; here it is 0.74
 const TENSION: f32 = 34_000.0;
 const DRAG: f32 = 2.4;
+const STIFF: f32 = 10.0; // rubs on the bend, so the small quick waves die first, as in a real string
 
 pub struct Lines {
     shape: [[f32; POINTS]; MODES],       // sin(kπs), worked out once
@@ -48,7 +49,8 @@ impl Lines {
         self.awake.retain(|&i| {
             let (u, v) = (&mut u[i as usize], &mut v[i as usize]);
             for _ in 0..n {
-                for j in 1..POINTS - 1 { v[j] += (TENSION * (u[j - 1] - 2.0 * u[j] + u[j + 1]) - DRAG * v[j]) * STEP; }
+                let mut before = 0.0;
+                for j in 1..POINTS - 1 { let rub = before - 2.0 * v[j] + v[j + 1]; before = v[j]; v[j] += (TENSION * (u[j - 1] - 2.0 * u[j] + u[j + 1]) + STIFF * rub - DRAG * v[j]) * STEP; }
                 for j in 1..POINTS - 1 { u[j] += v[j] * STEP; }
             }
             let stays = u.iter().zip(v.iter()).any(|(u, v)| u.abs() > 0.04 || v.abs() > 8.0);

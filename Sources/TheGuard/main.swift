@@ -59,7 +59,7 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ n: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        _ = Sound.shared
+        _ = Sound.shared; LineSound.prepare()
         makeItem()
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
         // Control-Option-Command-G moves the keyboard to an alert, or opens the menu. It never happens unasked.

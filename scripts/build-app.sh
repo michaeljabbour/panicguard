@@ -8,7 +8,7 @@ VERSION="${VERSION:-0.4.0}"; APP=dist/TheGuard.app
 swift build -c release ${SWIFT_FLAGS:-}
 BIN="$(swift build -c release ${SWIFT_FLAGS:-} --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/TheGuard"
+cp "$BIN" "$APP/Contents/MacOS/TheGuard"; cp -R sounds/mac "$APP/Contents/Resources/sounds"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; SET="$WORK/AppIcon.iconset"; mkdir -p "$SET"
 "$BIN" --icon "$SET/full.png"
 for s in 16 32 128 256 512; do

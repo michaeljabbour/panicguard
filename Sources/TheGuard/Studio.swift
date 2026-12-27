@@ -63,7 +63,7 @@ import SwiftUI
         StudioMenu.pictures(to: dir); coming(dir); StudioAgents.pictures(to: dir)
         NSApp.appearance = NSAppearance(named: .aqua)
         ConsoleStudio.snapshots(to: dir)
-        for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
+        for i in PluckedString.notes.indices { try? PluckedString.wav(PluckedString.samples(hz: PluckedString.notes[i])).write(to: dir.appendingPathComponent("string-\(i).wav")) }
     }
     /// First run, leaving, the marks and the icon.
     static func coming(_ dir: URL) {

@@ -4,13 +4,15 @@ import Foundation
 /// The curve of each wave is worked out once, so a line costs three cosines a frame. Only touched lines run the physics, and they fall asleep by themselves.
 public final class Lines {
     public static let points = 33                  // 32 segments; the ends never move
-    static let step: Float = 0.004, tension: Float = 34_000, drag: Float = 2.4      // stable while step * sqrt(tension) < 1; here it is 0.74
+    static let step: Float = 0.004, tension: Float = 34_000, drag: Float = 2.4, stiff: Float = 10      // stable while step * sqrt(tension) < 1; here it is 0.74
+    // `stiff` rubs on the bend, so the small quick waves die first and the long one rings on, as in a real string. Without it a line jitters.
     private static let shape: [[Float]] = (1...3).map { (k: Int) -> [Float] in
         let turn = Float(k) * Float.pi / Float(points - 1)
         var row = (0..<points).map { (i: Int) -> Float in sin(turn * Float(i)) }
         row[0] = 0; row[points - 1] = 0
         return row
     }
+    private var held: [Int: (at: Float, pull: Float)] = [:]
     private var u: [Float], v: [Float], seed: [Float], awake: [Int] = [], isAwake: [Bool]
     public let count: Int
 
@@ -23,7 +25,17 @@ public final class Lines {
     public func pluck(_ i: Int, at: Float, pull: Float) {
         let end = Float(Self.points - 1), p = min(0.94, max(0.06, at)) * end, o = i * Self.points
         for j in 1..<Self.points - 1 { let x = Float(j); let share: Float = x < p ? x / p : (end - x) / (end - p); u[o + j] += pull * share }
-        if !isAwake[i] { isAwake[i] = true; awake.append(i) }
+        wake(i)
+    }
+    private func wake(_ i: Int) { if !isAwake[i] { isAwake[i] = true; awake.append(i) } }
+    /// The pointer has caught line `i` and stretches it to `pull`. It follows until `letGo`, and then rings from there.
+    public func hold(_ i: Int, at: Float, pull: Float) { held[i] = (min(0.94, max(0.06, at)), pull); wake(i) }
+    public func letGo(_ i: Int) { held[i] = nil }
+    public func isHeld(_ i: Int) -> Bool { held[i] != nil }
+    /// A caught line goes to the shape the finger gives it, smoothly and without ringing.
+    private func stretch(_ u: UnsafeMutableBufferPointer<Float>, _ v: UnsafeMutableBufferPointer<Float>, _ o: Int, _ h: (at: Float, pull: Float)) {
+        let end = Float(Self.points - 1), p = h.at * end
+        for j in 1..<Self.points - 1 { let x = Float(j), share: Float = x < p ? x / p : (end - x) / (end - p); u[o + j] += (h.pull * share - u[o + j]) * 0.3; v[o + j] = 0 }
     }
     /// Moves touched lines on by `dt` seconds, and lets the quiet ones sleep. Costs nothing when none are awake.
     public func step(_ dt: Float) {
@@ -32,8 +44,13 @@ public final class Lines {
         u.withUnsafeMutableBufferPointer { u in v.withUnsafeMutableBufferPointer { v in
             awake.removeAll { i in
                 let o = i * Self.points
+                if let h = held[i] { for _ in 0..<n { stretch(u, v, o, h) }; return false }
                 for _ in 0..<n {
-                    for j in o + 1..<o + last { let bend: Float = u[j - 1] - 2 * u[j] + u[j + 1]; v[j] += (Self.tension * bend - Self.drag * v[j]) * Self.step }
+                    var before: Float = 0
+                    for j in o + 1..<o + last {
+                        let bend: Float = u[j - 1] - 2 * u[j] + u[j + 1], rub: Float = before - 2 * v[j] + v[j + 1]; before = v[j]
+                        v[j] += (Self.tension * bend + Self.stiff * rub - Self.drag * v[j]) * Self.step
+                    }
                     for j in o + 1..<o + last { u[j] += v[j] * Self.step }
                 }
                 let stays = (o...o + last).contains { abs(u[$0]) > 0.04 || abs(v[$0]) > 8 }
@@ -43,7 +60,7 @@ public final class Lines {
         } }
     }
     /// Stops a line at once, for felt.
-    public func still(_ i: Int) { let o = i * Self.points; for j in o..<o + Self.points { u[j] = 0; v[j] = 0 } }
+    public func still(_ i: Int) { held[i] = nil; let o = i * Self.points; for j in o..<o + Self.points { u[j] = 0; v[j] = 0 } }
     /// How far each point of line `i` sits from rest at time `t`. `out` must hold `points` values. Lines given the same `like` move together, each `behind` the one before.
     public func offsets(_ i: Int, _ t: Float, swing: Float, like: Float? = nil, behind: Float = 0, _ out: inout [Float]) {
         let z = like ?? seed[i], q = behind, o = i * Self.points, s = Self.shape

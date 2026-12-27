@@ -26,6 +26,32 @@ final class LineModel {
 
     func slot(_ id: String) -> Int { if let s = slots[id] { return s }; let s = free.popLast() ?? 0; slots[id] = s; return s }
     func pluck(_ id: String, at: Double, pull: Double = 6) { let s = slot(id); if (ease[s]?.felt ?? 0) < 0.5 { kernel.pluck(s, at: Float(at), pull: Float(pull)) } }
+    /// A line the pointer can catch: where it runs, and how thick it is.
+    struct Wire { let id: String, from, to: CGPoint, width: Double; init(_ id: String, _ a: CGPoint, _ b: CGPoint, _ w: Double) { self.id = id; from = a; to = b; width = w }; init(_ l: LineSpec) { self.init(l.id, l.from, l.to, l.width) } }
+    /// A line that slipped off the pointer: how far along it was, how hard (0 to 1), and how thick it is.
+    struct Slip { let id: String, at, force, width: Double }
+    private var caught: [String: Double] = [:]
+    var holding: Bool { !caught.isEmpty }
+    /// The pointer moved from `a` to `b`. A line it crosses catches on it, stretches, and slips off at `reach`. That's when it rings.
+    func drag(from a: CGPoint?, to b: CGPoint?, _ wires: [Wire], reach: Double = 6) -> [Slip] {
+        guard let b else { for id in caught.keys { if let s = slots[id] { kernel.letGo(s) } }; caught = [:]; return [] }
+        var out: [Slip] = []; let here = Set(wires.map(\.id))
+        for id in caught.keys where !here.contains(id) { if let s = slots[id] { kernel.letGo(s) }; caught[id] = nil }
+        for w in wires {
+            let dx = w.to.x - w.from.x, dy = w.to.y - w.from.y, long = max(1, hypot(dx, dy)), was = caught[w.id]
+            func side(_ q: CGPoint) -> Double { Double(((q.y - w.from.y) * dx - (q.x - w.from.x) * dy) / long) }
+            func along(_ q: CGPoint) -> Double { Double(((q.x - w.from.x) * dx + (q.y - w.from.y) * dy) / (long * long)) }
+            let n = side(b), n0 = a.map(side) ?? n, f = along(b)
+            guard was != nil || (n0 < 0) != (n < 0) else { continue }
+            let s = slot(w.id)
+            guard f > 0.01, f < 0.99, (ease[s]?.felt ?? 0) < 0.5 else { if was != nil { kernel.letGo(s); caught[w.id] = nil }; continue }
+            if abs(n) <= reach { caught[w.id] = n; kernel.hold(s, at: Float(f), pull: Float(n)); continue }
+            let pull = n < 0 ? -reach : reach; caught[w.id] = nil; kernel.letGo(s)
+            kernel.pluck(s, at: Float(f), pull: Float(pull * 0.9 - (was ?? 0)))        // what it was already stretched to is still in it
+            out.append(Slip(id: w.id, at: f, force: min(1, 0.35 + abs(n - n0) / 45), width: w.width))
+        }
+        return out
+    }
     /// Moves everything on to `now`. With `still`, every change is finished at once.
     func step(to now: Date, _ lines: [LineSpec], still: Bool) {
         let dt = min(0.1, max(0, now.timeIntervalSince(last ?? now))); last = now; frames += 1
@@ -92,8 +118,10 @@ struct LineField: View {
     var body: some View {
         // "When touched" holds the lines still until someone points at them. Reduce Motion holds them always, and so does leaving.
         let still = reduce, movement = movement && !hushed, lines = movement ? self.lines : self.lines.map { var l = $0; l.swing = 0; if hushed { l.bead = false }; return l }
-        let moving = visible && lit.on && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: !moving)) { frame in
+        // A touched line moves fast enough to need twice the frames, for the few seconds it rings.
+        let pace: Double = awake > 0 && self.lines.count < 60 ? 0.0166 : 0.0333
+        let moving: Bool = visible && lit.on && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
+        TimelineView(.animation(minimumInterval: pace, paused: !moving)) { frame in
             Canvas(opaque: false, rendersAsynchronously: false) { c, _ in
                 let now = still || !moving ? Date() : frame.date
                 model.step(to: now, lines, still: still || !moving)
@@ -120,5 +148,11 @@ struct LineField: View {
     static let touched = Notification.Name("theguard.line.touched")
     /// Call this, not the model, when the pointer crosses a line.
     static func touch(_ m: LineModel, _ id: String, at: Double, pull: Double = 6) { m.pluck(id, at: at, pull: pull); NotificationCenter.default.post(name: touched, object: m) }
+    /// The pointer moved over a field. Lines catch on it and slip off, and each one that slips can sound.
+    @discardableResult static func drag(_ m: LineModel, from a: CGPoint?, to b: CGPoint?, _ wires: [LineModel.Wire], reach: Double = 6, sounds: Bool = true) -> [LineModel.Slip] {
+        let had = m.holding, out = m.drag(from: a, to: b, wires, reach: reach)
+        if had || m.holding || !out.isEmpty { NotificationCenter.default.post(name: touched, object: m, userInfo: ["slips": out.count]) }
+        if sounds { LineSound.strum(out) }; return out
+    }
     private func rouse(_ s: Double) { guard !reduce else { return }; awake += 1; DispatchQueue.main.asyncAfter(deadline: .now() + s) { awake = max(0, awake - 1) } }
 }

@@ -115,4 +115,4 @@ $PG --demo all    # every alert, made up, with sound
 $PG --drill       # every known way round the agents' rules, tried on throwaway programs
 ```
 
-See [how it's designed](docs/DESIGN.md), [why it's Swift and not Rust](docs/WHY-SWIFT.md), [what's next](docs/ROADMAP.md) and [how to help](CONTRIBUTING.md). MIT licensed.
+See [how it's designed](docs/DESIGN.md), [why it's Swift and not Rust](docs/WHY-SWIFT.md), [what's next](docs/ROADMAP.md) and [how to help](CONTRIBUTING.md). The code is MIT licensed. The [recordings](sounds/README.md) are not.

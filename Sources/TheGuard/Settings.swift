@@ -20,6 +20,7 @@ struct SettingsView: View {
     @AppStorage("sounds") private var sounds = true
     @AppStorage("volume") private var volume = 0.7
     @AppStorage("speak") private var speak = false
+    @AppStorage("voice") private var voice = "marshall"
     @AppStorage("lineSound") private var lineSound = false
     @AppStorage("movement") private var movement = true
     @State private var may = Prefs.agentsPause
@@ -88,9 +89,11 @@ struct SettingsView: View {
         case .sound:
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak)
-            row("Listen") { HStack(spacing: 6) { ForEach([("Warning", Tone.notice, 1.4), ("Emergency", .critical, 5), ("All clear", .resolved, 2.6)], id: \.0) { n, t, k in Button(n) { LineField.touch(lines, "a", at: 0.4, pull: k * 2.5); Sound.shared.play(t, force: true) }.buttonStyle(PillButton()) } } }
-            row("Say emergencies out loud", "Anyone nearby will hear the name of the app.") { flip("Say emergencies out loud", $speak) }.onChange(of: speak) { _, on in if on { Sound.shared.say("Blender is paused. Your Mac was almost out of memory.", force: true) } }
-            row("Lines sound when you touch them") { flip("Lines sound when you touch them", $lineSound) }
+            row("Listen") { HStack(spacing: 6) { ForEach([("Question", Sound.Clip.question, 1.4), ("Emergency", .emergency, 5), ("All clear", .allClear, 2.6)], id: \.0) { n, c, k in Button(n) { LineField.touch(lines, "a", at: 0.4, pull: k * 2.5); Sound.shared.play(c, force: true) }.buttonStyle(PillButton()) } } }
+            row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }
+            // Choosing the one already chosen plays it again.
+            row("Voice", "Choose one to hear it.") { choose("Voice", Binding(get: { Sound.voices.contains(voice) ? voice : Sound.voices[0] }, set: { voice = $0; LineField.touch(lines, "a", at: 0.4, pull: 5); Sound.shared.hear($0) }), Sound.voices.map { ($0, $0.capitalized) }) }
+            row("Lines sound when you touch them", "Run the pointer across the line above to hear it.") { flip("Lines sound when you touch them", $lineSound) }.onChange(of: lineSound) { _, _ in LineSound.prepare() }
             row("Lines move") { choose("Lines move", $movement, [(true, "Always"), (false, "When touched")]) }
         }
     }
@@ -121,8 +124,8 @@ struct SettingsView: View {
 
     private func sample(_ w: Double) -> some View {
         LineField(lines: strands(w), model: lines, visible: seen).frame(width: w, height: 74).overlay(Color.clear.contentShape(Rectangle()).onContinuousHover { h in
-            guard case .active(let q) = h else { last = nil; return }; defer { last = q }
-            guard let l = last else { return }; for s in strands(w) where !s.felt && q.x >= s.from.x && q.x <= s.to.x && (l.y - s.from.y) * (q.y - s.from.y) <= 0 && l.y != q.y { LineField.touch(lines, s.id, at: (q.x - s.from.x) / max(1, s.to.x - s.from.x), pull: q.y > l.y ? 10 : -10); LineSound.pluck(s.width) }
+            guard case .active(let q) = h else { LineField.drag(lines, from: last, to: nil, []); last = nil; return }; defer { last = q }
+            LineField.drag(lines, from: last, to: q, strands(w).filter { !$0.felt }.map { .init($0) }, reach: 10)
         }).accessibilityHidden(true)
     }
     private func strands(_ w: Double) -> [LineSpec] {

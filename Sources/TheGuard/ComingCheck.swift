@@ -46,7 +46,7 @@ final class Scratch: UserDefaults {
             say("first run: nothing is saved or switched on before Start", saved() == 0 && asked.isEmpty)
             w.close(); await wait(); say("first run: closing it changes nothing", saved() == 0 && asked.isEmpty)
             (m, w) = open(); m.step = 2; await wait(2.5); say("first run: the felt comes down", m.held); let up = await press("Let go"); say("first run: and can be lifted", up && !m.held)
-            m.step = 1; await wait(); var rang = 0; let o = NotificationCenter.default.addObserver(forName: LineField.touched, object: nil, queue: nil) { _ in MainActor.assumeIsolated { rang += 1 } }
+            m.step = 1; await wait(); var rang = 0; let o = NotificationCenter.default.addObserver(forName: LineField.touched, object: nil, queue: nil) { n in let k = n.userInfo?["slips"] as? Int ?? 0; MainActor.assumeIsolated { rang += k } }
             for y in stride(from: 40.0, through: 180, by: 10) {      // the pointer, coming down across all five lines
                 guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 150, y: 456 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { break }
                 func tell(_ v: NSView) { if v is Pointer.V { v.mouseMoved(with: e) }; v.subviews.forEach(tell) }; w.contentView.map(tell); await wait(0.03)

@@ -19,15 +19,20 @@ Thickness is memory. Movement is work. Felt holds a line still, and is the only 
 
 ## Sound
 
-Three sounds, generated in code, told apart by rhythm and direction rather than pitch alone:
+Six recordings of plucked strings and felt, all in D, told apart by rhythm as well as pitch:
 
-| Sound | Shape | Means |
-|---|---|---|
-| Notice | Two soft notes, rising | When you have a moment |
-| Emergency | Three firm notes, twice | Look now |
-| All clear | Three notes falling home to a chord | You can carry on |
+| Sound | Means |
+|---|---|
+| News | Something you may want to know |
+| Question | It needs an answer |
+| Held | An app was paused. The ring stops as the felt lands |
+| Let go | An app is running again |
+| All clear | There is enough memory again |
+| Emergency | Look now. It plays twice and is the loudest |
 
-Speech is off by default, because it says app names aloud to whoever is nearby.
+The voice is three recorded lines, in a choice of three voices: Marshall, Kimberly and Chris. It speaks only about running out of memory, and never names an app. The system's speech engine isn't used. The voice is off by default, and stays quiet when VoiceOver is on or the Mac isn't set to English. If a recording is missing, there's silence.
+
+A line catches on the pointer, stretches, slips off and rings. It can sound too, if you turn that on: that string is worked out in code, tuned to the recordings, and lower for thicker lines.
 
 ## Accessibility
 

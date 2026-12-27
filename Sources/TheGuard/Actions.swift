@@ -186,7 +186,7 @@ struct Note: Equatable {
 
 /// Everything the open menu remembers and does. The views only draw it, so the tests can drive it without a screen.
 @MainActor final class MenuState: ObservableObject {
-    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), access, key, kinds, group(AppGroup), app(String), pause(String), more, console, snooze, settings, quit }
+    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, console, snooze, settings, quit }
     let watch: Watch
     var close: () -> Void = {}, openSettings: () -> Void = {}
     @Published var picked: Measure?
@@ -266,6 +266,7 @@ struct Note: Equatable {
         case .reading(let m): picked = m
         case .heat: break
         case .sense(let x): if sense == x { day.toggle() } else { sense = x }
+        case .who: day.toggle()
         case .access: NSWorkspace.shared.open(shown.settings)
         case .key: key.toggle()
         case .kinds: grouped.toggle()
@@ -311,12 +312,10 @@ struct Note: Equatable {
     }
     /// The pointer moved over the list. Crossing a line plucks it.
     func move(_ p: CGPoint?, _ rows: [Row]) {
-        defer { was = p }; guard let p else { return point(at: nil) }
+        defer { was = p }; guard let p else { LineField.drag(lines, from: was, to: nil, []); return point(at: nil) }
         let r = rows.first { p.y >= $0.top && p.y < $0.top + $0.height }
         if let r, case .app(let a) = r.kind { point(at: isOpen(a) && p.y > r.top + 36 ? nil : p.x > 276 && (a.paused || a.can_pause) ? .pause(a.name) : isOpen(a) ? nil : .app(a.name)) } else if let r, case .group = r.kind { point(at: r.spot) } else { point(at: nil) }
-        guard let o = was, abs(o.y - p.y) > 0.5, p.x > 18, p.x < 298 else { return }
-        for r in rows where (o.y - r.line) * (p.y - r.line) < 0 { if case .more = r.kind { continue }
-            LineField.touch(lines, r.id, at: (p.x - 16) / 284, pull: p.y > o.y ? 5 : -5); LineSound.pluck(r.width) }
+        LineField.drag(lines, from: was, to: p, rows.compactMap { r in if case .more = r.kind { return nil }; return .init(r.id, CGPoint(x: 16, y: r.line), CGPoint(x: MenuPanel.width - 16, y: r.line), r.width) })
     }
     func note(_ s: Spot) -> Note? {
         let r = watch.reading, more = "Right-click for more."
@@ -346,6 +345,24 @@ struct Note: Equatable {
     /// Listening and looking. Following the keyboard goes on all day, so it gets no bead.
     func beads(_ a: AppLoad) -> [Access] { watch.access.filter { $0.app == a.name && [.camera, .microphone, .screen].contains($0.uses) } }
     func can(_ s: Sense) -> Bool { s == .keyboard || watch.privacyWorks }
+    /// Who has it now, or who had it last. It always says what they did, so a name is never left next to the wrong picture.
+    func sentence(_ s: Sense) -> String {
+        guard can(s) else { return "Can\u{2019}t tell on this account" }
+        let now = Array(Set(users(s).map(\.app))).sorted(), one = now.count == 1
+        if now.isEmpty {
+            guard let l = watch.today.users(s).first else { return s == .keyboard ? "Nobody can follow it" : s == .microphone ? "Nobody has listened today" : s == .camera ? "No camera use today" : "Nobody has watched today" }
+            return l.app + (s == .microphone ? " listened" : s == .camera ? " used the camera" : " saw your screen")
+        }
+        return Self.names(now) + (s == .microphone ? one ? " is listening" : " are listening" : s == .camera ? one ? " is on camera" : " are on camera" : s == .screen ? one ? " sees your screen" : " see your screen" : " can see typing")
+    }
+    /// Everyone who used it today, whoever is using it now first.
+    func day(_ s: Sense) -> [DayUse] {
+        var seen = Set<String>(); let past = watch.today.users(s)
+        let now = users(s).filter { seen.insert($0.app).inserted }.map { a in past.first { $0.app == a.app } ?? DayUse(app: a.app, uses: s, ai: a.ai, count: 1, seconds: 0, last: 0) }
+        return now + (s == .keyboard ? [] : past.filter { !seen.contains($0.app) })
+    }
+    /// Where an app is, for its picture.
+    func path(_ n: String) -> String? { app(n)?.bundlePath ?? NSWorkspace.shared.runningApplications.first { $0.bundleURL.map { Processes.name($0.path + "/") } == n }?.bundleURL?.path }
     static func names(_ a: [String]) -> String { a.count > 2 ? "\(a.count) apps" : Words.list(a) }
     static func clock(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()) }
 
@@ -355,7 +372,7 @@ struct Note: Equatable {
     func spots() -> [Spot] {
         var s: [Spot] = Offers.agent == nil ? [] : [.ask]
         if watch.alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) { s += [.deny, .allow] }
-        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + (day ? [.access] : []) + [.key, .kinds]
+        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + [.key, .kinds]
         return s + rows().map(\.spot) + [.console, .snooze, .settings, .quit]
     }
     /// True if the key meant something here.
@@ -388,7 +405,7 @@ struct Note: Equatable {
         case .sense(let x): return "\(x == .keyboard ? "Keyboard and mouse" : x.rawValue.capitalized), \(note(s)?.lines[0].text ?? "")"
         case .reading, .heat: return note(s)?.lines[0].text ?? ""
         case .pause(let n): return (app(n)?.paused == true ? "Resume " : "Pause ") + n
-        case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"
+        case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: let l = watch.today.users(shown).first; return sentence(shown) + (users(shown).isEmpty && l != nil ? ", \(Self.clock(l!.when))" : "")
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
         case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .settings: return "Settings"; case .quit: return "Quit"
         }
@@ -397,16 +414,5 @@ struct Note: Equatable {
         guard a.paused else { return by.word(a) }
         if let w = watch.paused.first(where: { $0.name == a.name })?.askedBy, w != "You" { return "Paused by \(w)" }
         return "Paused, \(Words.size(UInt64(a.memory_mb) << 20))"
-    }
-}
-
-/// A line can sound when it's touched. Off unless someone turns it on, and nothing is made until then.
-@MainActor enum LineSound {
-    private static var players: [AVAudioPlayer] = []
-    static func pluck(_ width: Double) {
-        guard Prefs.d.bool(forKey: "lineSound") else { return }
-        if players.isEmpty { players = [587.33, 440, 329.63, 246.94, 164.81].compactMap { try? AVAudioPlayer(data: Tone.pluck(hz: $0)) } }
-        guard !players.isEmpty else { return }
-        let p = players[min(players.count - 1, Int(width / 2))]; p.volume = Float(Prefs.volume) * 0.4; p.currentTime = 0; p.play()      // thick lines sound lower
     }
 }

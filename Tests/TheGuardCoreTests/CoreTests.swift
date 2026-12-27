@@ -489,11 +489,16 @@ final class WordsAndTonesTests: XCTestCase {
         XCTAssertEqual(r.process, "Example"); XCTAssertEqual(r.summary, "Kernel tag check fault")
         XCTAssertNil(PanicReport.parse("{}", file: "f", date: Date()))
     }
-    func testTonesAreCleanAndDistinct() {
-        for t in Tone.allCases {
-            let s = t.samples()
-            XCTAssertLessThanOrEqual(s.map(abs).max()!, 0.81); XCTAssertLessThan(abs(s.first!), 0.01); XCTAssertLessThan(abs(s.last!), 0.01)
-            XCTAssertLessThan(Double(s.count) / 44_100, 2.5); XCTAssertEqual(t.wav().count, 44 + s.count * 2)
-        }
+    /// Starts and ends at nothing, never clips, falls away steadily, and is within five cents of its note.
+    func testAPluckedStringIsCleanInTuneAndDiesAway() {
+        for hz in PluckedString.notes { for take in 0..<2 {
+            let s = PluckedString.samples(hz: hz, take: take); XCTAssertEqual(s.first!, 0); XCTAssertLessThan(abs(s.last!), 0.001); XCTAssertLessThanOrEqual(s.map(abs).max()!, 0.51)
+            func loud(_ t: Double) -> Float { let i = Int(t * PluckedString.rate); return s[i..<i + 4410].reduce(0) { $0 + $1 * $1 } }
+            XCTAssertGreaterThan(loud(0.02), loud(0.4)); XCTAssertGreaterThan(loud(0.4), loud(0.9))
+            func strength(_ f: Double) -> Double { var a = 0.0, b = 0.0; for i in 4_000..<44_000 { let w = 0.5 - 0.5 * cos(2 * Double.pi * Double(i - 4_000) / 40_000), t = 2 * Double.pi * f * Double(i) / PluckedString.rate; a += Double(s[i]) * w * cos(t); b += Double(s[i]) * w * sin(t) }; return a * a + b * b }
+            let best = stride(from: -20.0, through: 20, by: 2.5).max { strength(hz * pow(2, $0 / 1200)) < strength(hz * pow(2, $1 / 1200)) }!; XCTAssertLessThanOrEqual(abs(best), 5, "\(hz)")
+        } }
+        XCTAssertNotEqual(PluckedString.samples(hz: 220, take: 0), PluckedString.samples(hz: 220, take: 1)); let widths = stride(from: 0.5, through: 12, by: 0.5).map { PluckedString.note(width: $0) }; XCTAssertEqual(widths, widths.sorted(), "thick lines sound lower")
+        let s = PluckedString.samples(hz: 440); XCTAssertEqual(PluckedString.wav(s).count, 44 + s.count * 2)
     }
 }

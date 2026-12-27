@@ -16,8 +16,21 @@ enum Measure: Hashable, CaseIterable {
     func word(_ a: AppLoad) -> String { self == .memory ? Words.size(UInt64(a.memory_mb) << 20) : "\(of(a))%" }
 }
 
-private extension Sense {
-    var outline: String { switch self { case .microphone: return "mic"; case .camera: return "video"; case .screen: return "display"; case .keyboard: return "keyboard"; case .location: return "location" } }
+/// The four senses, drawn with the same round line as everything else. On a 16-point square.
+struct SenseMark: Shape {
+    let sense: Sense
+    func path(in r: CGRect) -> Path {
+        var p = Path(); func at(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        func box(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ c: Double) { p.addRoundedRect(in: CGRect(x: x, y: y, width: w, height: h), cornerSize: CGSize(width: c, height: c)) }
+        func line(_ q: CGPoint...) { p.move(to: q[0]); q.dropFirst().forEach { p.addLine(to: $0) } }
+        switch sense {
+        case .camera: box(1.6, 4.3, 8.6, 7.4, 1); line(at(10.2, 7.2), at(14.2, 4.9), at(14.2, 11.1), at(10.2, 8.8))
+        case .screen: box(1.6, 3, 12.8, 8.4, 1); line(at(5.8, 14), at(10.2, 14))
+        case .keyboard: box(1.4, 4, 13.2, 8, 1); for x in [4.2, 6.8, 9.3, 11.8] { line(at(x, 6.8), at(x + 0.1, 6.8)) }; line(at(5.6, 9.4), at(10.4, 9.4))
+        default: box(5.9, 1.8, 4.2, 7.8, 2.1); p.move(to: at(3.6, 7.3)); p.addArc(center: at(8, 7.3), radius: 4.4, startAngle: .degrees(180), endAngle: .degrees(0), clockwise: true); line(at(8, 11.7), at(8, 14.2))
+        }
+        return p.applying(CGAffineTransform(scaleX: r.width / 16, y: r.height / 16).concatenating(CGAffineTransform(translationX: r.minX, y: r.minY)))
+    }
 }
 
 /// A quiet button. It shows itself when pointed at.
@@ -64,7 +77,7 @@ struct MenuBody: View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(.leading, 16).padding(.trailing, 12).padding(.top, 14)
             readings.padding(.horizontal, 8).padding(.top, 10).zIndex(3)
-            senses.padding(.leading, 11).padding(.trailing, 14).padding(.top, 7).zIndex(2)
+            senses.padding(.leading, 11).padding(.trailing, 8).padding(.top, 7).zIndex(2)
             keyRow.padding(.leading, 16).padding(.trailing, 8).padding(.top, 9)
             if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
             scrolling(rows).zIndex(1)
@@ -129,37 +142,45 @@ struct MenuBody: View {
     static func sunk(_ f: Finish, _ g: Rag) -> Bool { f == .rust && g != .green }
 
     private var senses: some View {
-        let s = state.shown, now = state.users(s), last = watch.today.users(s).first, who = Set(now.map(\.app)).count
-        let doing = [Sense.microphone: who == 1 ? "is listening" : "are listening", .camera: who == 1 ? "is on camera" : "are on camera", .screen: who == 1 ? "sees your screen" : "see your screen", .keyboard: who == 1 ? "follows it" : "follow it"][s] ?? ""
-        let text = !state.can(s) ? "Can\u{2019}t tell on this account" : now.isEmpty ? last?.app ?? (s == .keyboard ? "Nobody following" : "Not used today") : MenuState.names(now.map(\.app)) + " " + doing
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 0) {
+        let s = state.shown, now = state.users(s), last = watch.today.users(s).first
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 2) {
                 ForEach(MenuState.senses, id: \.self) { x in
-                    let on = !state.users(x).isEmpty, spot = MenuState.Spot.sense(x)
+                    // Filled means happening now. An app that may follow the keyboard can do so all day, so that one only turns bright.
+                    let using = !state.users(x).isEmpty, filled = using && x != .keyboard, spot = MenuState.Spot.sense(x)
                     Button { state.click(spot) } label: {
-                        Image(systemName: x.outline).symbolRenderingMode(.monochrome).font(.system(size: 12.5)).frame(width: 28, height: 26).foregroundStyle(on ? p.ground : x == s ? p.ink : p.quiet)
-                            .background(on ? p.ink : x == s ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                        SenseMark(sense: x).stroke(filled ? p.ground : using || x == s ? p.ink : p.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)).frame(width: 15, height: 15).frame(width: 26, height: 26)
+                            .background(filled ? p.ink : x == s ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                     }.buttonStyle(.plain).overlay(ring(spot, 7).padding(-1)).onHover { state.point(at: $0 ? spot : nil) }
                         .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == s ? .isSelected : []).offers({ state.offer(spot) }) { state.anchor(spot, $0) }
                         .overlay(alignment: .bottomLeading) { if state.hover == spot, let n = state.note(spot) { NoteCard(note: n).fixedSize().offset(x: -4, y: n.height + 4) } }
                 }
-                Text(text).font(.system(size: 12.5)).lineLimit(1).minimumScaleFactor(0.9).padding(.leading, 6); Spacer(minLength: 4)
-                Text(now.isEmpty ? last.map { MenuState.clock($0.when) } ?? "" : "now").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize()
+                Button { state.click(.who) } label: {
+                    HStack(spacing: 4) {
+                        Text(state.sentence(s)).font(.system(size: 12.5)).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.88).layoutPriority(1); Spacer(minLength: 0)
+                        Text(now.isEmpty ? last.map { MenuState.clock($0.when) } ?? "" : s == .keyboard ? "" : "now").font(.system(size: 12)).foregroundStyle(p.quiet).monospacedDigit().fixedSize()
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(p.quiet).rotationEffect(.degrees(state.day ? 90 : 0)).frame(width: 11)
+                    }.frame(height: 26).contentShape(Rectangle())
+                }.buttonStyle(SoftButton(full: true, height: 26, inset: 5)).overlay(ring(.who, 7)).accessibilityLabel(state.says(.who)).accessibilityHint(state.day ? "Closes the list" : "Shows everyone who used it today")
             }.frame(height: 32)
-            if state.day { today(s, now).padding(.leading, 5).padding(.trailing, 2).padding(.bottom, 4).transition(.opacity) }
+            if state.day { today(s, now).padding(.leading, 5).padding(.trailing, 5).padding(.top, 4).padding(.bottom, 6).transition(.opacity) }
         }
     }
-    /// Everyone who used it today, when someone asks.
+    /// Everyone who used it today, when someone opens it. Whoever is using it now comes first.
     private func today(_ s: Sense, _ now: [Access]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(s == .keyboard ? now.map { DayUse(app: $0.app, uses: s, ai: $0.ai, count: 0, seconds: 0, last: 0) } : Array(watch.today.users(s).prefix(6))) { d in
-                HStack(spacing: 6) {
-                    Text(d.app).lineLimit(1); if d.ai { AITag() }; Spacer(minLength: 6)
-                    if s != .keyboard { Text("\(d.count == 1 ? "once" : "\(d.count) times"), \(MenuState.clock(d.when))").foregroundStyle(p.quiet).monospacedDigit() }
-                }.accessibilityElement(children: .combine)
+        let l = state.day(s), names = Set(now.map(\.app))
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(l.prefix(6)) { d in let on = names.contains(d.app)
+                HStack(spacing: 9) {
+                    AppPicture(path: state.path(d.app), size: 17); Text(d.app).fontWeight(on ? .medium : .regular).lineLimit(1).truncationMode(.middle); if d.ai { AITag() }; Spacer(minLength: 6)
+                    Text(s == .keyboard ? "allowed" : on ? "now" : (d.count > 1 ? "\(d.count) times, " : "") + MenuState.clock(d.when)).foregroundStyle(on ? p.ink : p.quiet).monospacedDigit()
+                }.frame(height: 26).accessibilityElement(children: .combine)
             }
-            HStack { Text(s == .keyboard ? "Can see what you type in any app" : watch.today.users(s).isEmpty ? "Not used today" : "Today").foregroundStyle(p.quiet); Spacer(); button(.access, SoftButton(height: 24)) { Text("Change access").fontWeight(.medium) }.padding(.trailing, -8) }
-        }.font(.system(size: 12))
+            HStack(spacing: 6) {
+                Text(!state.can(s) ? "This account can\u{2019}t tell" : s == .keyboard ? l.isEmpty ? "No app can follow it" : "Can see what you type" : l.isEmpty ? "Nobody has used it today" : l.count > 6 ? "and \(l.count - 6) more today" : "Everyone today").foregroundStyle(p.quiet); Spacer()
+                button(.access, SoftButton(height: 24)) { Text("Change access").fontWeight(.medium) }.padding(.trailing, -4)
+            }.frame(height: 28)
+        }.font(.system(size: 12.5))
     }
 
     /// The short key is always here. The full one opens under it.
