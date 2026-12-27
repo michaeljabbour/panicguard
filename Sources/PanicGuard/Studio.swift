@@ -15,17 +15,25 @@ import SwiftUI
         case "recovered": return AlertItem(kind: .good, message: Words.recovered([p]), iconPath: path)
         case "cpu": return AlertItem(kind: .warning, message: Words.cpu(u), iconPath: path)
         case "crash": let r = PanicReport(file: "/", date: Date(), process: "Safari", summary: ""); return AlertItem(kind: .crash(r), message: Words.crashed(r, before: Sample(Reading(freePercent: 70))))
+        case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: app, reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
         case "capture": return AlertItem(kind: .capture, message: Words.captureStuck)
         default: return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
         }
     }
-    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture"]
+    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent"]
 
     static func panelWatch(_ state: Level, paused: Bool = false) -> Watch {
         let w = Watch(demo: true)
         w.level = state
         w.reading = state == .calm ? Reading(freePercent: 71, cpu: 18, gpu: 9) : Reading(freePercent: 11, pressure: 2, cpu: 64, gpu: 38, heat: 1)
-        w.usage = [Usage(name: "Music", bundlePath: "/System/Applications/Music.app", memory: 14 << 30), Usage(name: "Safari", bundlePath: "/Applications/Safari.app", memory: 5 << 30), Usage(name: "Mail", bundlePath: "/System/Applications/Mail.app", memory: 900 << 20)]
+        func a(_ n: String, _ p: String, _ mb: Int, _ m: Int, _ c: Int, _ g: Int, _ why: String? = nil) -> AppLoad {
+            AppLoad(name: n, rag: Loads.rag(memory: m, cpu: c, gpu: g), memoryMB: mb, memory: m, cpu: c, gpu: g, paused: paused && n == "Music", whyNot: why, path: p)
+        }
+        let big = state != .calm
+        w.apps = [a("Music", "/System/Applications/Music.app", big ? 9800 : 900, big ? 61 : 6, 3, 0), a("Preview", "/System/Applications/Preview.app", 1400, 9, big ? 55 : 12, 34),
+                  a("Mail", "/System/Applications/Mail.app", 700, 4, 2, 0), a("Notes", "/System/Applications/Notes.app", 380, 2, 1, 0),
+                  a("Terminal", "/System/Applications/Utilities/Terminal.app", 300, 2, 4, 0, "Pausing it could lock you out or break your Mac.")]
+        if big && !paused { w.open = "Music"; w.trend = (0..<40).map { 2000 + $0 * $0 * 5 }; w.appReports = [] }
         w.events = [Event(text: "Memory is back to normal"), Event(date: Date().addingTimeInterval(-300), text: "Music is filling up memory fast")]
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 14 << 30)] }
         return w
@@ -140,6 +148,15 @@ import SwiftUI
         let l = await labels(); check("drill: recovery offers to resume", l.contains("Resume Drill"))
         _ = await press("Resume Drill"); await wait()
         check("drill: it runs again", !state(p).hasPrefix("T") && p.isRunning && watch.paused.isEmpty && watch.alerts.isEmpty)
+        let asked = watch.asked(.init(verb: "pause", app: "Drill", reason: "Testing\nthe request"), by: "Test Agent", Processes.snapshot(cpu: false)); await wait()
+        check("agent: a pause waits for the person", asked.status == "asked" && !state(p).hasPrefix("T"))
+        check("agent: a second request is held off", watch.asked(.init(verb: "pause", app: "Drill", reason: ""), by: "Other", Processes.snapshot(cpu: false)).status == "busy")
+        _ = await press("Don't Allow"); await wait(); check("agent: no means no", !state(p).hasPrefix("T") && watch.alerts.isEmpty)
+        _ = watch.asked(.init(verb: "pause", app: "Drill", reason: "Again"), by: "Test Agent", Processes.snapshot(cpu: false)); await wait()
+        _ = await press("Pause"); await wait(); check("agent: yes pauses it, and says who asked", state(p).hasPrefix("T") && watch.paused.first?.askedBy == "Test Agent")
+        if let a = watch.paused.first { watch.resume(a) }; await wait()
+        check("agent: protected and unknown apps are refused", ["Finder", "No Such App"].allSatisfy { watch.asked(.init(verb: "pause", app: $0, reason: ""), by: "Test Agent", Processes.snapshot(cpu: false)).status == "refused" })
+        check("agent: quitting isn't possible", watch.asked(.init(verb: "quit", app: "Drill", reason: ""), by: "Test Agent", Processes.snapshot(cpu: false)).status == "invalid")
         feed(4, seconds: 12); await wait(1.5)
         check("drill: a second emergency pauses it again", state(p).hasPrefix("T"))
         _ = await press("Quit…"); await wait(); _ = await press("Quit Drill"); await wait(2.5)
@@ -163,7 +180,7 @@ import SwiftUI
                 let k = await press("Keep Paused"); check("critical: Keep Paused closes the card", k)
             } else if name == "recovered" {
                 check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not Yet"); watch.paused = []
-            } else { let o = await press(name == "capture" ? "Not Now" : "OK"); check("\(name): closes", o) }
+            } else { let o = await press(name == "capture" ? "Not Now" : name == "agent" ? "Don't Allow" : "OK"); check("\(name): closes", o) }
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @AppStorage("speak") private var speak = false
     @AppStorage("autoPause") private var autoPause = true
     @AppStorage("captureCheck") private var captureCheck = true
+    @AppStorage("agentsAct") private var agentsAct = false
     @State private var protected = Prefs.protected
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var problem: String?
@@ -24,6 +25,9 @@ struct SettingsView: View {
                 if let p = problem { Text(p).font(.callout).foregroundStyle(.red) }
                 Toggle(isOn: $autoPause) { Text("Pause the biggest app in an emergency"); Text("When memory is almost gone. Pausing loses nothing. If this is off, you're only told.") }
                 Toggle(isOn: $captureCheck) { Text("Check for stuck screen recording"); Text("Looks every five minutes.") }
+            }
+            Section("AI agents") {
+                Toggle(isOn: $agentsAct) { Text("Let agents pause and resume without asking"); Text("When this is off, you approve each one. Agents can always see how your Mac is doing, and can never quit an app.") }
             }
             Section("Sound") {
                 Toggle("Play sounds", isOn: $sounds)

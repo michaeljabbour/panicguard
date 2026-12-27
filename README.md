@@ -7,7 +7,9 @@
 When one app eats all your memory, a Mac can freeze so hard that you can't quit the thing causing it. PanicGuard sits in the menu bar, names the app responsible in plain words, and at the last moment pauses it. Nothing in the app is lost. You decide whether to resume it or quit it.
 
 - **No permissions, no account, no network, no dependencies.**
-- About 2,000 lines of Swift, with tests for the rules that decide when to act.
+- Red, amber or green for every app, with a pause button beside it.
+- AI agents can check on your Mac, and must ask before they pause anything.
+- About 2,500 lines of Swift, with tests for the rules that decide when to act.
 
 ## Install
 
@@ -36,6 +38,16 @@ git clone https://github.com/michaeljabbour/panicguard.git && cd panicguard
 It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If PanicGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
 
 ![The menu](docs/menu.png)
+
+## For AI agents
+
+![An agent asking](docs/agent.png)
+
+An agent can check how busy your Mac is before starting a build, and ask to pause something. You see which agent is asking and why, and you decide. See [how to connect one](docs/AGENTS.md).
+
+## Windows and Linux
+
+`portable/` is a small engine for both, with the same data format: see what's using the computer, pause and resume from the command line, and let agents look. It has no menu, alerts or automatic pausing yet. Build it with `cargo build --release` in that folder.
 
 ## The console
 

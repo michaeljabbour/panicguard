@@ -72,6 +72,21 @@ struct PanicGuardApp: App {
     }
 }
 
+/// The command line and agents read the Mac directly, so looking works even when the app isn't running.
+struct DirectBackend: AgentBackend {
+    static let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("PanicGuard")
+    let sensors = Sensors()
+    func snapshot(_ limit: Int) -> Snapshot {
+        _ = sensors.read(); Thread.sleep(forTimeInterval: 1); let r = sensors.read()
+        let held = (try? Data(contentsOf: Self.folder.appendingPathComponent("paused.json"))).flatMap { try? JSONDecoder().decode([PausedApp].self, from: $0) } ?? []
+        let all = Loads.list(Processes.snapshot(cpu: true), gpu: sensors.gpuShare, protected: Set(Prefs.protected), paused: held)
+        return Snapshot(r, level: Policy().level(r), apps: all.filter(\.paused) + all.filter { !$0.paused }.prefix(limit))
+    }
+    func reports(_ days: Int) -> [ReportNote] { ReportNote.week(days) }
+    func history(_ hours: Double) -> [Sample] { Recorder(folder: Self.folder).samples(since: Date().addingTimeInterval(-hours * 3600)) }
+    func change(_ verb: String, _ app: String, _ reason: String) -> Reply { Line.send(Self.folder.appendingPathComponent("control.sock").path, verb, app, reason) }
+}
+
 func status() {
     let s = Sensors(); _ = s.read(); Thread.sleep(forTimeInterval: 1.5)
     let r = s.read(), all = Processes.snapshot(cpu: true), u = Processes.usage(all)
@@ -88,7 +103,19 @@ MainActor.assumeIsolated {
     let args = CommandLine.arguments
     func value(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     if args.contains("--help") {
-        print("PanicGuard\n  --status            one reading, then exit\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
+        print("PanicGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
+    }
+    let direct = DirectBackend()
+    if args.contains("--mcp") {
+        setvbuf(stdout, nil, _IOLBF, 0); let s = AgentServer(direct)
+        while let l = readLine() { if !l.isEmpty, let o = s.handle(l) { print(o) } }
+        exit(0)
+    }
+    for v in ["pause", "resume"] { if let a = value("--" + v) {
+        let r = direct.change(v, a, value("--reason") ?? ""); print(args.contains("--json") ? AgentServer.json(r) : r.message); exit(r.ok ? 0 : 1)
+    } }
+    if args.contains("--json") {
+        print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
     }
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {

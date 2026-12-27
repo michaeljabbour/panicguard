@@ -27,12 +27,13 @@ import PanicGuardCore
 enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
-        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "protected": [String]()])
+        d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "agentsAct": false, "protected": [String]()])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
     static var speak: Bool { d.bool(forKey: "speak") }
     static var autoPause: Bool { d.bool(forKey: "autoPause") }
+    static var agentsAct: Bool { d.bool(forKey: "agentsAct") }
     static var captureCheck: Bool { d.bool(forKey: "captureCheck") }
     static var protected: [String] {
         get { d.stringArray(forKey: "protected") ?? [] }

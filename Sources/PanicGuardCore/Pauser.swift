@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-public struct PausedApp: Codable, Identifiable, Equatable {
+public struct PausedApp: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var name: String
     public var bundlePath: String?
@@ -10,6 +10,7 @@ public struct PausedApp: Codable, Identifiable, Equatable {
     public var members: [Int32: UInt64]     // pid: start time, so a reused pid is never signalled
     public var memory: UInt64
     public var date = Date()
+    public var askedBy: String?            // nil when PanicGuard decided
     public init(name: String, bundlePath: String?, startedBy: String?, mainPid: Int32, members: [Int32: UInt64], memory: UInt64) {
         self.name = name; self.bundlePath = bundlePath; self.startedBy = startedBy
         self.mainPid = mainPid; self.members = members; self.memory = memory
@@ -32,11 +33,12 @@ public final class Pauser {
     public var pids: Set<Int32> { Set(paused.flatMap { $0.members.keys }) }
 
     @discardableResult
-    public func pause(_ c: Candidate) -> PausedApp? {
+    public func pause(_ c: Candidate, askedBy: String? = nil) -> PausedApp? {
         var m: [Int32: UInt64] = [:]
         for p in c.pids { let t = Processes.startTime(p); if t != 0 { m[p] = t } }
         guard !m.isEmpty else { return nil }
-        let app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: c.mainPid, members: m, memory: c.memory)
+        var app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: c.mainPid, members: m, memory: c.memory)
+        app.askedBy = askedBy
         paused.append(app)
         guard save() else { paused.removeLast(); return nil }
         // Main process first, so it cannot react to its helpers stopping.

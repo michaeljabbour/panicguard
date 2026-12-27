@@ -45,6 +45,7 @@ struct AlertCard: View {
         case .good: return ("checkmark", .green)
         case .crash: return ("arrow.counterclockwise", .indigo)
         case .capture: return ("record.circle", .orange)
+        case .ask(let r): return (r.verb == "pause" ? "pause.fill" : "play.fill", .blue)
         }
     }
     private var text: (String, String) {
@@ -79,6 +80,10 @@ struct AlertCard: View {
         .onAppear { if item.confirming { confirming = true } }
         .onHover { hovering = $0 }
         .task {      // only cards that fade need a clock
+            if case .ask = item.kind, !opaque {      // an old request may no longer make sense
+                try? await Task.sleep(for: .seconds(120)); if !Task.isCancelled { watch.dismiss(item.id) }
+                return
+            }
             guard item.fades, !opaque, !waiting else { return }
             while left > 0 { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return }; if !hovering { left -= 1 } }
             watch.dismiss(item.id)
@@ -122,6 +127,9 @@ struct AlertCard: View {
         } else if case .crash = item.kind {
             Button("See Details") { watch.dismiss(item.id); watch.openConsole() }.buttonStyle(PlainButton())
             Button("OK") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+        } else if case .ask(let r) = item.kind {
+            Button("Don't Allow") { watch.answer(item.id, r, false) }.buttonStyle(PlainButton(prominent: true))
+            Button(r.verb == "pause" ? "Pause" : "Resume") { watch.answer(item.id, r, true) }.buttonStyle(PlainButton())
         } else if case .capture = item.kind {
             Button("Not Now") { watch.dismiss(item.id) }.buttonStyle(PlainButton())
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
@@ -178,100 +186,3 @@ struct AlertStack: View {
     }
 }
 
-// MARK: the menu bar panel
-
-struct MenuPanel: View {
-    @ObservedObject var watch: Watch
-    var openSettings: () -> Void = {}
-    var now = Date()
-
-    var body: some View {
-        let head = Words.headline(watch.level, paused: watch.paused.count)
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 12) {
-                Image(systemName: watch.paused.isEmpty ? watch.level.symbol : "pause.circle.fill").font(.system(size: 30))
-                    .foregroundStyle(watch.paused.isEmpty ? watch.level.color : .orange).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(head.title).font(.system(size: 16, weight: .semibold))
-                    Text(head.body).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }.accessibilityElement(children: .combine)
-            }
-            ForEach(watch.paused) { a in
-                HStack(spacing: 8) {
-                    row(a.bundlePath, a.name, Words.size(a.memory))
-                    Button("Quit…") { watch.ask(a) }.buttonStyle(PlainButton())
-                    Button("Resume") { watch.resume(a) }.buttonStyle(PlainButton(prominent: true))
-                }
-            }
-            VStack(spacing: 10) {
-                let r = watch.reading
-                Vital(name: "Memory", symbol: "memorychip", value: Double(100 - r.freePercent) / 100, word: "\(100 - r.freePercent)% used",
-                      level: r.pressure >= 4 || r.freePercent <= 6 ? .critical : r.pressure >= 2 || r.freePercent <= 15 ? .warning : .calm)
-                Vital(name: "Processor", symbol: "cpu", value: r.cpu / 100, word: "\(Int(r.cpu))% busy", level: r.cpu >= 90 ? .warning : .calm)
-                Vital(name: "Graphics", symbol: "display", value: r.gpu / 100, word: "\(Int(r.gpu))% busy", level: r.gpu >= 95 ? .warning : .calm)
-                Vital(name: "Heat", symbol: "thermometer.medium", value: [0.2, 0.45, 0.75, 1][min(3, max(0, r.heat))], word: ["Normal", "Warm", "Hot", "Too hot"][min(3, max(0, r.heat))],
-                      level: r.heat >= 3 ? .critical : r.heat == 2 ? .warning : .calm)
-            }
-            VStack(alignment: .leading, spacing: 9) {
-                let byCPU = watch.reading.cpu >= 90 && watch.reading.freePercent > 25
-                label(byCPU ? "Working hardest" : "Using the most memory")
-                let top = watch.usage.sorted { byCPU ? $0.cpu > $1.cpu : $0.memory > $1.memory }.prefix(3)
-                if top.isEmpty { Text("Looking…").font(.system(size: 12)).foregroundStyle(.secondary) }
-                ForEach(Array(top), id: \.name) { u in row(u.bundlePath, u.name, byCPU ? Words.cores(u.cpu) : Words.size(u.memory)) }
-            }
-            if !watch.events.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    label("Recently")
-                    ForEach(watch.events.prefix(3)) { e in
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(e.text).lineLimit(1).truncationMode(.tail); Spacer(minLength: 8)
-                            Text(e.date, format: Calendar.current.isDate(e.date, inSameDayAs: now) ? .dateTime.hour().minute() : .dateTime.month().day()).foregroundStyle(.secondary).monospacedDigit().fixedSize()
-                        }.font(.system(size: 12))
-                    }
-                }
-            }
-            Divider()
-            HStack(spacing: 8) {
-                if let s = watch.snoozedUntil, s > now {
-                    Button("Unsnooze") { watch.snoozedUntil = nil }
-                } else {
-                    Button("Snooze") { watch.snoozedUntil = Date().addingTimeInterval(3600) }.help("No warnings for an hour. Emergencies still get through.")
-                }
-                Spacer()
-                Button("Console") { watch.openConsole() }.help("Crash reports and history")
-                Button("Settings") { openSettings() }
-                Button("Quit") { NSApp.terminate(nil) }.help("Resumes anything that is paused")
-            }.buttonStyle(.plain).font(.system(size: 12, weight: .medium))
-        }
-        .padding(18).frame(width: 330)
-        .onAppear { watch.popoverOpen = true }.onDisappear { watch.popoverOpen = false }
-    }
-    private func label(_ s: String) -> some View { Text(s).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader) }
-    private func row(_ path: String?, _ name: String, _ value: String) -> some View {
-        HStack(spacing: 9) {
-            if let i = appIcon(path) { Image(nsImage: i).resizable().frame(width: 20, height: 20) } else { Image(systemName: "gearshape.fill").foregroundStyle(.secondary).frame(width: 20, height: 20) }
-            Text(name).font(.system(size: 13)).lineLimit(1); Spacer(minLength: 8)
-            Text(value).font(.system(size: 12)).foregroundStyle(.secondary).monospacedDigit().lineLimit(1).fixedSize()
-        }.accessibilityElement(children: .combine)
-    }
-}
-
-struct Vital: View {
-    let name, symbol: String; let value: Double; let word: String; let level: Level
-    var body: some View {
-        HStack(spacing: 9) {
-            Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 20)
-            Text(name).font(.system(size: 13)).frame(width: 66, alignment: .leading)
-            GeometryReader { g in
-                Capsule().fill(Color.primary.opacity(0.1)).overlay(alignment: .leading) {
-                    Capsule().fill(level == .calm ? Color.primary.opacity(0.45) : level.color).frame(width: max(6, g.size.width * min(1, max(0, value))))
-                }
-            }.frame(height: 6)
-            HStack(spacing: 4) {
-                if level != .calm { Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 9)).foregroundStyle(level.color) }
-                Text(word).font(.system(size: 12)).monospacedDigit().lineLimit(1)
-            }.frame(width: 78, alignment: .trailing)
-        }
-        .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(word + (level == .calm ? "" : ", needs attention"))
-    }
-}

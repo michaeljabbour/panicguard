@@ -39,6 +39,10 @@ public enum Words {
             "Your Mac was almost out of memory, and \(a.name)\(by) was using \(size(a.memory)). Pausing stops it from taking more. Nothing in it is lost.",
             spoken: "\(a.name) is paused. Your Mac was almost out of memory.")
     }
+    public static func asks(_ who: String, _ verb: String, _ app: String, reason: String) -> Message {
+        let why = reason.isEmpty ? "It didn't say why." : "It says: \u{201C}\(reason)\u{201D}"
+        return Message("\(who) wants to \(verb) \(app)", why + (verb == "pause" ? " Pausing loses nothing, and you can resume at any time." : ""))
+    }
     public static func criticalNotPaused(_ top: Usage?, automatic: Bool) -> Message {
         let who = top.map { "\($0.name) is using the most, \(size($0.memory)). " } ?? ""
         return Message("Your Mac is almost out of memory",

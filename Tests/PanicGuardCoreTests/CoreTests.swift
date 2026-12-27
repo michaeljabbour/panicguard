@@ -137,6 +137,72 @@ final class PauserTests: XCTestCase {
     }
 }
 
+final class LoadTests: XCTestCase {
+    let gb: UInt64 = 1 << 30
+    func list(_ keep: Set<String> = []) -> [AppLoad] {
+        let t: ProcessTable = Dictionary(uniqueKeysWithValues: [
+            Proc(pid: 10, ppid: 1, uid: 501, path: "/Applications/Big.app/Contents/MacOS/Big", memory: 9 * gb),
+            Proc(pid: 11, ppid: 1, uid: 501, path: "/Applications/Busy.app/Contents/MacOS/Busy", memory: gb, cpu: 600),
+            Proc(pid: 12, ppid: 1, uid: 501, path: "/Applications/Small.app/Contents/MacOS/Small", memory: gb / 4),
+            Proc(pid: 13, ppid: 1, uid: 0, path: "/Applications/Boss.app/Contents/MacOS/Boss", memory: gb),
+            Proc(pid: 14, ppid: 1, uid: 501, path: "/Applications/Warp.app/Contents/MacOS/stable", memory: gb),
+        ].map { ($0.pid, $0) })
+        return Loads.list(t, gpu: [12: 60], total: 16 * gb, cores: 10, me: 501, selfPid: 999, protected: keep)
+    }
+    func testColours() {
+        let l = Dictionary(uniqueKeysWithValues: list().map { ($0.name, $0) })
+        XCTAssertEqual(l["Big"]?.rag, .red); XCTAssertEqual(l["Busy"]?.rag, .amber); XCTAssertEqual(l["Busy"]?.cpu_percent, 60)
+        XCTAssertEqual(l["Small"]?.rag, .amber); XCTAssertEqual(l["Small"]?.gpu_percent, 60); XCTAssertEqual(l["Boss"]?.rag, .green)
+    }
+    func testWhatCanBePausedAndWhyNot() {
+        let l = Dictionary(uniqueKeysWithValues: list(["Small"]).map { ($0.name, $0) })
+        XCTAssertTrue(l["Big"]!.can_pause); for n in ["Boss", "Warp", "Small"] { XCTAssertFalse(l[n]!.can_pause); XCTAssertNotNil(l[n]!.why_not) }
+        XCTAssertTrue(l["Boss"]!.why_not!.contains("administrator")); XCTAssertTrue(l["Small"]!.why_not!.contains("You asked"))
+    }
+    func testHeaviestFirst() { XCTAssertEqual(list().map(\.name).prefix(3).map { $0 }, ["Busy", "Small", "Big"]); XCTAssertEqual(list().count, 5) }
+    func testNoPathsLeaveTheApp() { XCTAssertFalse(AgentServer.json(list()).contains("/Applications")) }
+}
+
+final class AgentTests: XCTestCase {
+    final class Fake: AgentBackend {
+        var changes: [[String]] = []
+        func snapshot(_ n: Int) -> Snapshot { Snapshot(Reading(freePercent: 4), level: .critical, apps: Array(LoadTests().list().prefix(n))) }
+        func reports(_ d: Int) -> [ReportNote] { [] }
+        func history(_ h: Double) -> [Sample] { (0..<900).map { _ in Sample(Reading()) } }
+        func change(_ v: String, _ a: String, _ r: String) -> Reply { changes.append([v, a, r]); return Reply(true, "asked", "ok") }
+    }
+    let fake = Fake()
+    func call(_ s: String) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(AgentServer(fake).handle(s)).utf8)) as? [String: Any]) }
+    func text(_ s: String) throws -> String { let r = try XCTUnwrap(try call(s)["result"] as? [String: Any]); return try XCTUnwrap((r["content"] as? [[String: Any]])?.first?["text"] as? String) }
+
+    func testHandshakeAndTools() throws {
+        let i = try XCTUnwrap(try call(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#)["result"] as? [String: Any])
+        XCTAssertEqual(i["protocolVersion"] as? String, "2025-03-26")
+        XCTAssertNil(AgentServer(fake).handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
+        let t = try XCTUnwrap((try call(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app"])     // and no way to quit anything
+    }
+    func testStatusIsTheContract() throws {
+        let s = try JSONDecoder().decode(Snapshot.self, from: Data(try text(#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"mac_status","arguments":{"limit":2}}}"#).utf8))
+        XCTAssertEqual(s.schema, 1); XCTAssertEqual(s.rag, .red); XCTAssertEqual(s.memory_percent, 96); XCTAssertEqual(s.apps.count, 2)
+    }
+    func testHistoryStaysShort() throws { XCTAssertLessThan(try JSONDecoder().decode([Sample].self, from: Data(try text(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"mac_history"}}"#).utf8)).count, 250) }
+    func testPausePassesTheReasonAndTrimsIt() throws {
+        _ = try text(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pause_app","arguments":{"app":"Big","reason":"\#(String(repeating: "x", count: 900))"}}}"#)
+        XCTAssertEqual(fake.changes.first?.prefix(2).map { $0 }, ["pause", "Big"]); XCTAssertEqual(fake.changes.first?[2].count, 140)
+    }
+    func testNonsenseGetsAnError() throws {
+        for s in ["hello", #"{"jsonrpc":"2.0","id":1,"method":"nope"}"#, #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"quit_app"}}"#] { XCTAssertNotNil(try call(s)["error"]) }
+    }
+    func testPrivateLine() throws {
+        let p = "/tmp/pg-\(getpid()).sock"; defer { unlink(p) }
+        XCTAssertEqual(Line.send(p, "pause", "X", "").status, "not_running")
+        XCTAssertNotNil(Line.listen(p) { q, pid in Reply(true, "asked", "\(q.app) \(pid)") })
+        XCTAssertEqual(Line.send(p, "pause", "X", "because").message, "X \(getpid())")        // the caller's identity comes from macOS
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: p)[.posixPermissions] as? Int, 0o600)
+    }
+}
+
 final class DiagnosticTests: XCTestCase {
     func d(_ t: String, _ f: String = "/x/a_2026.diag", ago: Double = 0) -> Diagnostic { Diagnostic.parse(t, file: f, date: Date(timeIntervalSince1970: 1e9 - ago)) }
     let disk = "Date/Time:  x\nCommand:          helperd\nPath:             /Applications/Guard.app/Contents/Frameworks/helperd\nEvent:            disk writes\nAction taken:     none\nWrites caused:    2147.48 MB\nDuration:         4338.40s\n"

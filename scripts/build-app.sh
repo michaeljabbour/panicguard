@@ -2,7 +2,7 @@
 # Builds dist/PanicGuard.app. Set SIGN_IDENTITY to sign with your own certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.1.0}"; APP=dist/PanicGuard.app
+VERSION="${VERSION:-0.2.0}"; APP=dist/PanicGuard.app
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/PanicGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"

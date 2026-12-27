@@ -3,8 +3,10 @@ import PanicGuardCore
 
 struct Event: Codable, Identifiable { var id = UUID(); var date = Date(); var text: String }
 
+struct AgentAsk: Equatable, Sendable { var who, verb, app, reason: String }
+
 struct AlertItem: Identifiable {
-    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture }
+    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk) }
     let id = UUID()
     var kind: Kind
     var message: Message
@@ -20,7 +22,11 @@ struct AlertItem: Identifiable {
     @Published var reading = Reading(freePercent: 100)
     private var latest = Reading(freePercent: 100)
     @Published var level = Level.calm
-    @Published var usage: [Usage] = []
+    @Published var apps: [AppLoad] = []
+    @Published var open: String?                    // the app whose details are showing
+    @Published var trend: [Int] = []
+    @Published var appReports: [ReportNote] = []
+    private var socket: Int32?
     @Published var paused: [PausedApp] = []
     @Published var events: [Event] = []
     @Published var alerts: [AlertItem] = []
@@ -69,6 +75,10 @@ struct AlertItem: Identifiable {
         // macOS wakes us the moment memory gets tight, so looking rarely costs nothing in speed.
         let m = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: work)
         m.setEventHandler(handler: look); m.resume(); pressure = m
+        socket = Line.listen(folder.appendingPathComponent("control.sock").path) { [weak self] q, pid in
+            let all = Processes.snapshot(cpu: false), who = all[pid].map { Self.caller($0, all) } ?? "Another program"
+            return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: who, all) ?? Reply(false, "not_running", "PanicGuard is closing.") } }
+        }
         captureTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in Task { @MainActor in self?.checkCapture() } }
         reportLastCrash()
     }
@@ -76,7 +86,7 @@ struct AlertItem: Identifiable {
     private var only: Int32?
     func drill(on pid: Int32) { only = pid; policy = Policy(); pauser = Pauser(file: FileManager.default.temporaryDirectory.appendingPathComponent("panicguard-drill.json")) }
 
-    func stop() { pauser?.resumeAll(); timer?.cancel() }
+    func stop() { pauser?.resumeAll(); timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 
@@ -202,6 +212,68 @@ struct AlertItem: Identifiable {
     }
     func resetCapture(_ id: UUID) { dismiss(id); guard !demo else { return }; work.async { CaptureLeak.reset() }; note("Screen recording was reset") }
 
+    // MARK: pausing by hand, and by agents
+
+    private func freeze(_ name: String, by who: String?) -> Reply {
+        let all = Processes.snapshot(cpu: false)
+        guard let c = Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).first(where: { $0.name == name }) else {
+            let why = Loads.list(all, protected: Set(Prefs.protected), paused: paused).first { $0.name == name }
+            return Reply(false, "refused", why?.paused == true ? "\(name) is already paused." : why?.why_not ?? "There's no app called \(name). Use the exact name from mac_status.")
+        }
+        guard let a = pauser?.pause(c, askedBy: who ?? "You") else { return Reply(false, "failed", "macOS didn't allow it.") }
+        paused = pauser?.paused ?? []; mark(); note("\(who ?? "You") paused \(a.name)")
+        return Reply(true, "paused", "\(name) is paused.")
+    }
+    func toggle(_ a: AppLoad) {
+        guard !demo else { return }
+        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let r = freeze(a.name, by: nil); if !r.ok { note(r.message) } }
+        mark(); lastUsage = .distantPast; refreshUsage()
+    }
+    func protect(_ n: String, _ on: Bool) { Prefs.protected = on ? Prefs.protected + [n] : Prefs.protected.filter { $0 != n }; lastUsage = .distantPast; refreshUsage() }
+    /// Show the change at once, without waiting for the next look.
+    private func mark() { for i in apps.indices { let on = paused.contains { $0.name == apps[i].name }; if apps[i].paused != on { apps[i].paused = on; apps[i].can_pause = !on && apps[i].why_not == nil } } }
+
+    nonisolated static func caller(_ p: Proc, _ all: ProcessTable) -> String {
+        // The caller is usually this program, run by an agent, so name whoever started it.
+        var c = p; while Processes.name(c.path) == "PanicGuard", let up = all[c.ppid], up.pid > 1 { c = up }
+        return Processes.name(Processes.owner(c, all).path)
+    }
+    func asked(_ q: Line.Request, by who: String, _ all: ProcessTable) -> Reply {
+        guard ["pause", "resume"].contains(q.verb) else { return Reply(false, "invalid", "Only pause and resume are possible.") }
+        let there = q.verb == "resume" ? paused.contains { $0.name == q.app } : Processes.candidates(all, protected: Set(Prefs.protected), excluding: pauser?.pids ?? [], atLeast: 0).contains { $0.name == q.app }
+        guard there else { return q.verb == "pause" ? refusal(q.app, all) : Reply(false, "refused", "\(q.app) isn't paused.") }
+        let r = AgentAsk(who: who, verb: q.verb, app: q.app, reason: q.reason.components(separatedBy: .newlines).joined(separator: " "))
+        if Prefs.agentsAct { return act(r) }
+        guard !alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) else { return Reply(false, "busy", "The person is already being asked something. Try again shortly.") }
+        show(.ask(r), Words.asks(who, r.verb, r.app, reason: r.reason), icon: all.values.first { Processes.name($0.path) == q.app }.flatMap { Processes.bundle($0.path) })
+        return Reply(true, "asked", "The person has been asked. Check mac_status to see what they decided.")
+    }
+    private func refusal(_ n: String, _ all: ProcessTable) -> Reply {
+        let a = Loads.list(all, protected: Set(Prefs.protected), paused: paused).first { $0.name == n }
+        return Reply(false, "refused", a?.paused == true ? "\(n) is already paused." : a?.why_not ?? "There's no app called \(n). Use the exact name from mac_status.")
+    }
+    private func act(_ r: AgentAsk) -> Reply {
+        if r.verb == "pause" { return freeze(r.app, by: r.who) }
+        guard let p = paused.first(where: { $0.name == r.app }) else { return Reply(false, "refused", "\(r.app) isn't paused.") }
+        close(p); pauser?.resume(p); paused = pauser?.paused ?? []; mark(); note("\(r.who) resumed \(r.app)"); return Reply(true, "resumed", "\(r.app) is running again.")
+    }
+    func answer(_ id: UUID, _ r: AgentAsk, _ yes: Bool) {
+        dismiss(id); guard !demo || pauser != nil else { return }
+        if yes { let x = act(r); if !x.ok { note(x.message) } } else { note("You told \(r.who) not to \(r.verb) \(r.app)") }
+    }
+
+    func look(at a: AppLoad) {
+        open = open == a.name ? nil : a.name
+        guard open != nil, !demo else { return }
+        trend = []; appReports = []
+        let rec = recorder
+        Task.detached(priority: .userInitiated) {
+            let t = rec?.samples(since: Date().addingTimeInterval(-3600)).compactMap { $0.a?[a.name] } ?? []
+            let r = ReportNote.week(7).filter { $0.app == a.name }
+            await MainActor.run { if self.open == a.name { self.trend = t; self.appReports = r } }
+        }
+    }
+
     // MARK: details
 
     private func checkCapture() {
@@ -224,11 +296,17 @@ struct AlertItem: Identifiable {
     private func refreshUsage() {
         guard !busy, !demo, Date().timeIntervalSince(lastUsage) > 3.5 else { return }
         busy = true; lastUsage = Date()
-        withUsage(cpu: true) { u in
-            self.busy = false; self.usage = u
+        let s = sensors, keep = Set(Prefs.protected), held = paused
+        work.async {
+            let all = Processes.snapshot(cpu: true), l = Loads.list(all, gpu: s.gpuShare, protected: keep, paused: held), u = Processes.usage(all)
+            Task { @MainActor in self.took(l, u) }
+        }
+    }
+    private func took(_ l: [AppLoad], _ u: [Usage]) {
+            self.busy = false
+            if popoverOpen { apps = Array(l.prefix(40)); mark() }
             self.past.append((Date(), Dictionary(u.map { ($0.name, $0.memory) }, uniquingKeysWith: +)))
             self.past.removeAll { Date().timeIntervalSince($0.0) > 40 }
-        }
     }
     private func grower(_ u: [Usage]) -> Usage? {
         guard let old = past.first?.1 else { return u.max { $0.memory < $1.memory } }
