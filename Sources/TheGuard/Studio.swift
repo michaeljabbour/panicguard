@@ -94,7 +94,7 @@ import SwiftUI
                 }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("menu-\(scheme).png"))
             }
         }
-        groupShot(dir)
+        groupShot(dir); StudioAgents.pictures(to: dir)
         NSApp.appearance = NSAppearance(named: .aqua)
         for (i, n) in ["live", "console", "timeline"].enumerated() { write(ConsoleView(model: sampleConsole(), watch: panelWatch(.calm), tab: i).frame(width: 900, height: 640).environment(\.colorScheme, .light), dir.appendingPathComponent("\(n).png")) }
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }

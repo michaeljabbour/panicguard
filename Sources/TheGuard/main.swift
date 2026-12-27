@@ -138,6 +138,7 @@ MainActor.assumeIsolated {
     if args.contains("--help") {
         print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp               speak Model Context Protocol, for AI agents\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds\n  --icon <file.png>   save the app icon"); exit(0)
     }
+    StudioAgents.handle(args)
     let direct = DirectBackend()
     if args.contains("--mcp") {
         setvbuf(stdout, nil, _IOLBF, 0); let s = AgentServer(direct)
