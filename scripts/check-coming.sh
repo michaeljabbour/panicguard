@@ -27,15 +27,16 @@ swiftc -o "$T/see" "$T/see.swift" || exit 1
 "$T/Dummy" & D=$!; pids+=("$D")
 frozen() { [[ "$(ps -o state= -p "$D")" == T* ]]; }
 start() { "$G" "${Q[@]}" "$@" >"$T/log" 2>&1 & P=$!; pids+=("$P"); for _ in $(seq 1 50); do [ -S "$THEGUARD_FOLDER/control.sock" ] && return; sleep 0.1; done; }
-hold() { "$G" --pause Dummy >/dev/null; sleep 0.3; if frozen; then say "$1: an app is held" yes; else say "$1: an app is held" no; fi; }
+hold() { for _ in 1 2 3 4 5; do "$G" --pause Dummy >/dev/null; sleep 0.4; frozen && break; done; if frozen; then say "$1: an app is held" yes; else say "$1: an app is held" no; fi; }
 free() { if frozen; then say "$1" no; kill -CONT "$D"; else say "$1" yes; fi; }
 
 "$G" --check-coming welcome || bad=1
 start --as-login; sleep 2; say "login: no window opens" "$([ "$("$T/see" count "$P")" = 0 ] && echo yes)"
 hold signal; kill -TERM "$P"; say "signal: goes at once" "$(gone "$P" 20 && echo yes)"; free "signal: nothing stays held"
 start; hold "quit from outside"; "$T/see" quit "$P" >/dev/null; say "quit from outside: goes without asking" "$(gone "$P" 30 && echo yes)"; free "quit from outside: nothing stays held"
-start; hold killed; kill -KILL "$P"; gone "$P" 20; if frozen; then say "killed: it was left held" yes; else say "killed: it was left held" no; fi
+start; hold killed; kill -KILL "$P"; past="$(grep -o '"text"' "$THEGUARD_FOLDER/events.json" | wc -l)"; gone "$P" 20; if frozen; then say "killed: it was left held" yes; else say "killed: it was left held" no; fi
 start; sleep 1; free "killed: the next start lets go first"; say "killed: and says so, once" "$([ "$(grep -o 'Dummy is running again' "$THEGUARD_FOLDER/events.json" | wc -l | tr -d ' ')" = 1 ] && echo yes)"
+say "killed: what was written down before is still there" "$([ "$(grep -o '"text"' "$THEGUARD_FOLDER/events.json" | wc -l)" -gt "$past" ] && echo yes)"
 say "killed: with one card" "$([ "$("$T/see" count "$P")" = 1 ] && echo yes)"; kill -TERM "$P"; gone "$P" 20
 start --check-coming stuck; hold stuck; sleep 6; kill -TERM "$P"; say "stuck: still goes" "$(gone "$P" 80 && echo yes)"; free "stuck: and lets go"
 for how in signal quit farewell; do

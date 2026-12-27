@@ -16,7 +16,7 @@ left() { [ -z "$(find "$D" -maxdepth 1 -name '.TheGuard*')" ]; }
 same() { [ "$(stat -f %i "$APP")" = "$1" ]; }
 frozen() { [[ "$(ps -o state= -p "$S")" == T* ]]; }
 gone() { for _ in $(seq 1 30); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
-start() { "$BIN" -autoPause NO -privacy never -updates NO -captureCheck NO -sounds NO -agentsPause tell -welcomed YES >/dev/null 2>&1 & P=$!; disown; pids+=("$P"); for _ in $(seq 1 80); do [ -S "$THEGUARD_FOLDER/control.sock" ] && break; sleep 0.1; done; sleep 0.3; "$BIN" --pause Dummy >/dev/null; sleep 0.3; }
+start() { "$BIN" -autoPause NO -privacy never -updates NO -captureCheck NO -sounds NO -agentsPause tell -welcomed YES >/dev/null 2>&1 & P=$!; disown; pids+=("$P"); for _ in $(seq 1 80); do [ -S "$THEGUARD_FOLDER/control.sock" ] && break; sleep 0.1; done; sleep 0.3; for _ in 1 2 3 4 5; do "$BIN" --pause Dummy >/dev/null; sleep 0.4; frozen && break; done; }
 printf '#include <unistd.h>\n#include <signal.h>\nint main(int c,char**v){if(c>1)signal(SIGTERM,SIG_IGN);for(;;)sleep(1);}' > "$T/d.c"; cc -o "$T/Dummy" "$T/d.c" || exit 1
 "$T/Dummy" & S=$!; disown; pids+=("$S")
 

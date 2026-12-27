@@ -91,8 +91,8 @@ struct AlertItem: Identifiable {
         chmod(folder.path, 0o700); try? FileManager.default.removeItem(at: folder.appendingPathComponent("ask"))
         pauser = Pauser(file: folder.appendingPathComponent("paused.json"))
         if pauser?.unreadable == true { show(.critical, Words.recordLost) }
-        if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath) }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("events.json")) { events = (try? JSONDecoder().decode([Event].self, from: d)) ?? [] }
+        if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder)
