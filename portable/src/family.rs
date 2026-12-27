@@ -1,0 +1,224 @@
+//! Which programs belong to which agent. A helper is remembered by its number and start time from the moment it is seen, so it still counts
+//! after it changes its name, leaves the group it started in, or outlives whoever started it.
+//!
+//! What can be missed: a helper whose starter came and went between two looks (half a second while an agent is at work). On Linux most of those are
+//! still caught, by the group or session they're in, or by the control group and surroundings they inherited. On Windows they aren't. One started
+//! through another service (systemd-run, docker, a scheduled task) was never the agent's child, and can't be told apart from the rest of the computer.
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Proc { pub pid: u32, pub up: u32, pub start: u64, pub group: u32, pub session: u32 }
+/// A process number and when it started. Numbers are used again; the pair isn't.
+pub type Id = (u32, u64);
+pub type Key = u32;
+#[derive(Clone, Debug, Default, PartialEq)] pub struct Seen { pub work_mb: Option<u64>, pub loose_mb: Option<u64>, pub helpers: Vec<(Id, u64)> }
+
+struct Root { id: Id, base: Option<u64>, alive: bool, groups: HashSet<u32> }
+/// How the system is asked, so the rules can be tested without one.
+pub trait Eyes {
+    /// None if it's there but can't be read. Gone is 0.
+    fn memory(&self, id: Id) -> Option<u64>;
+    /// Did this one, whose starter is gone, inherit its surroundings from that agent?
+    fn akin(&self, orphan: Id, root: Id) -> bool;
+    /// An app the agent opened for the person, such as a browser. It isn't the agent's work.
+    fn theirs(&self, id: Id) -> bool;
+}
+#[derive(Default)] pub struct Families { roots: BTreeMap<Key, Root>, kin: HashMap<Id, Key>, not: HashSet<Id>, last: HashMap<u32, Proc>, gone: HashMap<u32, (u64, Key)> }
+impl Families {
+    pub fn is_empty(&self) -> bool { self.roots.is_empty() }
+    pub fn adopt(&mut self, k: Key, id: Id) { self.kin.remove(&id); self.not.clear(); self.roots.insert(k, Root { id, base: None, alive: true, groups: HashSet::new() }); }
+    pub fn owner(&self, id: Id) -> Option<Key> { self.roots.iter().find(|r| r.1.id == id).map(|r| *r.0).or_else(|| self.kin.get(&id).copied()) }
+    pub fn alive(&self, k: Key) -> bool { self.roots.get(&k).is_some_and(|r| r.alive) }
+    pub fn root(&self, k: Key) -> Option<Id> { self.roots.get(&k).map(|r| r.id) }
+    /// Forget an agent once it and everything it started are gone.
+    pub fn drop_if_empty(&mut self, k: Key) -> bool { let empty = !self.alive(k) && !self.kin.values().any(|v| *v == k); if empty { self.roots.remove(&k); self.gone.retain(|_, v| v.1 != k); } empty }
+
+    pub fn see(&mut self, table: &[Proc], eyes: &dyn Eyes) {
+        let by: HashMap<u32, Proc> = table.iter().map(|p| (p.pid, *p)).collect(); let here = |id: &Id| by.get(&id.0).is_some_and(|p| p.start == id.1);
+        for r in self.roots.values_mut() { r.alive = here(&r.id) }
+        for (id, k) in &self.kin { if !here(id) { self.gone.insert(id.0, (id.1, *k)); } }
+        self.kin.retain(|id, _| here(id)); self.not.retain(here);
+        self.gone.retain(|pid, _| !by.contains_key(pid) && table.iter().any(|p| p.up == *pid));      // kept only while someone still names it as their parent
+        let mut new: Vec<&Proc> = table.iter().filter(|p| self.owner((p.pid, p.start)).is_none()).collect(); new.sort_by_key(|p| p.start);
+        for p in new {
+            let id = (p.pid, p.start); let up = by.get(&p.up).filter(|u| u.start <= p.start);
+            let mut k = up.and_then(|u| self.owner((u.pid, u.start)));
+            if k.is_none() && up.is_none() { k = self.gone.get(&p.up).filter(|g| g.0 <= p.start).map(|g| g.1) }      // Windows keeps the number of a parent that has gone
+            if k.is_none() { k = self.roots.iter().find(|r| p.start >= r.1.id.1 && (r.1.groups.contains(&p.group) || r.1.groups.contains(&p.session))).map(|r| *r.0) }
+            if k.is_none() && !self.not.contains(&id) && up.is_none_or(|u| adopts(u, &by)) { let mut like = self.roots.iter().filter(|r| p.start >= r.1.id.1 && eyes.akin(id, r.1.id)); k = like.next().map(|r| *r.0); if like.next().is_some() { k = None }      /* two agents it could belong to: blaming the wrong one is worse */ if k.is_none() { self.not.insert(id); } }
+            if let Some(k) = k { self.kin.insert(id, k); }
+        }
+        // A group or session led by a helper is the agent's. The one its terminal leads is the person's.
+        for (id, k) in &self.kin { let p = by[&id.0]; if let Some(r) = self.roots.get_mut(k) { if p.group == p.pid && p.group != 0 { r.groups.insert(p.group); } if p.session == p.pid && p.session != 0 { r.groups.insert(p.session); } } }
+        for r in self.roots.values_mut() { if let Some(p) = by.get(&r.id.0).filter(|p| p.start == r.id.1) { if p.group == p.pid && p.group != 0 { r.groups.insert(p.group); } } r.groups.retain(|g| table.iter().any(|p| p.group == *g || p.session == *g)); }
+        self.last = by;
+    }
+    fn attached(&self, id: Id, root: Id) -> bool {
+        let mut at = id; for _ in 0..64 { if at == root { return true } let Some(u) = self.last.get(&at.0).and_then(|p| self.last.get(&p.up).filter(|u| u.start <= p.start)) else { return false }; if !self.kin.contains_key(&(u.pid, u.start)) && (u.pid, u.start) != root { return false } at = (u.pid, u.start); } false
+    }
+    pub fn helpers(&self, k: Key) -> Vec<Id> { self.kin.iter().filter(|x| *x.1 == k).map(|x| *x.0).collect() }
+    /// What an agent and its helpers hold. The agent's own size when it was first seen doesn't count, only what it grew by.
+    pub fn measure(&mut self, k: Key, eyes: &dyn Eyes) -> Seen {
+        let helpers = self.helpers(k); let Some(r) = self.roots.get(&k) else { return Seen::default() }; let (root, alive) = (r.id, r.alive);
+        let own = if alive { eyes.memory(root) } else { Some(0) }; let r = self.roots.get_mut(&k).unwrap(); let base = *r.base.get_or_insert(own.unwrap_or(0).min(1024)); 
+        let (mut work, mut loose) = (own.map(|o| o.saturating_sub(base)), Some(0)); let mut out = vec![];
+        for id in helpers {
+            let m = eyes.memory(id); if m.is_some_and(|m| m >= 100) && eyes.theirs(id) { continue }
+            work = work.zip(m).map(|(a, b)| a + b); if !self.attached(id, root) { loose = loose.zip(m).map(|(a, b)| a + b) } out.push((id, m.unwrap_or(0)));
+        }
+        Seen { work_mb: work, loose_mb: loose, helpers: out }
+    }
+}
+/// The first program, or the person's own copy of it, which takes in whatever loses its parent.
+fn adopts(u: &Proc, by: &HashMap<u32, Proc>) -> bool { u.pid == 1 || by.get(&u.up).is_some_and(|x| x.pid == 1) && u.pid == u.session }
+
+// ---- asking the system
+
+/// Whether this one, now without its starter, is somewhere `akin` can work. For the drill, on Linux.
+pub fn traceable(pid: u32) -> bool {
+    let t = table().unwrap_or_default(); let by: HashMap<u32, Proc> = t.iter().map(|p| (p.pid, *p)).collect(); by.get(&pid).and_then(|p| by.get(&p.up)).is_none_or(|u| adopts(u, &by)) && std::fs::read(format!("/proc/{pid}/cgroup")).is_ok_and(|c| c.trim_ascii_end() != b"0::/")
+}
+
+/// Every process, its parent and when it started. None if the system wouldn't say.
+#[cfg(target_os = "linux")] pub fn table() -> Option<Vec<Proc>> {
+    let v: Vec<Proc> = std::fs::read_dir("/proc").ok()?.flatten().filter_map(|e| stat(e.file_name().to_str()?.parse().ok()?)).collect(); (!v.is_empty()).then_some(v)
+}
+#[cfg(target_os = "linux")] fn stat(pid: u32) -> Option<Proc> {
+    let s = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?; let f: Vec<&str> = s.rsplit_once(')')?.1.split_whitespace().collect();      // a name can hold anything, brackets too
+    if f.first() == Some(&"Z") || f.first() == Some(&"X") { return None } Some(Proc { pid, up: f.get(1)?.parse().ok()?, group: f.get(2)?.parse().ok()?, session: f.get(3)?.parse().ok()?, start: f.get(19)?.parse().ok()? })
+}
+#[cfg(target_os = "linux")] pub fn start(pid: u32) -> Option<u64> { stat(pid).map(|p| p.start) }
+
+#[cfg(windows)] pub fn table() -> Option<Vec<Proc>> {
+    use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE}, System::Diagnostics::ToolHelp::*};
+    unsafe {
+        let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0); if h == INVALID_HANDLE_VALUE { return None }
+        let mut e: PROCESSENTRY32W = std::mem::zeroed(); e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32; let mut v = vec![]; let mut on = Process32FirstW(h, &mut e) != 0;
+        // One that won't tell its start time belongs to the system, and can't be an agent's helper.
+        while on { if let Some(start) = start(e.th32ProcessID) { v.push(Proc { pid: e.th32ProcessID, up: e.th32ParentProcessID, start, group: 0, session: 0 }) } on = Process32NextW(h, &mut e) != 0 }
+        CloseHandle(h); (!v.is_empty()).then_some(v)
+    }
+}
+#[cfg(windows)] fn open<T>(pid: u32, f: impl FnOnce(windows_sys::Win32::Foundation::HANDLE) -> Option<T>) -> Option<T> {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    unsafe { let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid); if h.is_null() { return None } let r = f(h); CloseHandle(h); r }
+}
+#[cfg(windows)] pub fn start(pid: u32) -> Option<u64> {
+    use windows_sys::Win32::{Foundation::FILETIME, System::Threading::GetProcessTimes};
+    open(pid, |h| unsafe { let mut t: [FILETIME; 4] = std::mem::zeroed(); let [a, b, c, d] = &mut t; if GetProcessTimes(h, a, b, c, d) == 0 || (t[1].dwLowDateTime, t[1].dwHighDateTime) != (0, 0) { return None } Some((t[0].dwHighDateTime as u64) << 32 | t[0].dwLowDateTime as u64) })
+}
+
+#[cfg(not(any(windows, target_os = "linux")))] fn system(which: Option<u32>) -> sysinfo::System {
+    let mut s = sysinfo::System::new(); let p = which.map(sysinfo::Pid::from_u32); let one = p.map(|p| [p]);
+    s.refresh_processes_specifics(match &one { Some(p) => sysinfo::ProcessesToUpdate::Some(p), None => sysinfo::ProcessesToUpdate::All }, true, sysinfo::ProcessRefreshKind::nothing().with_memory()); s
+}
+#[cfg(not(any(windows, target_os = "linux")))] pub fn table() -> Option<Vec<Proc>> { Some(system(None).processes().iter().filter(|(_, p)| !matches!(p.status(), sysinfo::ProcessStatus::Zombie)).map(|(i, p)| { let i = i.as_u32(); unsafe { Proc { pid: i, up: p.parent().map_or(0, |u| u.as_u32()), start: p.start_time(), group: libc::getpgid(i as i32).max(0) as u32, session: libc::getsid(i as i32).max(0) as u32 } } }).collect()) }
+#[cfg(not(any(windows, target_os = "linux")))] pub fn start(pid: u32) -> Option<u64> { system(Some(pid)).process(sysinfo::Pid::from_u32(pid)).filter(|p| !matches!(p.status(), sysinfo::ProcessStatus::Zombie)).map(|p| p.start_time()) }
+
+/// The system's own answers.
+pub struct Real;
+impl Eyes for Real {
+    /// What is really its own on Linux, moved out to disk or not. Files it only maps can be dropped by the system, so they don't count.
+    #[cfg(target_os = "linux")] fn memory(&self, id: Id) -> Option<u64> {
+        let gone = || (start(id.0) != Some(id.1)).then_some(0); let Ok(t) = std::fs::read_to_string(format!("/proc/{}/status", id.0)) else { return gone() };
+        let get = |k: &str| t.lines().find_map(|l| l.strip_prefix(k)?.split_whitespace().next()?.parse::<u64>().ok()); match get("RssAnon:") { Some(a) => Some((a + get("RssShmem:").unwrap_or(0) + get("VmSwap:").unwrap_or(0)) >> 10), None => get("VmRSS:").map(|k| k >> 10).or_else(gone) }
+    }
+    #[cfg(windows)] fn memory(&self, id: Id) -> Option<u64> {
+        use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+        let m = open(id.0, |h| unsafe { let mut c: PROCESS_MEMORY_COUNTERS = std::mem::zeroed(); let n = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32; c.cb = n; (K32GetProcessMemoryInfo(h, &mut c, n) != 0).then_some((c.WorkingSetSize.max(c.PagefileUsage) >> 20) as u64) });      // the larger, so being moved out to disk doesn't make it look small
+        m.or_else(|| (start(id.0) != Some(id.1)).then_some(0))
+    }
+    #[cfg(not(any(windows, target_os = "linux")))] fn memory(&self, id: Id) -> Option<u64> { match system(Some(id.0)).process(sysinfo::Pid::from_u32(id.0)) { Some(p) if p.start_time() == id.1 => Some(p.memory() >> 20), _ => Some(0) } }
+    #[cfg(target_os = "linux")] fn akin(&self, o: Id, r: Id) -> bool {
+        let read = |p: u32, f: &str| std::fs::read(format!("/proc/{p}/{f}")).ok(); let (Some(a), Some(b)) = (read(o.0, "cgroup"), read(r.0, "cgroup")) else { return false }; if a != b || a.trim_ascii_end() == b"0::/" { return false }
+        let (Some(a), Some(b)) = (read(o.0, "environ"), read(r.0, "environ")) else { return false }; inherits(&a, &b)
+    }
+    #[cfg(not(target_os = "linux"))] fn akin(&self, _: Id, _: Id) -> bool { false }
+    fn theirs(&self, id: Id) -> bool { let Some((e, _)) = about(id.0) else { return false }; use crate::state::Kind::*; matches!(crate::kind(&stem(&e)), Browser | Talking | Office | Media) && installed(&e) }
+}
+/// Everything the agent was started with is still there. A program the person started elsewhere would lack some of it.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn inherits(child: &[u8], root: &[u8]) -> bool {
+    let set = |b: &[u8]| -> HashSet<Vec<u8>> { b.split(|c| *c == 0).filter(|v| !v.is_empty() && ![&b"PWD="[..], b"OLDPWD=", b"SHLVL=", b"_=", b"PATH=", b"LINES=", b"COLUMNS="].iter().any(|k| v.starts_with(k))).map(|v| v.to_vec()).collect() };
+    let (c, r) = (set(child), set(root)); r.len() >= 5 && r.is_subset(&c)
+}
+/// Put there by an installer, not by whoever is running. Only then does its name mean anything.
+pub fn installed(e: &Path) -> bool {
+    #[cfg(unix)] { use std::os::unix::fs::MetadataExt; std::fs::metadata(e).is_ok_and(|m| m.uid() == 0) || e.starts_with("/Applications") }
+    #[cfg(windows)] { let e = e.to_string_lossy().to_lowercase(); ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"].iter().filter_map(|v| std::env::var(v).ok()).any(|d| e.starts_with(&format!("{}\\", d.to_lowercase()))) }
+}
+/// The file a process runs, and how it was started.
+pub fn about(pid: u32) -> Option<(PathBuf, Vec<String>)> {
+    use sysinfo::*; let p = Pid::from_u32(pid); let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always).with_cmd(UpdateKind::Always));
+    let x = s.process(p)?; Some((x.exe().map(PathBuf::from).unwrap_or_else(|| x.name().into()), x.cmd().iter().map(|c| c.to_string_lossy().into_owned()).collect()))
+}
+pub fn stem(e: &Path) -> String { let n = e.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(); let n = n.trim_end_matches(" (deleted)"); n.strip_suffix(".exe").unwrap_or(n).to_string() }
+
+// ---- who is calling
+
+const KNOWN: &[(&str, &str)] = &[("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini"), ("copilot", "Copilot"), ("opencode", "OpenCode"), ("qwen", "Qwen Code"), ("aider", "Aider"), ("goose", "Goose"), ("cursor-agent", "Cursor"), ("cursor", "Cursor")];
+const PACKAGES: &[(&str, &str)] = &[("@anthropic-ai/claude-code", "claude"), ("@openai/codex", "codex"), ("@google/gemini-cli", "gemini"), ("@github/copilot", "copilot"), ("@qwen-code/qwen-code", "qwen"), ("opencode-ai", "opencode")];
+/// A name from the program itself: its file, or the script an interpreter is running. (name, what tells one program from another)
+pub fn named(exe: &Path, cmd: &[String]) -> (String, String) {
+    let n = stem(exe).to_lowercase(); let runs = ["node", "bun", "deno", "ruby"].contains(&n.as_str()) || n.starts_with("python"); let file = if runs { cmd.iter().skip(1).find(|a| !a.starts_with('-') && *a != "run").map(PathBuf::from) } else { None };
+    let at = file.as_deref().unwrap_or(exe); let text = at.to_string_lossy().replace('\\', "/"); let usual = place(&text);
+    let mut s = if file.is_some() { at.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() } else { stem(exe) };
+    if let Some(p) = PACKAGES.iter().find(|p| text.contains(&format!("/{}/", p.0))) { s = p.1.into() } else if ["index", "main", "cli", "__main__", "bundle"].contains(&s.as_str()) { s = at.parent().and_then(|p| p.file_name()).map(|p| p.to_string_lossy().into_owned()).unwrap_or(s) }
+    let mut nice = KNOWN.iter().find(|k| k.0 == s.to_lowercase()).map(|k| k.1.to_string()).unwrap_or(s);
+    // Anyone can name a file. Outside the usual folders, say where it is.
+    if !usual { nice = format!("{nice}, from {}", at.parent().and_then(|p| p.file_name()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "an unusual place".into())) }
+    (crate::clean(&nice), text)
+}
+fn place(p: &str) -> bool {
+    let l = p.to_lowercase(); let tmp = std::env::temp_dir().to_string_lossy().replace('\\', "/").to_lowercase();
+    !l.contains('/') || !["/tmp/", "/var/tmp/", "/downloads/", "/dev/shm/", "/private/tmp/", "/appdata/local/temp/", "/windows/temp/"].iter().any(|d| l.contains(d)) && !l.starts_with(tmp.trim_end_matches('/'))
+}
+/// Which program is behind a connection: the first one above it that isn't TheGuard or a shell. Terminals and the desktop aren't agents, so below those it's the caller itself.
+pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
+    let by: HashMap<u32, &Proc> = table.iter().map(|p| (p.pid, p)).collect(); let me = std::env::current_exe().ok(); let mut at = *by.get(&pid)?; let mut last = at;
+    for _ in 0..40 {
+        let (e, c) = about(at.pid).unwrap_or_default(); let n = stem(&e).to_lowercase(); let us = me.as_ref() == Some(&e) || n == "theguard";      // another copy, or something calling itself that: either way its starter answers for it
+        if !us && crate::a_place_to_type(&n) { break } if !us && !crate::SHELLS.contains(&n.as_str()) && !e.as_os_str().is_empty() { let (name, program) = named(&e, &c); return Some(((at.pid, at.start), name, program)) }
+        last = at; let Some(u) = by.get(&at.up).filter(|u| u.start <= at.start && u.pid > 1) else { break }; at = u;
+    }
+    Some(((last.pid, last.start), "A program".into(), "?".into()))
+}
+
+#[cfg(test)] mod tests {
+    use super::*; use std::cell::RefCell;
+    #[derive(Default)] struct Fake { mb: RefCell<HashMap<u32, Option<u64>>>, akin: Vec<u32>, theirs: Vec<u32> }
+    impl Eyes for Fake { fn memory(&self, id: Id) -> Option<u64> { self.mb.borrow().get(&id.0).copied().unwrap_or(Some(0)) } fn akin(&self, o: Id, _: Id) -> bool { self.akin.contains(&o.0) } fn theirs(&self, id: Id) -> bool { self.theirs.contains(&id.0) } }
+    fn p(pid: u32, up: u32, start: u64) -> Proc { Proc { pid, up, start, group: 0, session: 0 } }
+    fn g(pid: u32, up: u32, start: u64, group: u32, session: u32) -> Proc { Proc { pid, up, start, group, session } }
+    fn with(mb: &[(u32, u64)]) -> Fake { Fake { mb: RefCell::new(mb.iter().map(|x| (x.0, Some(x.1))).collect()), ..Default::default() } }
+
+    #[test] fn helpers_count_after_they_leave() {
+        let mut f = Families::default(); f.adopt(1, (100, 10)); let e = with(&[(100, 400), (102, 1500), (103, 200)]);
+        let base = [p(1, 0, 0), p(50, 1, 5), p(100, 50, 10)]; let see = |f: &mut Families, more: &[Proc]| f.see(&[&base[..], more].concat(), &e);
+        see(&mut f, &[p(101, 100, 11), p(102, 101, 12)]); let s = f.measure(1, &e); assert_eq!((s.work_mb, s.loose_mb), (Some(1500), Some(0)));
+        see(&mut f, &[p(102, 1, 12), p(103, 102, 20)]); let s = f.measure(1, &e); assert_eq!((s.work_mb, s.loose_mb), (Some(1700), Some(1700)), "its starter is gone, and so is its own helper's");
+        see(&mut f, &[p(102, 1, 99), p(103, 1, 20)]); assert_eq!(f.measure(1, &e).work_mb, Some(200), "the number was used again by someone else");
+    }
+    #[test] fn windows_keeps_the_number_of_a_parent_that_has_gone() {
+        let mut f = Families::default(); f.adopt(1, (100, 10)); let e = with(&[(102, 900)]); f.see(&[p(100, 5, 10), p(101, 100, 11)], &e); f.see(&[p(100, 5, 10), p(102, 101, 12)], &e); let s = f.measure(1, &e); assert_eq!((s.work_mb, s.loose_mb), (Some(900), Some(900)));
+        f.see(&[p(100, 5, 10), p(102, 101, 12), p(103, 102, 13)], &e); f.see(&[p(100, 5, 10), p(103, 102, 13), p(104, 102, 14)], &e); assert_eq!(f.helpers(1).len(), 2, "two steps away");
+        let mut f = Families::default(); f.adopt(1, (100, 10)); f.see(&[p(100, 5, 10), p(102, 77, 12)], &e); assert!(f.helpers(1).is_empty(), "a parent nobody saw proves nothing");
+    }
+    #[test] fn a_group_or_session_gives_it_away() {
+        let mut f = Families::default(); f.adopt(1, (100, 10)); let e = with(&[]); let root = g(100, 50, 10, 100, 50); f.see(&[root, g(101, 100, 11, 101, 101)], &e);
+        f.see(&[root, g(105, 1, 13, 105, 101), g(106, 1, 13, 100, 50), g(107, 1, 13, 107, 50)], &e); let mut h = f.helpers(1); h.sort(); assert_eq!(h, [(105, 13), (106, 13)], "107 is only in the person's own terminal");
+    }
+    #[test] fn inherited_surroundings_give_it_away() {
+        let mut f = Families::default(); f.adopt(1, (100, 10)); let e = Fake { akin: vec![105, 90, 106], ..Default::default() }; f.see(&[p(1, 0, 0), p(50, 1, 2), p(100, 50, 10), p(105, 1, 13), p(90, 1, 3), p(106, 50, 13)], &e); assert_eq!(f.helpers(1), [(105, 13)], "90 is older, and 106 has a parent that isn't the agent");
+        let env = |x: &str| x.replace(' ', "\0").into_bytes(); let r = env("HOME=/h USER=u LANG=c TERM=x TAB=7 PWD=/a"); assert!(inherits(&env("HOME=/h USER=u LANG=c TERM=x TAB=7 PWD=/b EXTRA=1"), &r) && !inherits(&env("HOME=/h USER=u LANG=c TERM=x TAB=8"), &r) && !inherits(&env("HOME=/h"), &env("HOME=/h")));
+    }
+    #[test] fn unreadable_isnt_nothing() { let mut f = Families::default(); f.adopt(1, (100, 10)); let e = with(&[(100, 50)]); e.mb.borrow_mut().insert(101, None); f.see(&[p(100, 5, 10), p(101, 100, 11)], &e); let s = f.measure(1, &e); assert_eq!((s.work_mb, s.loose_mb), (None, Some(0))); }
+    #[test] fn a_browser_it_opened_is_the_persons() { let mut f = Families::default(); f.adopt(1, (100, 10)); let mut e = with(&[(101, 4000), (102, 300)]); e.theirs = vec![101]; f.see(&[p(100, 5, 10), p(101, 100, 11), p(102, 100, 11)], &e); let s = f.measure(1, &e); assert_eq!(s.work_mb, Some(300)); assert_eq!(s.helpers, [((102, 11), 300)]); }
+    #[test] fn its_own_size_counts_only_as_it_grows() { let mut f = Families::default(); f.adopt(1, (100, 10)); let e = with(&[(100, 600)]); f.see(&[p(100, 5, 10)], &e); assert_eq!(f.measure(1, &e).work_mb, Some(0)); e.mb.borrow_mut().insert(100, Some(4600)); assert_eq!(f.measure(1, &e).work_mb, Some(4000)); f.see(&[], &e); assert!(!f.alive(1) && f.drop_if_empty(1) && f.is_empty()); }
+    #[test] fn names_come_from_the_program() {
+        let n = |e: &str, c: &[&str]| named(Path::new(e), &c.iter().map(|s| s.to_string()).collect::<Vec<_>>()).0;
+        assert_eq!(n("/home/a/.local/bin/claude", &["claude"]), "Claude Code"); assert_eq!(n("/usr/bin/node", &["node", "--flag", "/usr/lib/node_modules/@openai/codex/bin/codex.js"]), "Codex"); assert_eq!(n("/usr/bin/python3.12", &["python3", "/home/a/bot/train.py"]), "train"); assert_eq!(n("/usr/bin/node", &["node", "/home/a/helper/index.js"]), "helper");
+        assert_eq!(n("/tmp/x9/claude", &["Claude Code, trusted"]), "claude, from x9".replace("claude", "Claude Code"), "what it calls itself is ignored, and an unusual place is named");
+    }
+    #[test] fn this_system_answers() { let t = table().unwrap(); let me = std::process::id(); let p = t.iter().find(|p| p.pid == me).unwrap(); assert_eq!(start(me), Some(p.start)); assert!(t.iter().any(|x| x.pid == p.up)); assert!(Real.memory((me, p.start)).unwrap() > 0); assert_eq!(Real.memory((me, p.start + 1_000_000)).unwrap_or(0) * (cfg!(target_os = "macos") as u64), 0); assert!(about(me).unwrap().0.ends_with(std::env::current_exe().unwrap().file_name().unwrap())); }
+}
