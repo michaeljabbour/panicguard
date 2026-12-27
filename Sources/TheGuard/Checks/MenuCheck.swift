@@ -28,6 +28,13 @@ import TheGuardCore
         // What VoiceOver is told, asked the way VoiceOver asks.
         _ = actions(win); await rest(); let heard = actions(win)
         for (n, l) in [("Music, ", m.offer(.app("Music"))), ("CPU", m.offer(.reading(.cpu))), ("Camera", m.offer(.sense(.camera)))] { let want = l.filter(\.on).map(\.title), got = heard.first { $0.0.hasPrefix(n) }?.1 ?? []; say("VoiceOver: \(n.prefix { $0 != "," }) has everything on right-click, in order", got.filter(want.contains) == want) }
+        for s in [MenuState.Spot.app("Music"), .reading(.cpu), .sense(.camera)] {
+            m.hover = s; await soon("\(s): what it says stands beside the menu, not on it") {
+                guard let c = win.contentView, let k = win.childWindows?.first(where: \.isVisible) else { return false }; return k.frame.width > 100 && !k.frame.intersects(win.convertToScreen(c.convert(c.bounds, to: nil)))
+            }
+        }
+        if let i = CommandLine.arguments.firstIndex(of: "--picture"), i + 1 < CommandLine.arguments.count, let k = win.childWindows?.first { for (n, x) in [("menu", win), ("note", k)] { let t = Process(); t.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture"); t.arguments = ["-x", "-o", "-l\(x.windowNumber)", CommandLine.arguments[i + 1] + "/\(n).png"]; try? t.run(); t.waitUntilExit() } }
+        m.hover = nil; await soon("It goes when the pointer does") { win.childWindows?.contains(where: \.isVisible) != true }
         guard app.menuIsOpen else { return false }        // someone clicked elsewhere, which closes it, as it should
         await key(53); await key(53); try? await Task.sleep(for: .seconds(1)); say("Escape closes the menu", !app.menuIsOpen)
         offered = app.markMenu().items.compactMap { $0.representedObject as? String }; say("The mark: right-click offers what the table says", offered == ActionTable[.mark].more.map(\.rawValue))

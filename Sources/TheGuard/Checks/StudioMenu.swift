@@ -54,6 +54,8 @@ import TheGuardCore
         with(["grouped": grouped, "openGroups": "ai"]) { let m = MenuState(w); change(w, m); v = AnyView(MenuPanel(watch: w, state: m).clipShape(RoundedRectangle(cornerRadius: 14)).shadow(color: .black.opacity(0.2), radius: 16, y: 8)) }
         return v
     }
+    /// What pointing there says. On screen it has a window of its own, beside the menu.
+    @ViewBuilder static func note(_ s: Scene, _ at: MenuState.Spot) -> some View { if let n = MenuState(watch(s)).note(at) { NoteCard(note: n).fixedSize().finished().clipShape(RoundedRectangle(cornerRadius: 10)) } }
     /// The panel at the side, with these waiting, the last one newest.
     static func notices(_ names: [String], _ change: (Watch) -> Void = { _ in }) -> some View {
         let w = Watch(demo: true); for (i, n) in names.reversed().enumerated() { var a = alert(n); a.at = Date().addingTimeInterval(-[0, 70, 250, 550, 1200, 3700][i]); w.put(a) }; change(w)
@@ -81,7 +83,7 @@ import TheGuardCore
                 save(HStack(alignment: .top, spacing: 32) { menu(.calm); menu(.calm) { _, m in m.day = true }; menu(.calm) { w, _ in before(w) }; menu(.calm) { w, m in before(w); m.day = true }; menu(.calm) { w, m in before(w); m.sense = .keyboard; m.day = true } }, "listening")
                 save(HStack(alignment: .top, spacing: 32) { menu(.agent) { w, _ in w.open = "Music"; w.trend = rising(9.6) }; menu(.asks); menu(.alarm); menu(.strain) { _, m in m.sense = .screen; m.day = true } }, "states")
                 save(HStack(alignment: .top, spacing: 32) {
-                    menu(.calm) { _, m in m.hover = .app("Preview") }; menu(.calm) { _, m in m.hover = .app("Mail"); m.cursor = .app("Mail") }; menu(.calm) { _, m in m.key = true }; menu(.calm, grouped: true) { _, m in m.hover = .group(.developer); m.cursor = .group(.ai) }; menu(.calm) { _, m in m.hover = .reading(.gpu); m.cursor = .sense(.camera) }
+                    menu(.calm, grouped: true) { _, m in m.opened = ["ai", "work", "developer", "creative"] }; menu(.calm) { _, m in m.hover = .app("Preview") }; note(.calm, .app("Preview")); menu(.calm) { _, m in m.hover = .app("Mail"); m.cursor = .app("Mail") }; menu(.calm) { _, m in m.key = true }; menu(.calm, grouped: true) { _, m in m.hover = .group(.developer); m.cursor = .group(.ai) }; menu(.calm) { _, m in m.hover = .reading(.gpu); m.cursor = .sense(.camera) }
                 }, "actions")
                 let w = Watch(demo: true), held = watch(.paused)
                 save(HStack(alignment: .top, spacing: 32) {

@@ -40,7 +40,7 @@ struct MenuBody: View {
             scrolling(rows).zIndex(1)
             if let v = watch.newer { Button { NSWorkspace.shared.open(Updates.page) } label: { Label("Version \(v) is available", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
             footer.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 9)
-        }.font(.system(size: 13)).background(Ground(color: NSColor(p.ground), dark: p.finish.isDark)).animation(settle, value: state.key).animation(settle, value: state.day)
+        }.font(.system(size: 13)).background(Ground(color: NSColor(p.ground), dark: p.finish.isDark)).background(Beside(note: state.hover.flatMap(state.note), palette: p) { state.hover.flatMap(state.beside) }).animation(settle, value: state.key).animation(settle, value: state.day)
     }
 
     // MARK: the top
@@ -92,7 +92,6 @@ struct MenuBody: View {
         }.buttonStyle(.plain).overlay(ring(s)).onHover { state.point(at: $0 ? s : nil) }
             .accessibilityLabel(name).accessibilityValue(state.says(s) + (g == .green ? "" : ", needs attention")).accessibilityAddTraits(on ? .isSelected : [])
             .offers({ state.offer(s) }) { state.anchor(s, $0) }
-            .overlay(alignment: .bottomLeading) { if state.hover == s, let n = state.note(s) { NoteCard(note: n).fixedSize().offset(x: s == .heat ? -170 : s == .reading(.gpu) ? -130 : 0, y: n.height + 4) } }
     }
 
     /// On rust, the lighter tile would leave brass too faint to read, so there the tile is darker instead.
@@ -110,7 +109,6 @@ struct MenuBody: View {
                             .background(filled ? p.ink : x == s ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                     }.buttonStyle(.plain).overlay(ring(spot, 7).padding(-1)).onHover { state.point(at: $0 ? spot : nil) }
                         .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == s ? .isSelected : []).offers({ state.offer(spot) }) { state.anchor(spot, $0) }
-                        .overlay(alignment: .bottomLeading) { if state.hover == spot, let n = state.note(spot) { NoteCard(note: n).fixedSize().offset(x: -4, y: n.height + 4) } }
                 }
                 Button { state.click(.who) } label: {
                     HStack(spacing: 4) {
@@ -161,16 +159,10 @@ struct MenuBody: View {
             ForEach(rows) { row($0).padding(.top, $0.lead).padding(.bottom, $0.gap).id($0.spot).transition(still ? .identity : .opacity) }
         }.padding(.top, rows.isEmpty ? 0 : 4).padding(.bottom, 2).frame(width: MenuPanel.width, height: h, alignment: .top)
             .background(alignment: .topLeading) { LineField(lines: lines(rows), model: state.lines, visible: watch.popoverOpen).frame(width: MenuPanel.width, height: h) }
-            .background(alignment: .topLeading) { ForEach(MenuState.trays(rows)) { t in RoundedRectangle(cornerRadius: 10).fill(p.wash).frame(width: MenuPanel.width - 16, height: t.height).offset(x: 8, y: t.top).transition(still ? .identity : .opacity) } }
-            .overlay(alignment: .topLeading) { note(rows, h) }
+            .background(alignment: .topLeading) { ZStack(alignment: .topLeading) { ForEach(MenuState.trays(rows)) { t in      // without a stack of their own, macOS centers them on each other
+                 GroupTray().frame(width: MenuPanel.width - 16, height: t.height).offset(x: 8, y: t.top).transition(still ? .identity : .opacity) } } }
             .contentShape(Rectangle()).onContinuousHover { if case .active(let q) = $0 { state.move(q, rows) } else { state.move(nil, rows) } }
             .animation(settle, value: rows.map { "\($0.id)\(Int($0.height))" })
-    }
-    /// Under the line it explains, or above the row if there's no room under it. Never on it.
-    @ViewBuilder private func note(_ rows: [MenuState.Row], _ h: Double) -> some View {
-        if let s = state.hover, let r = rows.first(where: { r in r.spot == s || { if case .pause(let n) = s { return r.spot == .app(n) }; return false }() }), let n = state.note(s) {
-            NoteCard(note: n).frame(width: MenuPanel.width - 32).offset(x: 16, y: MenuNote.top(r, n, h)).transition(.opacity)
-        }
     }
     private func lines(_ rows: [MenuState.Row]) -> [LineSpec] {
         var out: [LineSpec] = []

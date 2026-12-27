@@ -143,10 +143,14 @@ import XCTest
         }
         m.grouped = false; XCTAssertTrue(m.rows().allSatisfy { $0.inset == 0 && $0.gap == 0 })
     }
-    /// Never on the row it explains, whichever row that is.
-    func testTheNoteNeverCoversItsRow() {
-        for scene in StudioMenu.Scene.allCases { for kinds in [false, true] { let (_, m) = menu(scene); m.grouped = kinds; m.opened = Set(AppGroup.allCases.map(\.rawValue)); let r = m.rows(), h = r.last!.top + r.last!.height + 2
-            for x in r { guard let n = m.note(x.spot) else { continue }; let y = MenuNote.top(x, n, h); XCTAssertTrue(y >= x.top + x.height || y + n.height <= x.top, "\(scene) \(x.id)"); XCTAssertTrue(n.hint.contains("Click") && n.hint.contains("Right-click")) } } }
+    /// Beside the menu, never on it, wherever the menu is and whichever row it's about.
+    func testTheNoteNeverCoversTheMenu() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 875), size = CGSize(width: 330, height: 80)
+        for x in [0.0, 200, 700, 1124] { for y in stride(from: 60.0, through: 840, by: 60) {
+            let menu = CGRect(x: x, y: 50, width: 316, height: 820), at = CGRect(origin: Beside.place(size, menu: menu, row: CGRect(x: x, y: y, width: 316, height: 36), screen: screen), size: size)
+            XCTAssertFalse(at.intersects(menu), "\(x) \(y)"); XCTAssertTrue(screen.contains(at), "\(x) \(y)")
+        } }
+        for scene in StudioMenu.Scene.allCases { for kinds in [false, true] { let (_, m) = menu(scene); m.grouped = kinds; m.opened = Set(AppGroup.allCases.map(\.rawValue)); for x in m.rows() { guard let n = m.note(x.spot) else { continue }; XCTAssertTrue(n.hint.contains("Click") && n.hint.contains("Right-click")) } } }
     }
     func testANoteWaitsAThirdOfASecond() { let (_, m) = menu(.calm); m.point(at: .app("Mail")); wait(0.2); XCTAssertNil(m.hover); wait(0.25); XCTAssertEqual(m.hover, .app("Mail")); m.point(at: nil); wait(0.2); XCTAssertNil(m.hover) }
     func testCrossingALinePlucksItAndPassingBesideItDoesNot() {

@@ -45,9 +45,41 @@ struct SoftButton: ButtonStyle {
     }
 }
 
-enum MenuNote {
-    /// Where the note goes in the list: under the row's line, or above the row when the list ends too soon.
-    static func top(_ r: MenuState.Row, _ n: Note, _ list: Double) -> Double { r.top + r.height + 3 + n.height > list + 40 ? r.top - n.height - 3 : r.top + r.height + 3 }
+/// Shows what you point at beside the menu, level with it. It never lies on the menu, so it can't hide what you're reading.
+struct Beside: NSViewRepresentable {
+    let note: Note?, palette: Palette, from: () -> NSView?
+    static let gap = 10.0
+    /// On the left, or on the right when there's no room there. Always on the screen. Measured from the bottom, as macOS does.
+    static func place(_ size: CGSize, menu: CGRect, row: CGRect, screen: CGRect) -> CGPoint {
+        let left = menu.minX - gap - size.width, right = menu.maxX + gap
+        return CGPoint(x: left >= screen.minX + 4 || right + size.width > screen.maxX - 4 ? left : right, y: min(max(row.maxY - size.height, screen.minY + 4), screen.maxY - size.height - 4))
+    }
+    final class V: NSView {
+        private var card: NSPanel?
+        override func viewWillMove(toWindow w: NSWindow?) { if w == nil { hide() } }
+        func hide() { if let c = card { c.parent?.removeChildWindow(c); c.orderOut(nil) }; card = nil }
+        func show(_ n: Note, _ p: Palette, _ row: NSView?) {
+            guard let w = window, w.isVisible, let c = w.contentView, let row, row.window === w, let s = w.screen else { return hide() }
+            let v = NSHostingView(rootView: NoteCard(note: n).fixedSize().environment(\.palette, p).foregroundStyle(p.ink).environment(\.colorScheme, p.finish.isDark ? .dark : .light)), size = v.fittingSize
+            let k = card ?? { let k = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true); k.isOpaque = false; k.backgroundColor = .clear; k.hasShadow = true; k.ignoresMouseEvents = true; k.isReleasedWhenClosed = false; k.animationBehavior = .none; k.setAccessibilityElement(false); return k }()
+            k.contentView = v
+            k.setFrame(CGRect(origin: Beside.place(size, menu: w.convertToScreen(c.convert(c.bounds, to: nil)), row: w.convertToScreen(row.convert(row.bounds, to: nil)), screen: s.visibleFrame), size: size), display: true); k.invalidateShadow()
+            if card == nil { card = k; w.addChildWindow(k, ordered: .above) }
+        }
+    }
+    func makeNSView(context: Context) -> V { V() }
+    func updateNSView(_ v: V, context: Context) { let n = note, p = palette, f = from; DispatchQueue.main.async { if let n { v.show(n, p, f()) } else { v.hide() } } }
+    static func dismantleNSView(_ v: V, coordinator: ()) { v.hide() }
+}
+
+/// What an open group lies on: a bar for its name, and a lighter field for its apps. Several open at once stay apart.
+struct GroupTray: View {
+    @Environment(\.palette) private var p
+    var body: some View {
+        RoundedRectangle(cornerRadius: 10).fill(p.wash)
+            .overlay(alignment: .top) { UnevenRoundedRectangle(topLeadingRadius: 10, topTrailingRadius: 10).fill(p.wash).frame(height: 34) }
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.edge))
+    }
 }
 
 struct NoteCard: View {
@@ -58,7 +90,7 @@ struct NoteCard: View {
             ForEach(note.lines, id: \.text) { l in HStack(spacing: 10) { Glimpse(note: l.sign).frame(width: 34, height: 14); Text(l.text).lineLimit(1) }.frame(height: 20) }
             Text(note.hint).font(.system(size: 12)).foregroundStyle(p.quiet).lineLimit(1).padding(.top, 3).frame(height: 21)
         }.font(.system(size: 12.5)).padding(.horizontal, 12).padding(.vertical, 9.5).frame(maxWidth: .infinity, alignment: .leading)
-            .background(p.card, in: RoundedRectangle(cornerRadius: 10)).shadow(color: .black.opacity(0.28), radius: 12, y: 6).allowsHitTesting(false).accessibilityHidden(true)      // VoiceOver already heard it from the row
+            .background(p.card, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.edge)).allowsHitTesting(false).accessibilityHidden(true)      // VoiceOver already heard it from the row
     }
 }
 

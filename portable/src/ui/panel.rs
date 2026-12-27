@@ -7,7 +7,7 @@ impl State { pub fn new(_: &Settings) -> State { State { by: By::Memory, app: No
 const CAP: usize = 9;
 const W: f32 = 316.0;
 /// How far in an app sits inside an open group, and the space before and after the group's tray.
-const STEP: f32 = 20.0; const LEAD: f32 = 8.0; const AFTER: f32 = 14.0;
+const STEP: f32 = 20.0; const LEAD: f32 = 10.0; const AFTER: f32 = 20.0;
 
 /// One part of the list, and how tall it is.
 enum Row { App(AppView, Option<Kind>), Cord(Kind, Vec<AppView>), More(usize) }
@@ -109,14 +109,14 @@ impl Ui {
         let o = ui.max_rect().min; let rows = self.rows(); let total = self.v.now.total_mb; let gb = |m: u64| m as f32 / 1024.0;
         let thick = |a: &AppView| lines::width(gb(a.memory_mb), gb(total)); let tall = |s: &Self, r: &Row| match r { Row::App(a, _) => 36.0 + (thick(a) - 7.0).max(0.0) + if s.panel.app.as_ref() == Some(&a.name) { 128.0 } else { 0.0 }, Row::Cord(..) => 36.0, Row::More(_) => 32.0 };
         let inside = |i: usize| matches!(rows.get(i), Some(Row::App(_, Some(_)))); let begins = |i: usize| matches!(rows[i], Row::Cord(..)) && inside(i + 1); let ends = |i: usize| inside(i) && !inside(i + 1);
-        let lead = |i: usize| if begins(i) && i > 0 && !ends(i - 1) { LEAD } else { 0.0 }; let after = |i: usize| if ends(i) { AFTER } else { 0.0 };
+        let lead = |i: usize| if !begins(i) || i > 0 && ends(i - 1) { 0.0 } else if i == 0 { LEAD / 2.0 } else { LEAD }; let after = |i: usize| if ends(i) { AFTER } else { 0.0 };
         let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 50.0).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r)); inner.set_clip_rect(r.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical().max_height(view).auto_shrink([false, false]).scroll_bar_visibility(if full > view + 1.0 { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden }).show(&mut inner, |ui| {
             let (space, _) = ui.allocate_exact_size(vec2(W, full), Sense::hover()); let mut top = 4.0; let mut order: Vec<Id> = vec![]; let mut cord = None; let shown = self.shown;
             for (i, row) in rows.iter().enumerate() {
-                // An open group is a tray: its name on top, and its apps set in under it.
-                top += lead(i); if begins(i) { let n = rows[i + 1..].iter().take_while(|r| matches!(r, Row::App(_, Some(_)))).count(); let high: f32 = rows[i..=i + n].iter().map(|r| tall(self, r)).sum(); ui.painter().rect_filled(Rect::from_min_size(space.min + vec2(8.0, top - 2.0), vec2(W - 16.0, high + 10.0)), 10.0, self.c.wash); }
+                // An open group is a tray: a bar for its name, and a lighter field with its apps set in. Several open at once stay apart.
+                top += lead(i); if begins(i) { let n = rows[i + 1..].iter().take_while(|r| matches!(r, Row::App(_, Some(_)))).count(); let high: f32 = rows[i..=i + n].iter().map(|r| tall(self, r)).sum(); let t = Rect::from_min_size(space.min + vec2(8.0, top - 2.0), vec2(W - 16.0, high + 10.0)); ui.painter().rect_filled(t, 10.0, self.c.wash); ui.painter().rect_filled(Rect::from_min_size(t.min, vec2(t.width(), 34.0)), egui::CornerRadius { nw: 10, ne: 10, sw: 0, se: 0 }, self.c.wash); ui.painter().rect_stroke(t, 10.0, Stroke::new(1.0, self.c.edge), StrokeKind::Inside); }
                 let h = tall(self, row); let key = match row { Row::App(a, _) => a.name.clone(), Row::Cord(k, _) => format!("kind {k:?}"), Row::More(_) => "more".into() }; let id = lines::id(&key);
                 let ty = if self.still { top } else { ctx.animate_value_with_time(Id::unique(("top", &key)), top, 0.18) }; let r = Rect::from_min_size(space.min + vec2(0.0, ty), vec2(W, h));
                 match row {

@@ -84,13 +84,13 @@ struct Note: Equatable {
         let m = by, total = Double(max(1, watch.totalMB)) / 1024; var out: [Row] = [], y = 4.0
         func rank(_ l: [AppLoad]) -> [AppLoad] { l.sorted { a, b in a.paused != b.paused ? a.paused : (m.of(a), a.memory_mb, b.name) > (m.of(b), b.memory_mb, a.name) } }     // paused ones are waiting for an answer
         func add(_ a: AppLoad, _ from: Double? = nil, last: Bool = false) {
-            let w = Lines.width(gb: Double(a.memory_mb) / 1024, total: total), x = max(0, w - 7), open = isOpen(a), h = 36 + x + (open ? 114 + Self.high(story(a), from == nil ? 0 : Self.step) : 0), gap = last ? 14.0 : 0
+            let w = Lines.width(gb: Double(a.memory_mb) / 1024, total: total), x = max(0, w - 7), open = isOpen(a), h = 36 + x + (open ? 114 + Self.high(story(a), from == nil ? 0 : Self.step) : 0), gap = last ? 20.0 : 0
             out.append(Row(kind: .app(a), id: a.name, top: y, height: h, line: y + (open ? 86 : 32) + x / 2, width: w, load: max(a.cpu_percent, a.gpu_percent), start: from, inset: from == nil ? 0 : Self.step, gap: gap)); y += h + gap
         }
         if grouped {
             let kinds = Dictionary(grouping: watch.apps) { AppGroup.of($0.name, path: $0.bundlePath) }, sum = kinds.mapValues { $0.reduce(0) { $0 + m.of($1) } }
             for g in kinds.keys.sorted(by: { a, b in (a == .system ? 0 : 1, sum[a]!, b.rawValue) > (b == .system ? 0 : 1, sum[b]!, a.rawValue) }) {
-                let l = rank(kinds[g]!), open = opened.contains(g.rawValue), lead = open && !out.isEmpty && out.last?.gap == 0 ? 8.0 : 0; y += lead; let at = y + 32
+                let l = rank(kinds[g]!), open = opened.contains(g.rawValue), lead = !open || out.last.map { $0.gap > 0 } == true ? 0 : out.isEmpty ? 5.0 : 10.0; y += lead; let at = y + 32
                 out.append(Row(kind: .group(g, l, open), id: "g:" + g.rawValue, top: y, line: at, width: 1.1, load: l.map { max($0.cpu_percent, $0.gpu_percent) }.max() ?? 0, lead: lead)); y += 36
                 if open { for a in l { add(a, at, last: a.name == l.last?.name) } }
             }
@@ -127,7 +127,7 @@ struct Note: Equatable {
         case .access: NSWorkspace.shared.open(shown.settings)
         case .key: key.toggle()
         case .kinds: grouped.toggle()
-        case .group(let g): opened.formSymmetricDifference([g.rawValue])
+        case .group(let g): hover = nil; opened.formSymmetricDifference([g.rawValue])
         case .app(let n): if let a = app(n) { hover = nil; watch.look(at: a) }
         case .pause(let n): if let a = app(n), a.paused || a.can_pause { watch.toggle(a) }
         case .more: more.toggle()
@@ -157,6 +157,8 @@ struct Note: Equatable {
         }
     }
     func view(_ s: Spot) -> NSView? { anchors[s]?() }
+    /// What a note stands level with. A pause button belongs to its app's row.
+    func beside(_ s: Spot) -> NSView? { if case .pause(let n) = s { return view(.app(n)) }; return view(s) }
     func anchor(_ s: Spot, _ v: RightClick.V) { anchors[s] = { [weak v] in v } }
 
     // MARK: point
