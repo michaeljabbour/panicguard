@@ -46,12 +46,21 @@ final class Scratch: UserDefaults {
             say("first run: nothing is saved or switched on before Start", saved() == 0 && asked.isEmpty)
             w.close(); await wait(); say("first run: closing it changes nothing", saved() == 0 && asked.isEmpty)
             (m, w) = open(); m.step = 2; await wait(2.5); say("first run: the felt comes down", m.held); let up = await press("Let go"); say("first run: and can be lifted", up && !m.held)
+            m.step = 1; await wait(); var rang = 0; let o = NotificationCenter.default.addObserver(forName: LineField.touched, object: nil, queue: nil) { _ in MainActor.assumeIsolated { rang += 1 } }
+            for y in stride(from: 40.0, through: 180, by: 10) {      // the pointer, coming down across all five lines
+                guard let e = NSEvent.mouseEvent(with: .mouseMoved, location: NSPoint(x: 150, y: 456 - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) else { break }
+                func tell(_ v: NSView) { if v is Pointer.V { v.mouseMoved(with: e) }; v.subviews.forEach(tell) }; w.contentView.map(tell); await wait(0.03)
+            }
+            NotificationCenter.default.removeObserver(o); say("first run: running the pointer across touches each line, \(rang) of 5", rang == 5)
             m.step = 3; await wait(); allow = false; let s = await press("Start")
             say("first run: if macOS says no to login, it says so and stays", s && asked == [true] && m.problem != nil && w.isVisible && d.bool(forKey: "welcomed")); let done = await press("Done"); say("first run: Done closes it", done && !w.isVisible)
             d.held = [:]; asked = []; allow = true; (m, w) = open(); m.step = 3; await wait(); let t = await press("Start")
             say("first run: Start saves, opens at login, and closes", t && asked == [true] && d.bool(forKey: "welcomed") && saved() == 1 && !w.isVisible)
             d.held = [:]; asked = []; d.set("ask", forKey: "agentsPause"); (m, w) = open(true, false); m.step = 3; await wait(); _ = await press("Start")
             say("upgrading: what was chosen before stays", asked.isEmpty && d.string(forKey: "agentsPause") == "ask" && saved() == 2)
+        case "touch":       // for a hand, or a program with a pointer: says each time a line is touched, for a minute
+            let m = Welcome(Scratch(), upgrading: false, login: false) { _ in true }, w = Welcome.window(m); m.step = 1; w.orderFrontRegardless()
+            let o = NotificationCenter.default.addObserver(forName: LineField.touched, object: nil, queue: nil) { _ in print("touched"); fflush(stdout) }; await wait(60); NotificationCenter.default.removeObserver(o)
         case "stuck": await wait(6); sleep(60)
         default:
             let s = Studio.panelWatch(.calm, paused: how != "farewell"), w = AppDelegate.watch; w.apps = s.apps; w.reading = s.reading; w.paused = s.paused
