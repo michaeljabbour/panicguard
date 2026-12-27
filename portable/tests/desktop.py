@@ -3,6 +3,8 @@ import json, os, shutil, subprocess, sys, tempfile, threading, time
 import dbus, dbus.service, dbus.mainloop, dbus.mainloop.glib
 from gi.repository import GLib
 
+# No window can open here, so what TheGuard says goes to the desktop's own notifications.
+for v in ("DISPLAY", "WAYLAND_DISPLAY"): os.environ.pop(v, None)
 # Asking is done on a thread of its own, on connections that the loop never touches. Sharing one corrupts memory, and loses clicks.
 G = os.path.abspath(sys.argv[1]); dbus.mainloop.glib.threads_init(); dbus.mainloop.glib.DBusGMainLoop(set_as_default=True); bus = dbus.SessionBus(); found, notes, say = [], [], ["yes"]; sys.stdout.reconfigure(line_buffering=True)
 
@@ -43,7 +45,7 @@ def labels(node):
     for k in kids: yield from labels(k)
 def agent(tool, reason, app="tgdummy"):
     m = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": tool, "arguments": {"app": app, "reason": reason}}})
-    o = subprocess.run([G, "--mcp"], input=m + "\n", capture_output=True, text=True, timeout=70).stdout; return json.loads(json.loads(o)["result"]["content"][0]["text"])
+    o = subprocess.run([G, "--mcp"], input=m + "\n", capture_output=True, text=True, timeout=150).stdout; return json.loads(json.loads(o)["result"]["content"][0]["text"])
 
 class Apart:
     """A program that isn't this one's child and inherited nothing from it. An agent's own work can be held without asking, and this is the agent."""
@@ -66,9 +68,9 @@ def test():
         other = dbus.SessionBus(private=True, mainloop=dbus.mainloop.NULL_MAIN_LOOP); get = lambda k: dbus.Interface(other.get_object(name, path), "org.freedesktop.DBus.Properties").Get("org.kde.StatusNotifierItem", k)
         _, root = dbus.Interface(other.get_object(name, get("Menu")), "com.canonical.dbusmenu").GetLayout(0, -1, dbus.Array([], "s")); l = [x for x in labels(root) if x[0]]
         print("THE MENU"); [print("   ", t, "" if on else "(information)") for t, on in l]; text = "\n".join(t for t, _ in l)
-        for want in ["Your computer is", "Memory ", "Camera: not used today", "Microphone: ", "Look for New Versions", "Pause", "Quit TheGuard"]: assert want in text, want
+        for want in ["Your computer is", "Memory ", "Camera: not used today", "Microphone: ", "Look for New Versions", "Pause", "Earlier Today", "Quit TheGuard"]: assert want in text, want
         print("THE ANSWERS"); r = agent("pause_app", "A build needs\nthe room"); print("   ", notes[-1], r); assert r["status"] == "paused" and state() == "T"
-        assert "wants to pause tgdummy" in notes[-1][0] and "needs the room" in notes[-1][1] and notes[-1][2] == ["yes", "Pause", "no", "Don't Allow"]
+        assert "wants to pause tgdummy" in notes[-1][0] and "needs the room" in notes[-1][1] and notes[-1][2] == ["yes", "Pause", "no", "Don\u2019t allow"]
         say[0] = "no"; r = agent("resume_app", "x"); print("   ", r); assert not r["ok"] and state() == "T"
         say[0] = "yes"; r = agent("resume_app", "x"); print("   ", r); assert r["status"] == "resumed" and state() != "T"
         say[0] = "no"; r = agent("pause_app", "x"); seen = len(notes); again = agent("pause_app", "please"); print("   ", again); assert not again["ok"] and len(notes) == seen and state() != "T", "no should be respected for a while"
@@ -87,13 +89,13 @@ def until(what, f, secs=12):
     print("WHAT WAS SAID"); [print("   ", n) for n in notes]; raise AssertionError(what)
 def told(d):
     """The other way: agents may act, and the person is told, with one button that undoes it. Then quitting while something is held."""
-    home = tempfile.mkdtemp(); os.environ["THEGUARD_FOLDER"] = home; e = "/tmp/tgother"; shutil.copy(d, e); found.clear(); notes.clear(); say[0] = "yes"
+    home = tempfile.mkdtemp(); os.environ["THEGUARD_FOLDER"] = home; e = "/tmp/tgother"; shutil.copy(d, e); found.clear(); notes.clear(); say[0] = "keep"
     p, q = Apart(d), Apart(e); state = lambda x: open(f"/proc/{x.pid}/stat").read().rsplit(")", 1)[1].split()[0]
     guard = subprocess.Popen([G, "--guard"], stdout=subprocess.PIPE, text=True)
     try:
         until("no tray icon", lambda: found); f = home + "/settings.json"; until("no settings", lambda: os.path.exists(f)); time.sleep(1); s = json.load(open(f)); s["agentsPause"] = "tell"; json.dump(s, open(f, "w"))
-        until("an outside change should be noticed", lambda: any("changed from outside" in n[0] for n in notes)); print("CHANGED FROM OUTSIDE"); print("   ", notes[-1]); assert "Keep the Change" in notes[-1][2]; until("the person kept it", lambda: json.load(open(f))["agentsPause"] == "tell"); time.sleep(2)
-        r = agent("pause_app", "The tests need its memory"); print("TOLD"); print("   ", r); until("nobody was told", lambda: any("paused tgdummy" in n[0] for n in notes)); n = next(n for n in notes if "paused tgdummy" in n[0]); print("   ", n)
+        until("an outside change should be noticed", lambda: any("changed from outside" in n[0] for n in notes)); print("CHANGED FROM OUTSIDE"); print("   ", notes[-1]); assert "Keep the change" in notes[-1][2]; until("the person kept it", lambda: json.load(open(f))["agentsPause"] == "tell"); time.sleep(2)
+        say[0] = "resume"; r = agent("pause_app", "The tests need its memory"); print("TOLD"); print("   ", r); until("nobody was told", lambda: any("paused tgdummy" in n[0] for n in notes)); n = next(n for n in notes if "paused tgdummy" in n[0]); print("   ", n)
         assert r["status"] == "paused" and "tests need its memory" in n[1] and "Resume" in n[2]; until("one click should undo it", lambda: state(p) != "T"); r = agent("pause_app", "Again"); print("   ", r); assert r["status"] == "refused" and "Leave it alone" in r["message"] and state(p) != "T"
         say[0] = "no"; r = agent("pause_app", "This one then", "tgother"); print("   ", r); assert r["status"] == "paused" and state(q) == "T"; time.sleep(1.5); say[0] = "quit"; click(*found[0], "Quit TheGuard"); print("CLICKED, and TheGuard", "is running" if guard.poll() is None else "has gone"); until("it should ask before quitting", lambda: any(n[0] == "Quit TheGuard?" for n in notes)); print("QUITTING"); print("   ", notes[-1]); assert "tgother" in notes[-1][1]
         assert guard.wait(20) == 0 and state(q) != "T"

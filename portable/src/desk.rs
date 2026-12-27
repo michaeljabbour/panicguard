@@ -1,8 +1,8 @@
-//! The parts that touch the desktop: notifications with buttons, and the tray menu. Both use what the system already has.
+//! The parts that touch the desktop: the tray menu, what is in front, opening at login, and the desktop's own notifications for when no window can open.
 use crate::ui::{wire, Tab, Which};
 use serde_json::Value;
-#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, /** Keep what was changed from outside, or put it back. */ Outside(bool), Quit }
-#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool, pub outside: bool }
+#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, /** Keep what was changed from outside, or put it back. */ Outside(bool), /** Moves the keyboard to the open notice. */ Notice, Earlier, Feedback, Quit }
+#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool, pub outside: bool, pub waiting: bool }
 impl Menu {
     pub fn from(s: &Value, privacy: Vec<String>, agents: Vec<&'static str>) -> Menu {
         let t = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -12,7 +12,7 @@ impl Menu {
                 let dot = match (a["paused"] == true, a["rag"].as_str()) { (true, _) => "\u{23f8}", (_, Some("red")) => "\u{1f6d1}", (_, Some("amber")) => "\u{1f536}", _ => "\u{1f7e2}" };      // a shape each, not only a colour
                 let busy = a["cpu_percent"].as_u64().unwrap_or(0); let fig = if busy >= 50 { format!("{busy}% CPU") } else { size(a["memory_mb"].as_u64().unwrap_or(0)) };
                 let who = a["paused_by"].as_str().map(|w| format!(", paused by {w}")).unwrap_or_default();
-                (t(&a["name"]), format!("{dot} {}   {fig}{who}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true, outside: false }
+                (t(&a["name"]), format!("{dot} {}   {fig}{who}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true, outside: false, waiting: false }
     }
 }
 /// Apps you can act on come first. System services only earn a place when they're heavy, plus the top two so nothing big is hidden.
@@ -21,6 +21,8 @@ fn pick(s: &Value) -> Vec<&Value> {
     let mut fixed = 0; let locked = all.iter().copied().filter(|a| !mine(a) && { fixed += 1; fixed <= 2 || a["rag"] != "green" }).take(5).collect::<Vec<_>>();
     all.iter().copied().filter(mine).take(8).chain(locked).collect()
 }
+/// What was said, and saying something back. Going to a notice is there while one waits.
+fn talk(m: &Menu) -> Vec<(&'static str, Act)> { let mut v = vec![]; if m.waiting { v.push((if cfg!(windows) { "Go to the Notice (Ctrl+Alt+Win+G)" } else { "Go to the Notice" }, Act::Notice)) } v.push(("Earlier Today", Act::Earlier)); if wire::able() { v.push(("Send Feedback", Act::Feedback)) } v }
 /// What the windows add to the menu, when windows can open here. Without them the menu does everything, as it always has.
 fn doors() -> Vec<(&'static str, Which)> { if wire::able() { vec![("Open TheGuard", Which::Panel), ("Console", Which::Console(Tab::Now)), ("Settings", Which::Console(Tab::Settings))] } else { vec![] } }
 fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octagon, so it reads without colour
@@ -61,7 +63,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             if self.m.outside { v.push(say("TheGuard's rules were changed from outside")); v.push(act("Put Them Back".into(), Act::Outside(false))); v.push(act("Keep the Change".into(), Act::Outside(true))) }
             if let Some(n) = &self.m.version { v.push(act(format!("Version {n} is available"), Act::Update)) }
             v.push(act(format!("{}Look for New Versions", if self.m.updates { "\u{2713} " } else { "" }), Act::Updates));
-            v.push(act("Open System Monitor".into(), Act::Monitor)); v.push(act("Quit TheGuard".into(), Act::Quit)); v
+            v.extend(talk(&self.m).into_iter().map(|(l, a)| act(l.into(), a))); v.push(act("Open System Monitor".into(), Act::Monitor)); v.push(act("Quit TheGuard".into(), Act::Quit)); v
         }
     }
     pub struct Tray(ksni::blocking::Handle<T>);
@@ -85,7 +87,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 #[cfg(windows)] mod imp {
     use super::*; use std::{sync::mpsc::{channel, Sender}, time::{Duration, Instant}, collections::HashMap};
     use tauri_winrt_notification::{Toast, Scenario}; use tray_icon::{menu::{Menu as M, MenuEvent, MenuId, MenuItem, PredefinedMenuItem as Sep, Submenu}, Icon, TrayIcon, TrayIconBuilder};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT, WM_HOTKEY};
     /// Windows shows the name registered here. Without it, alerts would say they're from PowerShell.
     fn id() -> &'static str {
         let ok = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(r"Software\Classes\AppUserModelId\TheGuard").and_then(|k| k.0.set_value("DisplayName", &"TheGuard")).is_ok();
@@ -93,14 +95,18 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
     }
     pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> {
         let (tx, rx) = channel(); let gone = tx.clone();
-        let mut t = Toast::new(id()).title(title).text1(body).scenario(Scenario::Reminder);
+        let mut t = hush(Toast::new(id())).title(title).text1(body).scenario(Scenario::Reminder);
         for (id, l) in b { t = t.add_button(l, id) }
         t.on_activated(move |a| { if let Some(a) = a { tx.send(Some(a)).ok(); } Ok(()) }).on_dismissed(move |_| { gone.send(None).ok(); Ok(()) }).show().ok()?;
         rx.recv_timeout(Duration::from_secs(secs)).ok().flatten()
     }
-    pub fn tell(title: &str, body: &str) { Toast::new(id()).title(title).text1(body).show().ok(); }
+    /// The guard has sounds of its own, so Windows needn't add one.
+    fn hush(t: Toast) -> Toast { if crate::notices::on() { t.sound(None) } else { t } }
+    pub fn tell(title: &str, body: &str) { hush(Toast::new(id())).title(title).text1(body).show().ok(); }
     pub struct Tray { t: TrayIcon, acts: HashMap<MenuId, Act>, tx: Sender<Act>, last: String }
     pub fn tray(tx: Sender<Act>) -> Result<Tray, String> {
+        // The same keys as on the Mac. If another program has them, the menu still does it.
+        unsafe { use windows_sys::Win32::UI::Input::KeyboardAndMouse::*; RegisterHotKey(std::ptr::null_mut(), 1, MOD_CONTROL | MOD_ALT | MOD_WIN | MOD_NOREPEAT, b'G' as u32); }
         let t = TrayIconBuilder::new().with_tooltip("TheGuard").with_icon(Icon::from_rgba(picture("green"), 32, 32).map_err(|e| e.to_string())?).build().map_err(|e| e.to_string())?;
         Ok(Tray { t, acts: HashMap::new(), tx, last: String::new() })
     }
@@ -116,7 +122,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             if m.outside { menu.append(&say("TheGuard's rules were changed from outside")).ok(); menu.append(&act("Put Them Back", Act::Outside(false))).ok(); menu.append(&act("Keep the Change", Act::Outside(true))).ok(); }
             if let Some(n) = &m.version { menu.append(&act(&format!("Version {n} is available"), Act::Update)).ok(); }
             menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok();
-            menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
+            for (l, a) in talk(&m) { menu.append(&act(l, a)).ok(); } menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
             self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(format!("TheGuard: {}", m.summary))).ok(); self.acts = acts;
             if self.last != m.rag { self.t.set_icon(Icon::from_rgba(picture(&m.rag), 32, 32).ok()).ok(); self.last = m.rag }
         }
@@ -125,7 +131,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             let end = Instant::now() + d;
             while let Some(left) = end.checked_duration_since(Instant::now()) { unsafe {
                 MsgWaitForMultipleObjects(0, std::ptr::null(), 0, left.as_millis().min(1000) as u32, QS_ALLINPUT);
-                let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); }
+                let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { if m.message == WM_HOTKEY { self.tx.send(Act::Notice).ok(); } TranslateMessage(&m); DispatchMessageW(&m); }
             } let mut hit = false; while let Ok(e) = tray_icon::TrayIconEvent::receiver().try_recv() { use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent as E};
                 match e { E::Enter { .. } => { self.tx.send(Act::Look).ok(); hit = true } E::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect: r, .. } => { wire::open(Which::Panel, Some([r.position.x as i32, r.position.y as i32, r.size.width as i32, r.size.height as i32])); } _ => {} } }
             while let Ok(e) = MenuEvent::receiver().try_recv() { if let Some(a) = self.acts.get(e.id()) { self.tx.send(a.clone()).ok(); hit = true } } if hit { return } }
@@ -138,8 +144,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 #[cfg(not(any(windows, target_os = "linux")))] mod imp { // macOS has its own app; this keeps the engine testable there
     use super::*; use std::{sync::mpsc::Sender, time::Duration};
     pub fn choose(_: &str, _: &str, _: &[(&str, &str)], _: u64) -> Option<String> { None } pub fn tell(t: &str, b: &str) { eprintln!("{t}. {b}") }
-    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Outside(true), Act::Quit); Ok(Tray) }
-    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates, m.outside); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
+    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Outside(true), Act::Quit, talk(&Menu::default())); Ok(Tray) }
+    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates, m.outside, m.waiting); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() {} pub fn terminal(_: &[String]) -> bool { false }
 }
 pub use imp::{monitor, terminal, tray};
@@ -151,12 +157,14 @@ static VOICE: std::sync::Mutex<Option<(std::sync::mpsc::Sender<(String, String)>
 pub fn say_from_a_thread() { let (tx, rx) = std::sync::mpsc::channel::<(String, String)>(); let (end, done) = std::sync::mpsc::channel(); if std::thread::Builder::new().name("voice".into()).spawn(move || { for (t, b) in rx { imp::tell(&t, &b) } end.send(()).ok(); }).is_ok() { VOICE.lock().unwrap_or_else(|e| e.into_inner()).replace((tx, done)); } }
 /// Waits a moment for what is still to be said.
 pub fn finish() { let v = VOICE.lock().unwrap_or_else(|e| e.into_inner()).take(); if let Some((tx, done)) = v { drop(tx); done.recv_timeout(std::time::Duration::from_secs(1)).ok(); } }
-pub fn tell(title: &str, body: &str) {
-    noted(title, body); if quiet() { return } let sent = VOICE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|v| v.0.send((title.into(), body.into())).is_ok()); if !sent { imp::tell(title, body) }
-}
-pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { noted(title, body); if quiet() { None } else { imp::choose(title, body, b, secs) } }
+/// The desktop's own notification, for when no window can open.
+pub fn plain_tell(title: &str, body: &str) { if quiet() { return } let sent = VOICE.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|v| v.0.send((title.into(), body.into())).is_ok()); if !sent { imp::tell(title, body) } }
+pub fn plain_choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { if quiet() { None } else { imp::choose(title, body, b, secs) } }
+/// Something small to say, about nothing else in particular.
+pub fn tell(title: &str, body: &str) { use crate::notices::*; crate::notices::tell(Notice::new(Sort::Other, title, title, body)) }
+pub fn choose(title: &str, body: &str, b: &[(&str, &str)], secs: u64) -> Option<String> { noted(title, body); plain_choose(title, body, b, secs) }
 /// For tests: what the person would have been told.
-fn noted(_title: &str, _body: &str) { #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_SAID") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{_title}. {_body}"); } } }
+pub fn noted(_title: &str, _body: &str) { #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_SAID") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{_title}. {_body}"); } } }
 
 /// What is in front: this program, nothing, something that can't be told which, or a desktop that never says.
 #[cfg_attr(target_os = "macos", allow(dead_code))] #[derive(Clone, Copy, Debug, PartialEq)] pub enum Front { App(u32), Nothing, Hidden, Unknown }

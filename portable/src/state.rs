@@ -1,6 +1,6 @@
 //! What a window shows and what a person can do there. The guard fills it in; windows only read it and call `Act`.
 #![allow(dead_code)]      // the windows use what the tray doesn't
-use crate::rubric::{Rubric, Step, Trial};
+use crate::{feedback, notices::Notice, rubric::{Rubric, Step, Trial}};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -19,6 +19,7 @@ pub struct View {
     pub reports: Arc<Vec<Report>>,                       // this week's
     pub snoozed_until: u64,                              // 0 when not
     pub new_version: Option<String>,
+    pub silent: bool,                                    // nothing here can play a sound
     pub notice: Option<String>,                          // one thing worth saying in the window, such as rules changed from outside
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -86,7 +87,8 @@ impl AgentAct {
 pub struct Settings {
     pub welcomed: bool, pub open_at_login: bool,
     pub finish: String,                                  // system, black, stone, navy or rust
-    pub movement: bool, pub line_sound: bool, pub sounds: bool, pub volume: f64, pub speak: bool, pub grouped: bool,
+    pub movement: bool, pub line_sound: bool, pub sounds: bool, pub volume: f64, pub speak: bool, pub voice: String,      // marshall, kimberly or chris. Anything else means marshall
+    pub grouped: bool,
     pub auto_pause: bool, pub privacy: String,           // tell me about the camera and microphone: always, first or never
     pub updates: bool, pub protected: Vec<String>,
     pub agents_share: bool,
@@ -95,7 +97,7 @@ pub struct Settings {
     pub turn_order: String,                              // bid or asked
     pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
 impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
@@ -134,6 +136,15 @@ pub trait Act: Send + Sync {
     fn open_new_version(&self);
     /// After `View::notice` said the rules were changed from outside: keep that change, or put things back.
     fn outside(&self, _keep: bool) -> Done { Done { ok: true, message: String::new() } }
+    /// What TheGuard has to say, in no order. `answer` takes the button's id, or "gone" when news left by itself. `seq` says which words were answered.
+    fn notices(&self) -> Vec<Notice> { vec![] }
+    fn answer(&self, _id: u64, _seq: u64, _what: &str) {}
+    /// Everything said since midnight, newest first.
+    fn earlier(&self) -> Vec<(u64, String)> { vec![] }
+    /// Plays one of the sounds, or a voice, for someone choosing.
+    fn hear(&self, _what: &str) {}
+    fn feedback(&self) -> Arc<feedback::Shown> { Arc::default() }
+    fn report(&self, _a: feedback::Ask) -> Done { Done { ok: true, message: String::new() } }
     /// What will start again if TheGuard quits. Empty means it can just go.
     fn held(&self) -> Vec<String>;
     /// Lets go of everything and ends. The window has already asked, if `held` wasn't empty.

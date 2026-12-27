@@ -29,6 +29,9 @@ fn private(p: &Path, append: bool) -> std::io::Result<fs::File> {
     #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; o.mode(0o600); } o.open(p)
 }
 
+/// Replaces a small file in one go, readable only by this person.
+pub fn whole(f: &Path, b: &[u8]) -> bool { let t = f.with_extension(format!("{}.tmp", std::process::id())); private(&t, false).and_then(|mut x| { x.write_all(b)?; x.sync_all() }).and_then(|_| fs::rename(&t, f)).is_ok() }
+
 /// Makes sure that what was renamed or taken away in here stays so if the power goes. The order matters: a seal must never be older than its file.
 fn settle(folder: &Path) { #[cfg(target_os = "linux")] { fs::File::open(folder).and_then(|d| d.sync_all()).ok(); } #[cfg(not(target_os = "linux"))] let _ = folder; }
 

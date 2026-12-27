@@ -7,15 +7,15 @@ struct W { h: Harness<'static, (Ui, bool)>, d: Arc<Demo> }
 impl W {
     fn new(which: Which, scene: Scene, set: fn(&mut Ui, &Demo)) -> W { Self::on(which, scene, Os::Windows, set) }
     fn on(which: Which, scene: Scene, os: Os, set: fn(&mut Ui, &Demo)) -> W {
-        let d = Demo::new(scene, os); let mut u = Ui::new(d.clone(), os); set(&mut u, &d); let (w, h) = if matches!(which, Which::Console(_)) { (1080.0, 720.0) } else if which == Which::Welcome { (316.0, 456.0) } else { (316.0, 900.0) };
+        let d = Demo::new(scene, os); let mut u = Ui::new(d.clone(), os); set(&mut u, &d); let (w, h) = if matches!(which, Which::Console(_)) { (1080.0, 720.0) } else if which == Which::Welcome { (316.0, 456.0) } else if which == Which::Notices { (notices::WIDE + 2.0 * notices::EDGE, 800.0) } else { (316.0, 900.0) };
         let h = Harness::builder().with_size(vec2(w, h)).with_step_dt(1.0 / 30.0).build_ui_state(move |ui, s: &mut (Ui, bool)| { if !s.1 { s.1 = true; ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); window::style(ui.ctx()); return } s.0.frame(ui, which) }, (u, false));
         let mut w = W { h, d }; w.go(3); w
     }
     fn go(&mut self, n: usize) { for _ in 0..n { self.h.step(); } }
     fn u(&self) -> &Ui { &self.h.state().0 }
     fn rect(&self, name: &str) -> Rect { self.find(name).unwrap_or_else(|| panic!("no {name} in {:?}", self.names())) }
-    fn names(&self) -> Vec<String> { self.h.root().children_recursive().filter_map(|n| n.accesskit_node().label()).collect() }
-    fn find(&self, name: &str) -> Option<Rect> { self.h.root().children_recursive().find(|n| n.accesskit_node().label().is_some_and(|l| l == name || l.starts_with(&format!("{name},")) || l.starts_with(&format!("{name}:")))).map(|n| n.rect()) }
+    fn names(&self) -> Vec<String> { self.h.root().children_recursive().filter_map(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value())).collect() }
+    fn find(&self, name: &str) -> Option<Rect> { self.h.root().children_recursive().find(|n| n.accesskit_node().label().or_else(|| n.accesskit_node().value()).is_some_and(|l| l == name || l.starts_with(&format!("{name}, ")) || l.starts_with(&format!("{name}. ")) || l.starts_with(&format!("{name}:")))).map(|n| n.rect()) }
     fn press(&mut self, p: Pos2, b: PointerButton) { self.point(p); for pressed in [true, false] { self.h.event(Event::PointerButton { pos: p, button: b, pressed, modifiers: Modifiers::NONE }); self.go(1); } self.go(3) }
     fn point(&mut self, p: Pos2) { self.h.event(Event::PointerMoved(p)); self.go(2) }
     fn click(&mut self, n: &str) { let p = self.rect(n).center(); self.press(p, PointerButton::Primary) }
@@ -115,14 +115,54 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
 #[test] fn every_word_is_at_home() { for (os, pc, files) in [(Os::Windows, "Your PC is fine", "Show in Explorer"), (Os::Linux, "Your computer is fine", "Show in Files")] { let mut w = W::on(Which::Panel, Scene::Calm, os, N); assert_eq!(w.u().v.headline, pc); assert!(names(&w.right("Music")).contains(&files)); } }
 /// The windows come in all sizes, and the names all lengths.
 #[test] fn nothing_breaks_when_small_or_crowded() {
-    let d = Demo::new(Scene::Strain, Os::Linux); d.edit(|v| { let a = Arc::make_mut(&mut v.apps); let x = a[0].clone(); for i in 0..60 { a.push(AppView { name: format!("An app with a very long name indeed, number {i}"), memory_mb: 10 + i * 20, ..x.clone() }) } });
-    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents), Which::Console(Tab::Reports), Which::Console(Tab::Settings), Which::Welcome] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
+    let d = Demo::new(Scene::Strain, Os::Linux); d.say(&[("asks", 0); 30]); d.edit(|v| { let a = Arc::make_mut(&mut v.apps); let x = a[0].clone(); for i in 0..60 { a.push(AppView { name: format!("An app with a very long name indeed, number {i}"), memory_mb: 10 + i * 20, ..x.clone() }) } });
+    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents), Which::Console(Tab::Reports), Which::Console(Tab::Settings), Which::Welcome, Which::Notices] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
         let mut h = Harness::builder().with_size(size).build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which); assert!(which != Which::Panel || u.height <= 500.5, "{}", u.height) }); for _ in 0..6 { h.step() } } }
     let empty = Arc::new(Demo::new(Scene::Calm, Os::Windows)); empty.edit(|v| *v = View::default()); for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents), Which::Console(Tab::Reports), Which::Console(Tab::Settings)] { let mut u = Ui::new((*empty).clone(), Os::Windows); let mut first = true; let mut h = Harness::builder().build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which) }); for _ in 0..4 { h.step() } }
 }
 #[test] fn nothing_to_move_asks_for_no_frames() {
-    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::Reports), "reports"), (Which::Console(Tab::Settings), "settings")] {
-        let mut w = W::new(which, Scene::Calm, |_, d| { d.set.lock().unwrap().movement = false }); w.go(120); let ask = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "{name} still asks for frames: {ask:?} {:?}", w.h.ctx.repaint_causes());
+    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::Reports), "reports"), (Which::Console(Tab::Settings), "settings"), (Which::Notices, "notices")] {
+        let mut w = W::new(which, Scene::Calm, |_, d| { d.set.lock().unwrap().movement = false; d.say(&[("paused", 0), ("privacy", 1)]) }); w.go(120); let ask = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "{name} still asks for frames: {ask:?} {:?}", w.h.ctx.repaint_causes());
     }
 }
 #[test] fn a_change_from_outside_is_said_and_answered() { for which in [Which::Panel, Which::Console(Tab::Agents)] { for (n, d) in [("Put it back", "outside false"), ("Keep the change", "outside true")] { let mut w = W::new(which, Scene::Calm, |_, d| d.edit(|v| v.notice = Some("Changed from outside.".into()))); w.click(n); assert_eq!(w.did(), [d]); assert!(w.find(n).is_none()); } } }
+
+fn notes(l: &'static [(&'static str, u64)]) -> W { let mut w = W::new(Which::Notices, Scene::Calm, N); w.d.say(l); w.go(15); w }
+#[test] fn one_notice_is_open_and_the_rest_are_lines() {
+    let mut w = notes(&[("reply", 0), ("privacy", 1), ("asks", 2), ("crash", 3), ("paused", 9), ("update", 20)]); assert!(w.names()[0].starts_with("Music is paused. "), "{:?}", w.names()); for n in ["Quit it\u{2026}", "Resume", "Keep paused", "Claude wants to pause Music", "Fixed, thanks to you", "Claude is using your screen", "Show 2 more waiting"] { w.rect(n); } assert!(w.find("Your PC crashed and restarted").is_none());
+    assert_eq!(w.rect("Fixed, thanks to you").height(), 44.0); w.click("Show 2 more waiting"); w.rect("Your PC crashed and restarted"); assert!(w.find("Show 2 more waiting").is_none());
+    w.click("Claude is using your screen"); w.go(15); w.rect("Check access"); let (a, b) = (w.rect("Music is paused").top(), w.rect("Claude wants to pause Music").top()); assert!(a < b, "the emergency is the first line"); w.click("Check access"); assert_eq!(w.did(), ["privacy see"]); w.go(15); w.rect("Keep paused");
+}
+#[test] fn a_click_meant_for_something_else_does_nothing() {
+    let mut w = notes(&[("asks", 0), ("safe", 1)]); let p = w.rect("Don\u{2019}t allow").center(); w.press(p, PointerButton::Primary); assert_eq!(w.did(), ["asks no"]); let p = w.rect("Resume").center(); w.press(p, PointerButton::Primary); assert_eq!(w.did().len(), 1, "it has only just come up"); w.go(12); w.press(p, PointerButton::Primary); assert_eq!(w.did().len(), 2); assert!(w.did()[1].starts_with("safe resume"));
+}
+#[test] fn news_leaves_by_itself_and_a_question_doesnt() {
+    let mut w = notes(&[("privacy", 0)]); w.go(30); let end = |w: &W| w.u().lines[0].b.x; let a = end(&w); w.go(90); assert!(end(&w) < a - 40.0, "its line gets shorter"); let p = w.rect("Claude is using your screen").center() - vec2(0.0, 30.0); w.point(p); let b = end(&w); w.go(600); assert!((end(&w) - b).abs() < 1.0 && w.did().is_empty(), "pointing stops the clock"); w.point(pos2(2.0, 700.0)); w.go(400); assert_eq!(w.did(), ["privacy gone"]); assert!(w.u().close, "and the window goes with the last");
+    let mut w = notes(&[("asks", 0)]); w.go(900); assert!(w.did().is_empty() && !w.u().close); let mut w = notes(&[("crash", 0)]); w.go(900); assert!(w.did().is_empty(), "told once, so it waits to be read");
+}
+#[test] fn a_notice_by_keyboard() {
+    let mut w = notes(&[("asks", 0)]); w.h.state_mut().0.notices.focus = true; w.go(3); w.key(Key::Enter); assert_eq!(w.did(), ["asks no"], "the safe answer has the keyboard"); let mut w = notes(&[("asks", 0)]); w.tab("Pause"); w.key(Key::Enter); assert_eq!(w.did(), ["asks yes"]); let mut w = notes(&[("safe", 0)]); w.key(Key::Escape); assert_eq!(w.did(), ["safe later"]);
+    let mut w = notes(&[("paused", 0)]); w.click("Quit it\u{2026}"); w.rect("Quit Music?"); w.key(Key::Escape); assert!(w.did().is_empty() && w.find("Keep paused").is_some()); w.click("Quit it\u{2026}"); w.click("Quit Music"); assert_eq!(w.did(), ["paused quit"]);
+}
+#[test] fn right_clicking_a_notice() {
+    let mut w = notes(&[("paused", 0)]); let p = w.rect("Music is paused").min + vec2(200.0, 30.0); w.press(p, PointerButton::Secondary); assert_eq!(names(&w.menu()), ["Snooze for an hour", "Open the console", "Send feedback about it"]); w.click("Send feedback about it"); let f = w.u().tell.clone().unwrap(); assert_eq!(f, "?Paused");
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.h.state_mut().0.open_feedback(&f); w.go(3); assert_eq!(w.u().feedback.text, "The notice that an app was paused: ", "and it never names the app");
+}
+#[test] fn earlier_today_is_read_and_closed() { let mut w = W::new(Which::Notices, Scene::Calm, |u, d| { d.say(&[]); u.notices.earlier = true }); w.go(3); w.rect("8:22 AM. Codex paused Music"); assert!(!w.u().close); w.key(Key::Escape); w.go(2); assert!(w.u().close); let mut w = W::new(Which::Notices, Scene::Calm, |u, _| u.notices.earlier = true); w.click("Close Earlier today"); assert!(w.u().close); }
+fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
+#[test] fn what_the_preview_shows_is_what_github_gets() {
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| d.reports()); w.click("Feedback"); w.go(3); assert!(w.did().is_empty()); w.click("Continue on GitHub"); assert!(w.did().is_empty(), "nothing to send yet"); w.click("What happened?"); words(&mut w, "Pausing Mail & Notes drops the sound"); w.click("Idea"); w.click("The last hour"); w.click("See exactly what goes");
+    let n = w.h.state_mut().0.feedback_note(); for b in crate::feedback::boxes(&n) { assert!(w.h.root().children_recursive().any(|x| x.accesskit_node().value().is_some_and(|v| v == b) || x.accesskit_node().label().is_some_and(|v| v == b)), "{b}") } assert!(!n.hour.clone().unwrap().contains("Visual"), "no app names"); w.click("Continue on GitHub"); assert_eq!(w.did(), [format!("send {}", crate::feedback::address(&n))]); assert!(w.did()[0].contains("idea.yml") && !w.did()[0].contains("labels=")); assert!(w.u().feedback.yours && w.u().feedback.text.is_empty());
+}
+#[test] fn someone_may_have_said_it() { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |u, d| { d.reports(); u.open_feedback(""); u.feedback.text = "Please add a translation for Danish".into() }); w.go(3); w.click("Me too"); assert_eq!(w.did(), ["Join(44)"]); }
+#[test] fn an_agents_words_are_the_persons_to_change_or_refuse() {
+    let set: fn(&mut Ui, &Demo) = |u, d| { d.reports(); u.feedback.text = "My own words".into(); u.open_feedback(":tg-22222223") }; let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, set); w.go(3); assert_eq!(w.u().feedback.text, "Pausing Music drops the sound for good"); words(&mut w, " Every time."); w.click("Continue on GitHub"); let d = w.did(); assert!(d[0].contains("Every%20time") && d[0].contains("code=tg-22222223") && d[0].contains("Written%20by%20Claude"), "{d:?}"); assert_eq!(w.u().feedback.text, "My own words", "kept for afterwards");
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, set); w.go(3); w.click("Don\u{2019}t send"); assert_eq!(w.did(), ["Decline(\"tg-22222223\")"]); assert!(w.names().iter().any(|n| n.contains("You chose not to send it")), "{:?}", w.names());
+}
+#[test] fn yours_says_what_came_of_each() {
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |u, d| { d.reports(); u.open_feedback("yours") }); w.go(3); assert!(w.names().iter().any(|n| n.contains("Being worked on.") && n.contains("They wrote: Found it."))); w.click("See it on GitHub: The menu opens slowly on a second display"); w.click("Remove"); assert_eq!(w.did(), ["See(41)", "Remove(\"tg-22222225\")"]); w.click("Read it"); w.go(3); assert_eq!(w.u().feedback.reading.as_deref(), Some("tg-22222223")); w.key(Key::Escape); assert!(!w.u().feedback.open);
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |u, _| u.open_feedback("")); w.point(pos2(900.0, 300.0)); w.go(20); assert_eq!(w.tip(), "", "nothing under it answers");
+}
+#[test] fn sounds_and_voices_can_be_heard_first() {
+    let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, d| { u.settings.section = 5; d.set.lock().unwrap().speak = false }); w.click("Question: Listen"); w.click("All clear: Listen"); w.click("Voice: Chris"); let d: Vec<String> = w.did().into_iter().filter(|x| x != "set").collect(); assert_eq!(d, ["hear question", "hear all-clear", "hear chris"]); assert_eq!(w.d.settings().voice, "chris"); w.click("Voice: Chris"); assert_eq!(w.did().last().unwrap(), "hear chris", "again");
+}
