@@ -46,7 +46,7 @@ fn look(settle: bool) -> Look {
 fn rag(memory: u64, cpu: u64) -> &'static str { if memory >= 50 { "red" } else if memory >= 25 || cpu >= 50 { "amber" } else { "green" } }
 fn why_not(a: &App) -> Option<&'static str> {
     if !a.mine { Some("It belongs to the system or another user.") }
-    else if PROTECTED.contains(&a.name.to_lowercase().as_str()) || a.pids.iter().any(|p| ancestors().contains(p)) { Some("Pausing it could lock you out or break your computer.") }
+    else if a.name.starts_with('(') || a.name.starts_with("systemd-") || PROTECTED.contains(&a.name.to_lowercase().as_str()) || a.pids.iter().any(|p| ancestors().contains(p)) { Some("Pausing it could lock you out or break your computer.") }
     else { None }
 }
 /// Whoever is running us must never be frozen by us.
@@ -180,7 +180,7 @@ fn ask(on: bool, a: &Value) -> Value {
     // Refuse before bothering anyone.
     let l = look(false); let Some(x) = l.apps.iter().find(|x| x.name.eq_ignore_ascii_case(app)) else { return reply(false, "refused", format!("There's no app called {app}. Use the exact name from the status.")) };
     if let (true, Some(w)) = (on, why_not(x)) { return reply(false, "refused", w.into()) }
-    let why: String = a["reason"].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(140).collect();
+    let why: String = a["reason"].as_str().unwrap_or("").chars().map(|c| if c.is_control() { ' ' } else { c }).take(140).collect();
     let body = if why.is_empty() { "It didn't say why.".into() } else { format!("It says: \u{201c}{why}\u{201d}") };
     match desk::choose(&format!("{} wants to {verb} {}", caller(), x.name), &body, &[("yes", if on { "Pause" } else { "Resume" }), ("no", "Don't Allow")], 60) {
         Some(c) if c == "yes" => change(on, app), Some(_) => reply(false, "refused", "The person said no.".into()),

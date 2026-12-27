@@ -44,6 +44,9 @@ fn privacy(s: &Value, met: &mut HashSet<String>, now: &mut HashSet<String>) {
 }
 
 pub fn run(only_for: Option<u64>) {
+    // A second guard would release what the first one paused. The system drops this lock however we end.
+    let Ok(lock) = fs::File::create(state_file().with_file_name("guard.lock")) else { return eprintln!("TheGuard can't write to its folder.") };
+    if lock.try_lock().is_err() { return println!("TheGuard is already running.") }
     release();                                                                       // anything a crash left frozen
     let (tx, rx) = channel();
     let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok();

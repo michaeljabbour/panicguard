@@ -50,7 +50,12 @@ fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_o
     assert_eq!(l[2]["result"]["isError"], true, "it must say which app"); assert!(l[3]["error"].is_object());
 }
 #[test] fn the_guard_runs_and_leaves_nothing_behind() {
-    let o = Command::new(PG).args(["--guard", "--for", "6"]).output().unwrap();
+    // Its own folder, because a guard releases everything when it starts and stops.
+    let d = std::env::temp_dir().join(format!("tg-guard-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();
+    let guard = |n: &str| { let mut c = Command::new(PG); c.args(["--guard", "--for", n]).env("LOCALAPPDATA", &d).env("XDG_STATE_HOME", &d); c };
+    let first = guard("7").stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap(); sleep(Duration::from_secs(3));
+    let second = guard("1").output().unwrap(); assert!(String::from_utf8_lossy(&second.stdout).contains("already running"));
+    let o = first.wait_with_output().unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr);
     println!("{out}"); assert!(o.status.success() && out.contains("watched for"), "{out}");
     if std::env::var_os("TG_NEED_TRAY").is_some() { assert!(out.contains("tray: true"), "{out}"); }

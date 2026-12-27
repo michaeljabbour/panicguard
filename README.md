@@ -1,19 +1,30 @@
 # TheGuard
 
-**Pauses a runaway app before it takes your Mac down with it.**
+**See what's using your computer, and who's watching or listening. Pause anything that gets out of hand.**
 
-![Blender is paused](docs/paused.png)
+![The menu](docs/menu.png)
 
-When one app eats all your memory, a Mac can freeze so hard that you can't quit the thing causing it. TheGuard sits in the menu bar, names the app responsible in plain words, and at the last moment pauses it. Nothing in the app is lost. You decide whether to resume it or quit it.
+A small menu for Mac, Windows and Linux. It names the app in plain words, pauses a runaway one before it takes the computer down, and tells you when an app uses your camera, microphone or screen, with AI apps marked.
 
-- **No permissions, no account, no network, no dependencies.**
-- Red, amber or green for every app, with a pause button beside it.
-- AI agents can check on your Mac, and must ask before they pause anything.
-- About 2,500 lines of Swift, with tests for the rules that decide when to act.
+- **No account, no network, nothing leaves your computer.** On a Mac it asks for no permissions.
+- Red, amber or green for every app, by shape as well as colour, with a pause button beside it.
+- AI agents can check on the computer, and must ask before they pause anything.
+- Uses the menus and alerts each system already has. No browser inside.
+
+| | Mac | Windows | Linux |
+|---|---|---|---|
+| Apps, status, pause and resume | Yes | Yes | Yes |
+| Pauses the biggest app in an emergency | Yes | Yes | Yes |
+| Camera and microphone use | Yes | Yes | Yes |
+| Screen use | Yes | Yes, for apps Windows records | Not yet |
+| Agents can look, and ask | Yes | Yes | Yes |
+| Crash reports | Explained | Listed | Listed |
+| Graphics use, heat | Yes | Not yet | On most hardware |
+| Live view, timeline, sounds | Yes | Not yet | Not yet |
 
 ## Install
 
-Needs macOS 14 or later and Xcode or its command line tools.
+**Mac.** Needs macOS 14 or later and Xcode or its command line tools.
 
 ```sh
 git clone https://github.com/michaeljabbour/theguard.git && cd theguard
@@ -33,6 +44,7 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 | The processor is flat out for a minute, or graphics for five | Tells you who, and that it isn't dangerous |
 | The Mac is overheating | Tells you, and who is working it hardest |
 | The Mac crashed since last time | Tells you when, what was running, and whether memory was the cause |
+| An app uses your camera, microphone or screen for the first time | Tells you which one |
 | Screen recording is stuck on an app that has quit | Offers to reset it |
 
 It never pauses macOS, terminals, video calls, security tools, or any app you add to the list. It never quits anything unless you ask, twice. If TheGuard quits, everything it paused resumes. If it is killed outright, that happens the next time it opens.
@@ -43,11 +55,22 @@ It never pauses macOS, terminals, video calls, security tools, or any app you ad
 
 ![An agent asking](docs/agent.png)
 
-An agent can check how busy your Mac is before starting a build, and ask to pause something. You see which agent is asking and why, and you decide. See [how to connect one](docs/AGENTS.md).
+An agent can check how busy your Mac is before starting a build, and ask to pause something. You see which agent is asking and why, and you decide. It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows. See [how to connect one](docs/AGENTS.md).
 
 ## Windows and Linux
 
-`portable/` is a small engine for both, with the same data format: see what's using the computer, pause and resume from the command line, and let agents look. It has no menu, alerts or automatic pausing yet. Build it with `cargo build --release` in that folder.
+```sh
+cd portable && cargo build --release
+./target/release/theguard --guard
+```
+
+It sits in the tray. Without `--guard` it prints the same facts and exits. Linux needs a desktop with tray icons; on GNOME that means the AppIndicator extension. TheGuard pauses apps on Windows with a long-standing but undocumented system call, which some security software may question.
+
+## Who's watching
+
+![The live view](docs/live.png)
+
+TheGuard doesn't guess. It reads what the system itself records about camera, microphone and screen use. The first time an app uses one of them, you're told. After that the menu shows it while it happens, and the history keeps count: "Claude looked at your screen 12 times". It can't see an app that gets around the system's own records, and it doesn't yet notice apps controlling your keyboard and mouse.
 
 ## The console
 

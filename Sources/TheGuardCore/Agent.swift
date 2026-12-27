@@ -58,7 +58,7 @@ public struct AgentServer {
         switch method {
         case "initialize":
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            return ok(["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.2.0"]])
+            return ok(["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.3.0"]])
         case "ping": return ok([String: Any]())
         case "tools/list": return ok(["tools": Self.tools])
         case "tools/call":
