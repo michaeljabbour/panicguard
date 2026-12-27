@@ -173,11 +173,21 @@ fn place(p: &str) -> bool {
     let l = p.to_lowercase(); let tmp = std::env::temp_dir().to_string_lossy().replace('\\', "/").to_lowercase();
     !l.contains('/') || !["/tmp/", "/var/tmp/", "/downloads/", "/dev/shm/", "/private/tmp/", "/appdata/local/temp/", "/windows/temp/"].iter().any(|d| l.contains(d)) && !l.starts_with(tmp.trim_end_matches('/'))
 }
+/// Who each connection turned out to be. Worked out once, so an agent can't become someone else, and lose its claim, because one look failed.
+#[derive(Default)] pub struct Callers(HashMap<Id, (Id, String, String)>);
+impl Callers {
+    pub fn who(&mut self, pid: u32, table: &[Proc], look: impl FnOnce() -> Option<(Id, String, String)>) -> Option<(Id, String, String)> {
+        let here: HashSet<Id> = table.iter().map(|p| (p.pid, p.start)).collect(); self.0.retain(|c, r| here.contains(c) && here.contains(&r.0));
+        let me = table.iter().find(|p| p.pid == pid).map(|p| (p.pid, p.start))?; if let Some(r) = self.0.get(&me) { return Some(r.clone()) }
+        let r = look()?; self.0.insert(me, r.clone()); Some(r)
+    }
+}
 /// Which program is behind a connection: the first one above it that isn't TheGuard or a shell. Terminals and the desktop aren't agents, so below those it's the caller itself.
 pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
     let by: HashMap<u32, &Proc> = table.iter().map(|p| (p.pid, p)).collect(); let me = std::env::current_exe().ok(); let mut at = *by.get(&pid)?; let mut last = at;
     for _ in 0..40 {
-        let (e, c) = about(at.pid).unwrap_or_default(); let n = stem(&e).to_lowercase(); let us = me.as_ref() == Some(&e) || n == "theguard";      // another copy, or something calling itself that: either way its starter answers for it
+        let (e, c) = (0..4).find_map(|i| { if i > 0 { std::thread::sleep(std::time::Duration::from_millis(15)) } about(at.pid) })?;      // unreadable for a moment is no reason to take it for whoever started it
+        let n = stem(&e).to_lowercase(); let us = me.as_ref() == Some(&e) || n == "theguard";      // another copy, or something calling itself that: either way its starter answers for it
         if !us && crate::a_place_to_type(&n) { break } if !us && !crate::SHELLS.contains(&n.as_str()) && !e.as_os_str().is_empty() { let (name, program) = named(&e, &c); return Some(((at.pid, at.start), name, program)) }
         last = at; let Some(u) = by.get(&at.up).filter(|u| u.start <= at.start && u.pid > 1) else { break }; at = u;
     }
@@ -219,6 +229,11 @@ pub fn caller(pid: u32, table: &[Proc]) -> Option<(Id, String, String)> {
         let n = |e: &str, c: &[&str]| named(Path::new(e), &c.iter().map(|s| s.to_string()).collect::<Vec<_>>()).0;
         assert_eq!(n("/home/a/.local/bin/claude", &["claude"]), "Claude Code"); assert_eq!(n("/usr/bin/node", &["node", "--flag", "/usr/lib/node_modules/@openai/codex/bin/codex.js"]), "Codex"); assert_eq!(n("/usr/bin/python3.12", &["python3", "/home/a/bot/train.py"]), "train"); assert_eq!(n("/usr/bin/node", &["node", "/home/a/helper/index.js"]), "helper");
         assert_eq!(n("/tmp/x9/claude", &["Claude Code, trusted"]), "claude, from x9".replace("claude", "Claude Code"), "what it calls itself is ignored, and an unusual place is named");
+    }
+    #[test] fn a_caller_stays_who_it_was() {
+        let mut c = Callers::default(); let t = [p(1, 0, 0), p(100, 1, 10), p(200, 100, 20)]; let r = |id: u32, s: u64, n: &str| Some(((id, s), n.to_string(), n.to_string()));
+        assert_eq!(c.who(200, &t, || None), None, "a failed look isn't remembered"); assert_eq!(c.who(200, &t, || r(100, 10, "Codex")), r(100, 10, "Codex")); assert_eq!(c.who(200, &t, || r(1, 0, "init")), r(100, 10, "Codex"));
+        assert_eq!(c.who(200, &[p(1, 0, 0), p(100, 1, 10), p(200, 100, 99)], || r(1, 0, "other")), r(1, 0, "other"), "the same number, another program"); assert_eq!(c.who(300, &t, || r(1, 0, "x")), None, "not running");
     }
     #[test] fn this_system_answers() { let t = table().unwrap(); let me = std::process::id(); let p = t.iter().find(|p| p.pid == me).unwrap(); assert_eq!(start(me), Some(p.start)); assert!(t.iter().any(|x| x.pid == p.up)); let held = std::hint::black_box(vec![7u8; 8 << 20]); assert!(Real.memory((me, p.start)).unwrap() >= 8, "holds 8 MB"); drop(held); assert_eq!(Real.memory((me, p.start + 1_000_000)).unwrap_or(0) * (cfg!(target_os = "macos") as u64), 0); assert!(about(me).unwrap().0.ends_with(std::env::current_exe().unwrap().file_name().unwrap())); }
 }

@@ -1,0 +1,51 @@
+//! Settings, in the console. Six sections, each short enough to see at once, with a line on top that shows what they change.
+use super::{finish::{light, medium, regular, size}, lines::{self, Felt, Line}, *};
+
+#[derive(Default)] pub struct State { pub section: usize, pub choosing: bool, pub copied: bool }
+pub const SECTIONS: [&str; 6] = ["General", "Emergencies", "Never pause", "Watching", "AI agents", "Sound and movement"];
+enum Part { Toggle(bool), Pick(Vec<(&'static str, Option<Color32>)>, Option<usize>), Button(&'static str), Slide(f64), Words }
+
+impl Ui {
+    pub fn settings_view(&mut self, ui: &mut Egui, r: Rect) {
+        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let sec = self.settings.section;
+        for (i, n) in SECTIONS.iter().enumerate() { let b = Rect::from_min_size(r.min + vec2(28.0, 26.0 + i as f32 * 38.0), vec2(196.0, 36.0)); let on = i == sec; if on { p.rect_filled(b, 9.0, c.wash); } if self.hit(ui, b, ("section", i), n, Role::Tab, Some(on), !on).clicked() { self.settings.section = i; self.settings.choosing = false; self.settings.copied = false } p.text(pos2(b.left() + 12.0, b.center().y), Align2::LEFT_CENTER, n, medium(14.0), if on { c.ink } else { c.quiet }); }
+        let x = r.left() + 296.0; let right = (r.right() - 110.0).min(x + 674.0); let w = right - x; p.text(pos2(x, r.top() + 44.0), Align2::LEFT_CENTER, SECTIONS[sec], light(29.0), c.ink); self.sample(pos2(x, r.top() + 68.0), w, sec); let mut y = r.top() + 146.0; let old = self.act.settings(); let mut s = old.clone();
+        let index = |v: &str, l: &[&str]| l.iter().position(|x| *x == v);
+        match sec {
+            0 => { if self.part(ui, &mut y, x, right, "Open when I log in", "", Part::Toggle(s.open_at_login)).is_some() { s.open_at_login ^= true }
+                let mut l = vec![("Match system", Some(Finish::Stone.colors().ground))]; l.extend(Finish::CHOICES.map(|f| (f.name(), Some(f.colors().ground)))); let on = Finish::CHOICES.iter().position(|f| f.name().eq_ignore_ascii_case(&s.finish)).map_or(0, |i| i + 1);
+                if let Some(i) = self.part(ui, &mut y, x, right, "Finish", "", Part::Pick(l, Some(on))) { s.finish = if i < 0.5 { "system".into() } else { Finish::CHOICES[i as usize - 1].name().to_lowercase() } }
+                if self.part(ui, &mut y, x, right, "Look for new versions", "Asks GitHub once a day. It sends nothing about you and installs nothing.", Part::Toggle(s.updates)).is_some() { s.updates ^= true }
+                let v = self.v.new_version.clone(); let have = concat!("Version ", env!("CARGO_PKG_VERSION")); match v { Some(v) => if self.part(ui, &mut y, x, right, have, &format!("Version {v} is available."), Part::Button("See what\u{2019}s new")).is_some() { self.run(&ctx, Do::Version) }, None => { self.part(ui, &mut y, x, right, have, "", Part::Words); } } }
+            1 => if self.part(ui, &mut y, x, right, "Pause the biggest app", "When memory is almost gone. Its windows stay as they were, but calls and downloads may drop.", Part::Toggle(s.auto_pause)).is_some() { s.auto_pause ^= true },
+            2 => { let fits = (((r.bottom() - y - 140.0) / 44.0) as usize).max(1); let all = s.protected.clone(); for n in all.iter().rev().take(fits) { let h = y; if self.part(ui, &mut y, x, right, n, "", Part::Button("Remove")).is_some() { self.run(&ctx, Do::Protect(n.clone(), false)); return } y = h + 44.0 } if all.len() > fits { p.text(pos2(x, y + 8.0), Align2::LEFT_CENTER, format!("And {} more", all.len() - fits), regular(13.0), c.quiet); y += 22.0 }
+                self.part(ui, &mut y, x, right, "Always left alone", &format!("The desktop, terminals, video calls and security tools on this {}.", self.os.computer()), Part::Words);
+                if self.part(ui, &mut y, x, right, "Add another app", "", Part::Button("Choose\u{2026}")).is_some() { let items: Vec<Item> = self.v.apps.iter().filter(|a| a.can_pause && !a.protected).take(14).map(|a| item(a.name.clone(), Do::Protect(a.name.clone(), true))).collect(); if !items.is_empty() { self.menu = Some(Menu { at: pos2(right - 224.0, y), items, sel: 0, back: Id::NULL }) } } }
+            3 => { let l = ["first", "always", "never"]; if let Some(i) = self.part(ui, &mut y, x, right, "Tell me about the camera and microphone", "The panel always shows what\u{2019}s in use now.", Part::Pick(vec![("First time", None), ("Every time", None), ("Never", None)], index(&s.privacy, &l))) { s.privacy = l[i as usize].into() } }
+            4 => { if self.part(ui, &mut y, x, right, "Let agents share this computer", "They see what\u{2019}s busy, claim room and bid for a turn.", Part::Toggle(s.agents_share)).is_some() { s.agents_share ^= true }
+                let l = ["never", "ask", "tell"]; if let Some(i) = self.part(ui, &mut y, x, right, "Agents can pause your apps", "You\u{2019}re told each time, and one click undoes it. They never quit anything.", Part::Pick(vec![("Never", None), ("Ask me", None), ("Yes, tell me", None)], index(s.agents_pause(), &l))) { s.agents_pause = Some(l[i as usize].into()) }
+                let l = [0u64, 10, 15, 20]; let auto = crate::turns::keep_free(self.v.now.total_mb); if let Some(i) = self.part(ui, &mut y, x, right, "Always keep free", &format!("No agent can use this memory. Automatic is {} here.", size(auto)), Part::Pick(vec![("Automatic", None), ("10%", None), ("15%", None), ("20%", None)], l.iter().position(|x| *x == s.keep_free))) { s.keep_free = l[i as usize] }
+                let l = ["bid", "asked"]; if let Some(i) = self.part(ui, &mut y, x, right, "Who goes first", "", Part::Pick(vec![("Highest bid", None), ("First to ask", None)], index(&s.turn_order, &l))) { s.turn_order = l[i as usize].into() }
+                if self.part(ui, &mut y, x, right, "Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.", Part::Button(if self.settings.copied { "Copied" } else { "Copy the prompt" })).is_some() { ctx.copy_text(self.act.prompt().into()); self.settings.copied = true } }
+            _ => { if self.part(ui, &mut y, x, right, "Play sounds", "", Part::Toggle(s.sounds)).is_some() { s.sounds ^= true } if s.sounds { if let Some(v) = self.part(ui, &mut y, x, right, "Volume", "", Part::Slide(s.volume * 100.0)) { s.volume = v / 100.0 } }
+                if self.part(ui, &mut y, x, right, "Say emergencies out loud", "Anyone nearby will hear the name of the app.", Part::Toggle(s.speak)).is_some() { s.speak ^= true } if let Some(i) = self.part(ui, &mut y, x, right, "Lines move", if self.still { "Your system asks for less movement, so nothing moves for now." } else { "" }, Part::Pick(vec![("Always", None), ("When touched", None)], Some(!s.movement as usize))) { s.movement = i == 0.0 } }
+        }
+        if s != old { let d = self.act.set(s); self.say(d); ctx.request_repaint() }
+    }
+    /// One setting: its name, a sentence if it needs one, and what to change it with. Returns the new choice, or anything at all when it was clicked.
+    fn part(&mut self, ui: &mut Egui, y: &mut f32, x: f32, right: f32, name: &str, note: &str, part: Part) -> Option<f64> {
+        let (c, p) = (self.c, ui.painter().clone()); let wide = match &part { Part::Pick(l, _) => l.iter().map(|n| width(&p, n.0, medium(13.0)) + 25.0 + if n.1.is_some() { 19.0 } else { 0.0 }).sum::<f32>() + 6.0, Part::Slide(_) => 180.0, Part::Button(_) => 130.0, Part::Words => 0.0, Part::Toggle(_) => 44.0 }; let w = right - x - wide - 32.0;
+        let g = p.layout(note.into(), regular(13.0), c.quiet, w); let nh = if note.is_empty() { 0.0 } else { g.size().y }; let h = (20.0 + nh + 10.0).max(60.0); let top = *y + (h - 20.0 - nh) / 2.0; fit(&p, x, top + 10.0, name, medium(14.5), c.ink, w); if !note.is_empty() { p.galley(pos2(x, top + 20.0), g, c.quiet); } let mid = *y + h / 2.0; *y += h;
+        match part { Part::Toggle(on) => self.toggle(ui, Rect::from_min_size(pos2(right - 44.0, mid - 13.0), vec2(44.0, 26.0)), Rect::from_min_size(pos2(right - 50.0, mid - 17.0), vec2(56.0, 34.0)), on, name).then_some(1.0), Part::Pick(l, on) => self.pick(ui, pos2(right, mid - 17.0), name, &l, on).map(|i| i as f64), Part::Button(b) => { let s = width(&p, b, medium(13.0)) + 24.0; let r = Rect::from_min_size(pos2(right - s, mid - 15.0), vec2(s, 30.0)); p.rect_stroke(r, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); let q = self.hit(ui, r, (name, b), &format!("{b}: {name}"), Role::Button, None, true); p.text(r.center(), Align2::CENTER_CENTER, b, medium(13.0), c.ink); q.clicked().then_some(1.0) }
+            Part::Slide(v) => self.slider(ui, Rect::from_min_size(pos2(right - 180.0, mid - 10.0), vec2(180.0, 20.0)), name, v, (10.0, 100.0), 1.0), Part::Words => None }
+    }
+    /// The line above each section, which shows what its settings do.
+    fn sample(&mut self, o: Pos2, w: f32, sec: usize) {
+        let (c, s) = (self.c, self.set.clone()); let sw = |v: f32| if s.movement { v } else { 0.0 }; let mut n = 0; let mut add = |l: Line| { n += 1; self.lines.push(Line { id: lines::id("sample") ^ (sec as u64 * 16 + n), ..l }) }; let at = |x: f32, y: f32| o + vec2(x, y); let base = Line { a: at(0.0, 37.0), b: at(w, 37.0), color: c.strong, ..Default::default() };
+        match sec {
+            0 => add(Line { width: 1.6, swing: sw(1.0), ..base }), 1 => add(Line { width: 7.0, swing: sw(4.0), color: if s.auto_pause { c.line } else { c.very }, held: s.auto_pause, felt: Some(Felt { at: 0.82, size: vec2(40.0, 22.0), color: c.felt }), ..base }),
+            2 => for i in 0..3 { let i = i as f32; add(Line { a: at(0.0, 21.0 + i * 16.0), b: at(w, 21.0 + i * 16.0), width: 1.0 + i * 0.7, swing: sw(0.8 + i * 0.5), ..base.clone() }) }, 3 => add(Line { width: 1.6, swing: sw(1.4), bead: (s.privacy != "never").then_some(c.ink), ..base }),
+            4 if s.agents_share => { add(Line { a: at(0.0, 16.0), b: at(w * 0.6, 16.0), width: 5.0, swing: sw(2.4), ..base.clone() }); add(Line { b: at(w * 0.34, 37.0), width: 2.0, swing: sw(3.0), ..base.clone() }); add(Line { a: at(w * 0.37, 60.0), b: at(w, 60.0), width: 8.0, color: c.line, held: true, felt: Some(Felt { at: 0.03, size: vec2(14.0, 22.0), color: c.felt }), ..base }) } 4 => add(Line { width: 1.6, color: c.line, ..base }), _ => add(Line { width: 2.4, swing: sw(3.0), ..base })
+        }
+    }
+}

@@ -87,7 +87,7 @@ public enum AgentWords {
         let b = bid(t); return "\(name(t.agent)), \(t.state == .running ? "running" : t.state == .waiting ? "waiting" : "on hold"). \(t.state == .held ? "" : doing(t) + ". ")\(size(t.mb)). \(b.0) \(b.1)."
     }
     public static func choices(_ t: AgentTurn) -> [AgentChoice] {
-        [AgentChoice(title: AgentAct.first.title, act: .first, enabled: !t.first),
+        [AgentChoice(title: t.first ? "Don’t put it first" : AgentAct.first.title, act: .first, enabled: true),
          AgentChoice(title: AgentAct.less.title, act: .less, enabled: t.state == .running),
          t.state == .held ? AgentChoice(title: "Let it carry on", act: nil, enabled: true) : AgentChoice(title: AgentAct.hold.title, act: .hold, enabled: true),
          AgentChoice(title: t.mayBid ? AgentAct.neverBid.title : "Let it bid again", act: .neverBid, enabled: true)]

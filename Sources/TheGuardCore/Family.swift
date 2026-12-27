@@ -1,0 +1,245 @@
+import Darwin
+import Foundation
+import Security
+
+/// One process of an agent's family. `id` is the number macOS gives a process once and never reuses. It survives a change of program, and so does `parent`: who really started it, even after launchd has taken it in.
+public struct Kin: Equatable, Sendable {
+    public var pid, ppid: Int32, id, parent, start: UInt64, uid: UInt32, path: String, bytes: UInt64 = 0
+    public var own = false                    // the agent itself, not work it started
+    public var loose = false                  // no longer hangs from the agent, because what started it has gone
+    public var kept = false                   // how the agent reaches TheGuard. Freezing that would stop it answering
+    /// Apple's own tools live inside Xcode. They aren't Xcode.
+    public var name: String { path.contains("/Contents/Developer/") ? (path as NSString).lastPathComponent : Processes.name(path) }
+    public init(pid: Int32, ppid: Int32, id: UInt64, parent: UInt64, start: UInt64 = 0, uid: UInt32 = getuid(), path: String, bytes: UInt64 = 0, own: Bool = false, loose: Bool = false, kept: Bool = false) {
+        self.pid = pid; self.ppid = ppid; self.id = id; self.parent = parent; self.start = start; self.uid = uid; self.path = path; self.bytes = bytes; self.own = own; self.loose = loose; self.kept = kept
+    }
+}
+/// An agent: one program, by its own number, and the name macOS vouches for. Never what it calls itself.
+public struct AgentID: Equatable, Hashable, Sendable {
+    public var id: UInt64, pid: Int32, name: String, isApp: Bool
+    public init(id: UInt64, pid: Int32, name: String, isApp: Bool = false) { self.id = id; self.pid = pid; self.name = name; self.isApp = isApp }
+}
+/// An agent and everything it started, as measured at one moment.
+public struct Family: Equatable, Sendable {
+    public var agent: AgentID, kin: [Kin], readable: Bool
+    public var load: Double?                  // 0 to 100, of the whole computer. nil on the first look
+    /// Graphics use is only known while someone is looking.
+    public mutating func add(graphics: [Int32: Double]) { if !graphics.isEmpty { load = min(100, max(load ?? 0, kin.reduce(0) { $0 + (graphics[$1.pid] ?? 0) })) } }
+    public init(agent: AgentID, kin: [Kin], readable: Bool = true) { self.agent = agent; self.kin = kin; self.readable = readable }
+    static let us = Processes.path(getpid()) ?? ""
+    func mb(_ p: (Kin) -> Bool) -> Int { Int(kin.filter(p).reduce(0) { $0 + $1.bytes } >> 20) }
+    public var ownMB: Int { mb { $0.own } }
+    public var work: [Kin] { kin.filter { !$0.own && !$0.kept } }
+    public var looseMB: Int { mb { $0.loose && !$0.own && !$0.kept } }
+
+    /// What can be frozen: work the agent started. Never the agent, its line to TheGuard, a shell, or anything protected, because then it couldn't answer or you couldn't get in.
+    /// Pieces under 100 MB are left alone unless `all` is set: they are usually an agent's own small tools, and freezing them frees nothing.
+    public func holdable(protected extra: Set<String> = [], excluding: Set<Int32> = [], all: Bool = false, me: UInt32 = getuid()) -> (Candidate, only: [Int32: UInt64])? {
+        let extra = Set(extra.map { $0.lowercased() }), by = Dictionary(kin.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
+        func top(_ k: Kin) -> Int32 { var c = k, n = 0; while let up = by[c.ppid], !up.own, n < 40 { c = up; n += 1 }; return c.pid }
+        var size: [Int32: UInt64] = [:]; for k in work { size[top(k), default: 0] += k.bytes }
+        let list = work.filter { k in
+            let n = k.name.lowercased()
+            if Processes.shells.contains(n), k.bytes < 512 << 20 { return false }           // something that big is only called a shell
+            return k.uid == me && k.pid > 1 && k.pid != getpid() && !excluding.contains(k.pid) && (Processes.shells.contains(n) || n == "theguard" && k.path != Self.us || !Processes.alwaysProtected.contains(n)) && !extra.contains(n) && (all || size[top(k), default: 0] >= 100 << 20)
+        }
+        guard let big = list.max(by: { ($0.bytes, $1.pid) < ($1.bytes, $0.pid) }) else { return nil }
+        return (Candidate(name: big.name, bundlePath: nil, pids: list.map(\.pid), mainPid: big.pid, memory: list.reduce(0) { $0 + $1.bytes }, startedBy: agent.name),
+                Dictionary(list.map { ($0.pid, $0.start) }, uniquingKeysWith: { a, _ in a }))
+    }
+}
+
+/// Works out which agent is asking, and measures every agent with everything it started.
+///
+/// **What counts as one agent.** The peer of the socket is only ever TheGuard's own small client, run by the agent, so the agent is found above it:
+/// the outermost program under your terminal, or the AI app itself. Shells don't count, and neither does anything the agent started in between,
+/// so an agent gets one share however many windows, sub-agents or scripts it asks through. It is remembered by macOS's number for that process,
+/// not its pid or name, so the same agent is recognised across calls and across several connections, and a restarted one is new.
+/// Two agents in two terminals are two. Two sessions inside one app, or started by one orchestrator, are one, because whoever started them answers for them.
+///
+/// **Who belongs to an agent.** macOS keeps the number of the process that really started each one, even after that one is gone. So a helper that renames itself,
+/// changes its process group or is handed to launchd still counts, as long as what started it was seen. macOS says when any member of a family
+/// starts something, so a go-between is usually seen even if it lives under a millisecond.
+/// **What can be missed.** A go-between so brief that it was gone before we looked (about 1 in 200 when tested), something an agent asks macOS to start for it
+/// (`open`, `launchctl`, a job in Docker), and what was running and already orphaned before the agent first spoke to TheGuard.
+/// Programs of another user can be counted but not measured. All of it still counts as memory in use, so it can never be given away twice.
+public final class Families: @unchecked Sendable {
+    private let lock = NSLock()
+    private var roots: [UInt64: AgentID] = [:], owner: [UInt64: UInt64] = [:], missed: [UInt64: Int] = [:], paths: [UInt64: (Int32, String)] = [:], line: Set<UInt64> = []
+    private var busy: [UInt64: UInt64] = [:], timed: UInt64 = 0
+    private var watching: Set<UInt64> = [], queue: Int32 = -1
+
+    public init() {}
+    deinit { if queue >= 0 { close(queue) } }
+    public var isEmpty: Bool { lock.lock(); defer { lock.unlock() }; return roots.isEmpty }
+
+    // MARK: asking macOS
+
+    /// This program, by where it is. A helper that merely calls itself TheGuard gets no special treatment.
+    static let me = Family.us
+
+    private struct Unique { var a: UInt64 = 0, b: UInt64 = 0, id: UInt64 = 0, parent: UInt64 = 0, version: Int32 = 0, parentVersion: Int32 = 0, c: UInt64 = 0, d: UInt64 = 0 }      // proc_uniqidentifierinfo
+    private static func unique(_ pid: Int32) -> Unique? { var u = Unique(); let n = Int32(MemoryLayout<Unique>.size); return proc_pidinfo(pid, 17, 0, &u, n) == n ? u : nil }
+    public static func number(_ pid: Int32) -> UInt64? { unique(pid)?.id }
+    private static func short(_ pid: Int32) -> proc_bsdshortinfo? { var b = proc_bsdshortinfo(); let n = Int32(MemoryLayout<proc_bsdshortinfo>.size); return proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &b, n) == n ? b : nil }
+    /// The app macOS holds responsible for a process. It needs no permission, but isn't in a header, so it's allowed to be missing.
+    private static let responsible: (@convention(c) (Int32) -> Int32)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Int32).self) }
+
+    private func look(_ pid: Int32, _ u: Unique) -> Kin? {
+        guard let b = Self.short(pid) else { return nil }
+        let path: String
+        if let p = paths[u.id], p.0 == u.version { path = p.1 } else if let p = Processes.path(pid) { path = p; paths[u.id] = (u.version, p) } else { return nil }       // the version changes when it becomes another program
+        return Kin(pid: pid, ppid: Int32(b.pbsi_ppid), id: u.id, parent: u.parent, start: Processes.startTime(pid), uid: b.pbsi_uid, path: path)
+    }
+
+    // MARK: who is asking
+
+    /// The agent behind a caller. `connects` marks what lies between it and TheGuard as its line to us.
+    public func agent(of pid: Int32, connects: Bool = false) -> AgentID? {
+        lock.lock(); defer { lock.unlock() }
+        var seen = walk(pid), tries = 0
+        while !seen.whole, tries < 5 { tries += 1; usleep(3_000); seen = walk(pid) }
+        let chain = seen.chain
+        if let i = chain.firstIndex(where: { owner[$0.id].flatMap { roots[$0] } != nil }) {
+            let r = roots[owner[chain[i].id]!]!; for k in chain[..<i] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
+        }
+        // Half a chain would make somebody new out of whoever came last, and they would lose their claim. Better to say it can't be seen.
+        guard seen.whole else { return nil }
+        guard let (i, app) = Self.outermost(chain) else { return nil }
+        let k = chain[i], twins = roots.values.filter { $0.name == Self.name(k, app: app) || $0.name.hasPrefix(Self.name(k, app: app) + " (") }
+        let a = AgentID(id: k.id, pid: k.pid, name: Self.name(k, app: app) + (twins.isEmpty ? "" : " (\(k.pid))"), isApp: app)
+        roots[a.id] = a; for x in chain[...i] { owner[x.id] = a.id }; if connects { line.formUnion(chain[..<i].map(\.id)) }
+        follow([(k.pid, k.id)]); return a
+    }
+    /// The caller and everything above it. `whole` is false if something of the person's own couldn't be read on the way up. Another user's program ends it: that is where their session starts.
+    private func walk(_ pid: Int32) -> (chain: [Kin], whole: Bool) {
+        var chain: [Kin] = [], c = pid
+        while c > 1, chain.count < 60 {
+            guard !blind(c), let u = Self.unique(c), let k = look(c, u) else { return (chain, !chain.isEmpty && kill(c, 0) != 0 && errno == EPERM) }
+            chain.append(k); c = k.ppid
+        }
+        return (chain, !chain.isEmpty)
+    }
+    /// For tests: a process that can't be read just now.
+    var blind: (Int32) -> Bool = { _ in false }
+    /// Where in the chain, from the caller up, the agent is.
+    static func outermost(_ chain: [Kin]) -> (Int, app: Bool)? {
+        var best: Int?, i = 0
+        while i < chain.count {
+            let k = chain[i], n = k.name
+            if n == "TheGuard" || Processes.shells.contains(n) { i += 1; continue }
+            if ends.contains(n.lowercased()) { break }
+            if let b = Processes.bundle(k.path), !k.path.contains("/Contents/Developer/") {
+                var j = i; while j + 1 < chain.count, Processes.bundle(chain[j + 1].path) == b { j += 1 }
+                if chain[j].ppid <= 1 { return Privacy.isAI(n) || best == nil ? (j, true) : (best!, false) }      // a real app, not a tool that happens to be packed like one
+            }
+            best = i; i += 1
+        }
+        if let best { return (best, false) }
+        // Nobody but a shell: a person, or a script they started.
+        return chain.lastIndex { Processes.shells.contains($0.name) && !["login", "tmux"].contains($0.name) }.map { ($0, false) } ?? (chain.isEmpty ? nil : (chain.count - 1, false))
+    }
+    /// Where a person's own session starts. Nothing above these is an agent.
+    static let ends: Set<String> = ["terminal", "iterm", "iterm2", "warp", "ghostty", "kitty", "alacritty", "wezterm", "sshd", "sshd-session", "mosh-server", "screen", "zellij", "login", "tmux"]
+
+    /// Signed programs whose file name says less than their signature does.
+    private static let signed = ["com.anthropic.claude-code": "Claude Code"]
+    static func name(_ k: Kin, app: Bool) -> String {
+        if !app, k.name == "claude", let s = signature(k.pid), let n = signed[s] { return n }
+        // Anyone can name a folder "System Settings.app". Only an administrator's folders are taken at their word.
+        if app, let b = Processes.bundle(k.path), !["/Applications/", "/System/", "/Library/"].contains(where: { b.hasPrefix($0) }) { return "“\(Words.clean(k.name, 40))” from \(Words.clean(Processes.home((b as NSString).deletingLastPathComponent), 50))" }
+        return Words.clean(k.name, 40)
+    }
+    /// What the running program is signed as, if Apple vouches for who signed it.
+    private static func signature(_ pid: Int32) -> String? {
+        var code: SecCode?, rule: SecRequirement?, still: SecStaticCode?, info: CFDictionary?
+        guard SecCodeCopyGuestWithAttributes(nil, [kSecGuestAttributePid: pid] as CFDictionary, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString("anchor apple generic and certificate leaf[subject.OU] = \"Q6L2SF6YDW\"" as CFString, [], &rule) == errSecSuccess,
+              SecCodeCheckValidity(code, [], rule) == errSecSuccess, SecCodeCopyStaticCode(code, [], &still) == errSecSuccess, let still,
+              SecCodeCopySigningInformation(still, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess else { return nil }
+        return (info as? [CFString: Any])?[kSecCodeInfoIdentifier] as? String
+    }
+
+    // MARK: measuring
+
+    /// Every agent still running, and all it started. Only asks the system: no files, no other programs.
+    public func sample() -> [UInt64: Family] {
+        lock.lock(); defer { lock.unlock() }
+        guard !roots.isEmpty else { return [:] }
+        var pids = [Int32](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 128)
+        let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
+        guard n > 0 else { return roots.mapValues { Family(agent: $0, kin: [], readable: false) } }
+        var all: [(Int32, Unique)] = []; all.reserveCapacity(Int(n))
+        for p in pids.prefix(Int(n)) where p > 0 { if let u = Self.unique(p) { all.append((p, u)) } }
+        all.sort { $0.1.id < $1.1.id }                     // whoever starts another always has the lower number
+        var out: [UInt64: [Kin]] = [:], spent: [UInt64: UInt64] = [:], live = Set<UInt64>(), fresh: [(Int32, UInt64)] = [], mine: [UInt64: Int32] = [:], hangs: [Int32: Bool] = [:]
+        for (id, a) in roots where a.isApp { mine[id] = a.pid }
+        for (pid, u) in all {
+            live.insert(u.id)
+            var o = owner[u.id] ?? owner[u.parent]
+            if o == nil, !mine.isEmpty, u.parent > 1, let b = Self.short(pid), b.pbsi_ppid == 1, let r = Self.responsible?(pid) {
+                o = mine.first { $0.value == r }?.key       // an app's orphan: macOS still says whose it is
+            }
+            guard let o, let root = roots[o], let k = look(pid, u) else { continue }
+            if owner[u.id] == nil { fresh.append((pid, u.id)) }; owner[u.id] = o
+            var x = k; let m = Self.cost(pid); x.bytes = m.bytes; spent[u.id] = m.time
+            x.own = k.id == root.id || root.isApp && Processes.bundle(k.path) != nil && Processes.bundle(k.path) == Processes.bundle(paths[root.id]?.1 ?? "") && !k.path.contains("/Contents/Developer/")
+            x.loose = k.id != root.id && !(hangs[k.ppid] ?? false); hangs[pid] = !x.loose
+            x.kept = !x.own && x.bytes < 512 << 20 && (k.path == Self.me || line.contains(k.id))        // anything bigger isn't a line to us, it's work
+            out[o, default: []].append(x)
+        }
+        // Someone who has gone is remembered for one more look, so that whatever it started is still recognised.
+        for id in owner.keys where !live.contains(id) { missed[id, default: 0] += 1; if missed[id]! > 2 { owner[id] = nil; missed[id] = nil; line.remove(id) } }
+        paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
+        for (id, a) in roots where !live.contains(id) && out[id] == nil && Self.unique(a.pid)?.id != id { roots[id] = nil }
+        follow(fresh)
+        // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
+        let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]
+        if known { for (id, k) in out { loads[id] = min(100, k.reduce(0) { n, x in n + (old[x.id].map { b in Double((spent[x.id] ?? 0) &- min(b, spent[x.id] ?? 0)) } ?? 0) } / max(1, span) / Double(ProcessInfo.processInfo.activeProcessorCount) * 100) } }
+        if !known || span > Self.second { busy = spent; timed = at } else { loads = loads.isEmpty ? [:] : lastLoads }; lastLoads = loads
+        return roots.mapValues { a in
+            let k = out[a.id] ?? []; var f = Family(agent: a, kin: k, readable: k.contains { $0.id == a.id && ($0.bytes > 0 || $0.uid != getuid()) } || !live.contains(a.id)); f.load = loads[a.id]; return f
+        }
+    }
+
+    private var lastLoads: [UInt64: Double] = [:]
+    private static let second: Double = { var t = mach_timebase_info(); mach_timebase_info(&t); return 1e9 * Double(t.denom) / Double(max(1, t.numer)) }()
+    /// Memory held and processor time spent, in one question. Both times are in the clock's own units.
+    private static func cost(_ pid: Int32) -> (bytes: UInt64, time: UInt64) {
+        var r = rusage_info_v4(); let ok = withUnsafeMutablePointer(to: &r) { $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V4, $0) } }
+        return ok == 0 ? (r.ri_phys_footprint, r.ri_user_time &+ r.ri_system_time) : (0, 0)
+    }
+
+    // MARK: noticing new helpers as they start
+
+    /// Asks to be told when any of these starts something.
+    private func follow(_ p: [(Int32, UInt64)]) {
+        if queue < 0 { queue = kqueue(); guard queue >= 0 else { return }; let q = queue; Thread.detachNewThread { [weak self] in Families.listen(q) { self?.started($0) ?? () } } }
+        for (pid, id) in p where watching.count < 2_000 && watching.insert(id).inserted {
+            var e = kevent(ident: UInt(pid), filter: Int16(EVFILT_PROC), flags: UInt16(EV_ADD | EV_CLEAR), fflags: UInt32(NOTE_FORK), data: 0, udata: nil); kevent(queue, &e, 1, nil, 0, nil)
+        }
+    }
+    private static func listen(_ q: Int32, _ f: ([Int32]) -> Void) {
+        var e = Array(repeating: kevent(ident: 0, filter: 0, flags: 0, fflags: 0, data: 0, udata: nil), count: 64), busy = 0, from = Date()
+        while true {
+            let n = kevent(q, nil, 0, &e, 64, nil); if n < 0 { if errno == EINTR { continue }; return }
+            f(e.prefix(Int(n)).map { Int32($0.ident) })
+            // A big build starts hundreds a second. Then a slower look is enough, and costs less.
+            busy += 1; if busy > 50 { usleep(50_000) }; if Date().timeIntervalSince(from) > 1 { busy = 0; from = Date() }
+        }
+    }
+    private func started(_ parents: [Int32]) {
+        lock.lock(); defer { lock.unlock() }
+        var kids = [Int32](repeating: 0, count: 512)
+        for p in parents {
+            guard let up = Self.unique(p), let o = owner[up.id] else { continue }
+            let n = proc_listpids(6 /* PROC_PPID_ONLY */, UInt32(p), &kids, Int32(kids.count * 4)) / 4
+            for k in kids.prefix(max(0, Int(n))) where k > 0 { if let u = Self.unique(k), owner[u.id] == nil, u.parent == up.id { owner[u.id] = o; follow([(k, u.id)]) } }
+        }
+    }
+
+    /// Memory in use, as macOS counts it: what programs hold, what is locked, and what is compressed.
+    public static func usedMB() -> Int? {
+        let host = mach_host_self(); defer { mach_port_deallocate(mach_task_self_, host) }; return Sensors.memoryUsed(host: host).map { Int($0 >> 20) }       // the same figure people are shown
+    }
+}

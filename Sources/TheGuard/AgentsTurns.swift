@@ -37,26 +37,10 @@ struct AgentTurns: View {
         .onChange(of: state.turns.map(\.id)) { _, ids in if let x = picked, !ids.contains(x) { picked = nil } }
     }
 
-    private func label(_ t: AgentTurn, _ strong: Bool) -> some View {
-        let b = AgentWords.bid(t)
-        return HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(AgentWords.name(t.agent)).font(.system(size: 15, weight: .medium))
-                Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 13)).foregroundStyle(strong ? p.ink : p.quiet)
-            }.lineLimit(1).frame(width: name, alignment: .leading)
-            Text(AgentWords.size(t.mb)).font(.system(size: 14)).monospacedDigit().lineLimit(1).frame(width: 90, alignment: .trailing)
-            Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 1) { Text(b.0).font(.system(size: 14)).monospacedDigit(); Text(b.1).font(.system(size: 12)).foregroundStyle(strong ? p.ink : p.quiet) }.lineLimit(1).frame(width: 78, alignment: .trailing)
-        }
-    }
     private func rows(_ turns: [AgentTurn], _ row: CGFloat, _ axis: TurnAxis) -> some View {
         VStack(spacing: 0) { ForEach(turns) { t in
             let on = picked == t.id, lit = over == t.id || focus == t.id
-            label(t, on || lit)
-            .padding(.horizontal, 14).frame(height: row - 6).frame(maxWidth: .infinity).clipped()
-            .background(p.wash.opacity(on ? 1 : lit ? 0.6 : 0), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.ink, lineWidth: focus == t.id ? 2 : 0))
-            .padding(.vertical, 3).padding(.horizontal, 26).contentShape(Rectangle())
+            face(t, on: on, lit: lit, row)
             .focusable().focused($focus, equals: t.id).focusEffectDisabled()
             .onKeyPress(keys: [.return, .space]) { _ in pick(t); return .handled }
             .onKeyPress(.downArrow) { step(turns, t, 1) }.onKeyPress(.upArrow) { step(turns, t, -1) }
@@ -68,11 +52,29 @@ struct AgentTurns: View {
             .accessibilityActions { ForEach(AgentWords.choices(t).filter(\.enabled), id: \.title) { c in Button(c.title) { take(c, t) } } }
         } }
         .overlay { LineField(lines: lines(turns, row, axis), model: model, visible: seen) }
-        .onContinuousHover { h in
-            guard case .active(let q) = h else { last = nil; return }
-            if let o = last, !still, q.x > left, q.x < left + width { for l in lines(turns, row, axis) where !l.felt && (o.y - l.from.y) * (q.y - l.from.y) < 0 && q.x > l.from.x && q.x < l.to.x { LineField.touch(model, l.id, at: (q.x - l.from.x) / max(1, l.to.x - l.from.x)) } }
-            last = q
+        .onContinuousHover { hover($0, lines(turns, row, axis)) }
+    }
+    /// What a row looks like. What it does is above.
+    private func face(_ t: AgentTurn, on: Bool, lit: Bool, _ row: CGFloat) -> some View {
+        let b = AgentWords.bid(t), small: Color = on || lit ? p.ink : p.quiet, wash: Double = on ? 1 : lit ? 0.6 : 0
+        return HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(AgentWords.name(t.agent)).font(.system(size: 15, weight: .medium))
+                Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 13)).foregroundStyle(small)
+            }.lineLimit(1).frame(width: name, alignment: .leading)
+            Text(AgentWords.size(t.mb)).font(.system(size: 14)).monospacedDigit().lineLimit(1).frame(width: 90, alignment: .trailing)
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 1) { Text(b.0).font(.system(size: 14)).monospacedDigit(); Text(b.1).font(.system(size: 12)).foregroundStyle(small) }.lineLimit(1).frame(width: 78, alignment: .trailing)
         }
+        .padding(.horizontal, 14).frame(height: row - 6).frame(maxWidth: .infinity).clipped()
+        .background(p.wash.opacity(wash), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.ink, lineWidth: focus == t.id ? 2 : 0))
+        .padding(.vertical, 3).padding(.horizontal, 26).contentShape(Rectangle())
+    }
+    private func hover(_ h: HoverPhase, _ all: [LineSpec]) {
+        guard case .active(let q) = h else { last = nil; return }
+        if let o = last, !still, q.x > left, q.x < left + width { for l in all where !l.felt && (o.y - l.from.y) * (q.y - l.from.y) < 0 && q.x > l.from.x && q.x < l.to.x { LineField.touch(model, l.id, at: (q.x - l.from.x) / max(1, l.to.x - l.from.x)) } }
+        last = q
     }
     private func lines(_ turns: [AgentTurn], _ row: CGFloat, _ axis: TurnAxis) -> [LineSpec] {
         turns.enumerated().map { i, t in

@@ -76,11 +76,13 @@ public struct Snapshot: Codable, Equatable, Sendable {
     public var apps: [AppLoad]
     public var privacy: [Access]?         // who is watching or listening; missing when it can't be known
     public var privacy_today: [DayUse]?   // and who has been, since midnight
+    public var agents: [TurnNote]?        // who has claimed memory; missing when nobody is taking turns
+    public var room_mb, kept_free_mb: Int?
 
     public init(_ r: Reading, level: Level, apps: [AppLoad]) {
         time = Int(r.time.timeIntervalSince1970); rag = level == .calm ? .green : level == .warning ? .amber : .red
         summary = Words.headline(level, paused: apps.filter(\.paused).count, busy: r.cpu >= 90 || r.gpu >= 95).title
-        memory_percent = 100 - r.freePercent; memory_pressure = r.pressure >= 4 ? "critical" : r.pressure >= 2 ? "warning" : "normal"
+        memory_percent = r.usedPercent; memory_pressure = r.pressure >= 4 ? "critical" : r.pressure >= 2 ? "warning" : "normal"
         swap_mb = Int(r.swapUsed >> 20); cpu_percent = Int(r.cpu); gpu_percent = Int(r.gpu); heat = ["normal", "warm", "hot", "critical"][min(3, max(0, r.heat))]
         self.apps = apps
     }

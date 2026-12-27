@@ -48,8 +48,12 @@ final class KeepingTests: XCTestCase {
     static let names = ["Xcode", "Preview", "Music", "Claude", "ChatGPT", "Microsoft Edge", "Spotlight", "Terminal", "Mail", "WindowServer", "Notes", "Photos"]
     /// A quiet day as the app records it: a reading every five seconds, and the apps once a minute.
     func day(_ from: Int, days: Double = 1) -> [Sample] {
-        let u = Self.names.enumerated().map { Usage(name: $1, bundlePath: nil, memory: UInt64(4200 - $0 * 330) << 20) }
-        return (0..<Int(days * 17_280)).map { i in Sample(Reading(time: Date(timeIntervalSince1970: Double(from + i * 5)), freePercent: 70 + i % 7, cpu: Double(i % 60), gpu: Double(i % 40), usedBytes: UInt64(18_000 + i % 900) << 20), apps: i % 12 == 0 ? u : nil) }
+        let u = Self.names.enumerated().map { (i: Int, n: String) -> Usage in let mb = UInt64(4200 - i * 330); return Usage(name: n, bundlePath: nil, memory: mb << 20) }
+        return (0..<Int(days * 17_280)).map { (i: Int) -> Sample in
+            let at = Date(timeIntervalSince1970: Double(from + i * 5)), used: UInt64 = UInt64(18_000 + i % 900) << 20
+            let r = Reading(time: at, freePercent: 70 + i % 7, cpu: Double(i % 60), gpu: Double(i % 40), usedBytes: used)
+            return Sample(r, apps: i % 12 == 0 ? u : nil)
+        }
     }
     func testTenAppsAMinuteAndSixWeeksInSixtyMegabytes() throws {
         let d = day(1_798_000_000), c = JSONEncoder(); XCTAssertEqual(d[0].a?.count, 10); XCTAssertEqual(d[0].biggest?.name, "Xcode")
