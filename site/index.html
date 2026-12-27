@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The browser itself refuses anything that isn't part of this page. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>TheGuard, a steady hand on a busy machine</title>
+<meta name="description" content="See what’s using your computer, and who’s watching or listening. TheGuard pauses a runaway app before your computer gives way. Free and open source, for Mac, Windows and Linux.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#1B1C1E">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="TheGuard">
+<meta property="og:title" content="A steady hand on a busy machine">
+<meta property="og:description" content="See what’s using your computer, and who’s watching.">
+<!-- Social sites need a full address, so this one points at the repository. The page never loads it. -->
+<meta property="og:image" content="https://raw.githubusercontent.com/michaeljabbour/theguard/main/site/social.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A steady hand on a busy machine, above six lines of different thickness">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header>
+  <a class="brand" href="#main"><svg viewBox="0 0 20 14" aria-hidden="true"><path d="M1 7c1.500-4.600 3-4.600 4.400 0s2.900 4.600 4.200.6M15.600 7H19"/><rect x="10.200" y="2.600" width="4" height="8.800" rx="1"/></svg>TheGuard</a>
+  <nav aria-label="Page"><a href="#install">Install</a><a href="https://github.com/michaeljabbour/theguard">GitHub</a></nav>
+</header>
+
+<main id="main">
+<div class="hero">
+  <div class="figure lines" aria-hidden="true">
+    <svg class="still" viewBox="0 0 100 260" preserveAspectRatio="none"><path d="M0 24H100M0 62H100M0 100H100M0 176H100"/><path class="rust" d="M0 138H100"/><path class="navy" d="M0 214H100"/></svg>
+    <canvas id="hero"></canvas>
+  </div>
+  <div class="opening">
+    <div class="words">
+      <h1>A steady hand on a busy machine</h1>
+      <p>See what’s using your computer, and who’s watching.</p>
+      <a class="button" href="#install">Install</a>
+    </div>
+    <div class="try">
+      <section id="menu" class="panel" data-finish="black" aria-label="The menu, live, on an invented computer">
+        <p class="title">Your Mac is fine</p>
+        <p class="plain">28% of 64 GB in use. ChatGPT is listening.</p>
+        <ul class="plain"><li>Xcode <span>4.2 GB</span></li><li>Preview <span>2.9 GB</span></li><li>Music <span>2.2 GB</span></li><li>Claude <span>1.8 GB</span></li><li>ChatGPT <span>1.4 GB</span></li><li>Microsoft Edge <span>1.3 GB</span></li><li>Spotlight <span>1.2 GB</span></li><li>Terminal <span>1.1 GB</span></li></ul>
+        <noscript><p class="plain">This is a picture of the menu. Turn JavaScript on to try it.</p></noscript>
+      </section>
+      <div id="finishes" class="finishes" role="group" aria-label="Finish of the menu"></div>
+    </div>
+  </div>
+</div>
+
+<section class="light">
+  <h2>Every line is an app</h2>
+  <div class="three">
+    <div><div class="figure" role="img" aria-label="Three lines: thin, medium and thick"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58H100" stroke-width="4"/><path class="navy thick" d="M0 104H100"/></svg><canvas id="thick"></canvas></div><p>Thicker holds more memory.</p></div>
+    <div><div class="figure" role="img" aria-label="Three lines: still, moving, and moving hard"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58C20 54 35 55 50 58S80 61 100 58"/><path d="M0 104C15 90 32 90 50 104S85 116 100 104"/></svg><canvas id="work"></canvas></div><p>Moving is working.</p></div>
+    <div><div class="figure" role="img" aria-label="A bead runs along a line"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 58H100"/><path class="bead" d="M19 58h.01"/></svg><canvas id="bead"></canvas></div><p>A bead is watching or listening.</p></div>
+  </div>
+</section>
+
+<section class="hold">
+  <div class="head">
+    <div>
+      <h2>It holds an app before your computer gives way</h2>
+      <p>Its windows stay as they were. You decide what happens next.</p>
+      <p>AI agents can pause an app you aren’t using too. You’re told each time, and one click undoes it.</p>
+    </div>
+    <button id="flip" class="button live" type="button">Let go</button>
+  </div>
+  <div class="figure" aria-hidden="true">
+    <svg class="still" viewBox="0 0 100 200" preserveAspectRatio="none"><path class="held" d="M0 100H100"/><rect class="felt" x="69" y="79" width="6" height="42"/></svg>
+    <canvas id="hold"></canvas>
+  </div>
+</section>
+
+<section class="record">
+  <h2>Go back to any moment</h2>
+  <div id="console" class="console" data-finish="black" role="region" aria-label="The console, live, on an invented computer">
+    <div class="plain">
+      <p class="big">55 GB</p>
+      <p>free of 64 GB on Saturday at 3:10 PM, on an invented computer.</p>
+      <p>The console keeps a record of memory, processor and graphics use, and of who was listening. Drag it to any moment to see what was running then.</p>
+      <noscript><p>Turn JavaScript on to try it here.</p></noscript>
+    </div>
+  </div>
+</section>
+
+<section class="light install" id="install">
+  <div>
+    <h2>Install</h2>
+    <p>Free and open source. No account. Nothing leaves your computer unless you send it.</p>
+    <p class="quiet">Once a day it asks GitHub for the newest version number, which you can turn off. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
+  </div>
+  <div id="systems">
+    <!-- When there are downloads: put a link with class="button" in place of a system's .command. See README.md here. -->
+    <div class="system" data-system="Mac">
+      <h3>Mac</h3>
+      <div class="command"><pre tabindex="0" aria-label="Commands for Mac"><code>git clone https://github.com/michaeljabbour/theguard.git
+cd theguard && ./scripts/install.sh</code></pre></div>
+      <p class="quiet">Needs macOS 14 or later, and Xcode or its command line tools.</p>
+    </div>
+    <div class="system" data-system="Windows">
+      <h3>Windows</h3>
+      <div class="command"><pre tabindex="0" aria-label="Commands for Windows"><code>git clone https://github.com/michaeljabbour/theguard.git
+cd theguard\portable
+cargo build --release
+.\target\release\theguard.exe --guard</code></pre></div>
+      <p class="quiet">Needs Git and Rust. It sits in the tray. <a href="https://github.com/michaeljabbour/theguard#readme">Some parts are only on Mac so far.</a></p>
+    </div>
+    <div class="system" data-system="Linux">
+      <h3>Linux</h3>
+      <div class="command"><pre tabindex="0" aria-label="Commands for Linux"><code>git clone https://github.com/michaeljabbour/theguard.git
+cd theguard/portable && cargo build --release
+./target/release/theguard --guard</code></pre></div>
+      <p class="quiet">Needs Git, Rust and a desktop with tray icons. On GNOME, add the AppIndicator extension. <a href="https://github.com/michaeljabbour/theguard#readme">Some parts are only on Mac so far.</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <a href="https://github.com/michaeljabbour/theguard/blob/main/LICENSE">MIT license</a>
+  <nav aria-label="More"><a href="https://github.com/michaeljabbour/theguard/blob/main/docs/DESIGN.md">Design</a><a href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md">For AI agents</a><a href="https://github.com/michaeljabbour/theguard/blob/main/docs/ROADMAP.md">Roadmap</a><a href="https://github.com/michaeljabbour/theguard/blob/main/CONTRIBUTING.md">Help out</a></nav>
+</footer>
+<div id="say" class="unseen" role="status"></div>
+<script src="app.js"></script>
+</body>
+</html>

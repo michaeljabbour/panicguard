@@ -1,0 +1,62 @@
+import AppKit
+import SwiftUI
+import TheGuardCore
+
+/// An invented 64 GB Mac, for pictures of the console and for driving it. Nothing here touches a real app.
+@MainActor enum ConsoleStudio {
+    static let apps: [(String, String?, Double, Int, Int, String?)] = [("Xcode", nil, 4.2, 22, 0, nil), ("Preview", "/System/Applications/Preview.app", 2.9, 4, 1, nil), ("Music", "/System/Applications/Music.app", 2.2, 3, 0, nil), ("Claude", nil, 1.8, 3, 11, nil), ("ChatGPT", nil, 1.4, 6, 2, nil), ("Microsoft Edge", nil, 1.3, 2, 1, nil),
+        ("Spotlight", nil, 1.2, 9, 0, "It's part of macOS, or belongs to your administrator."), ("Terminal", "/System/Applications/Utilities/Terminal.app", 1.1, 0, 0, "Pausing it could lock you out or break your Mac."), ("Mail", "/System/Applications/Mail.app", 0.68, 1, 0, nil), ("WindowServer", nil, 0.47, 5, 12, "It's part of macOS, or belongs to your administrator.")]
+    /// `strain` is how full it is: 1 is an ordinary day.
+    static func watch(paused: Bool = false, strain: Double = 1) -> Watch {
+        let w = Watch(demo: true), now = Date(), total: UInt64 = 64 << 30
+        w.reading = Reading(freePercent: 71, cpu: 50, gpu: 50, usedBytes: UInt64(17.9 * strain * 1_073_741_824), totalBytes: total)
+        w.apps = apps.map { n, path, gb, c, g, why in let m = Int(gb * strain * 1024), pc = m * 100 / 65_536; return AppLoad(name: n, rag: Loads.rag(memory: pc, cpu: c, gpu: g), memoryMB: m, memory: pc, cpu: c, gpu: g, paused: paused && n == "Music", whyNot: why, path: path) }
+        if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 2 << 30)] }
+        w.privacyWorks = true; w.access = [Access(app: "ChatGPT", uses: .microphone, ai: true, since: 0)]
+        for (n, u, ago, long) in [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: true, since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
+        return w
+    }
+    /// A week in which two apps crashed, or the Mac did, and a record with a night's sleep in it.
+    static func model(_ period: ConsoleModel.Period = .hour, mac: Bool = false, strain: Double = 1) -> ConsoleModel {
+        let m = ConsoleModel(folder: nil), now = Date(); m.period = period
+        func d(_ k: Diagnostic.Kind, _ n: String, _ hours: Double, _ a: String? = nil) -> Diagnostic { Diagnostic(file: "/example/\(n)-\(hours)", date: now.addingTimeInterval(-hours * 3600), kind: k, name: n, program: n, amount: a, span: 3400) }
+        m.reports = [d(.appCrash, "Preview", 17.4), d(.appCrash, "Preview", 17.6), d(.appCrash, "Notes", 17.5), d(.heavyDisk, "Spotlight search", 2, "2.1 GB"), d(.heavyProcessor, "Photos", 5, "90 seconds"), d(.hiccup, "Mail", 30)]
+        if mac { m.reports += [d(.macCrash, "macOS", 17.8), d(.macCrash, "macOS", 90)]; m.same = PanicReport.compare(["a", "a"]) }
+        m.reports.sort { $0.date > $1.date }
+        let long = period.seconds, from = now.addingTimeInterval(-long), n = 720; var v: [Sample] = []
+        for i in 0...n {
+            let x = Double(i) / Double(n), t = from.addingTimeInterval(x * long), xi = Double(i); if period != .hour, (300..<360).contains(i) { continue }        // asleep
+            func up(_ a: Double, _ w: Double) -> Double { min(1, max(0, (x - a) / w)) }
+            func held(_ k: Int, _ usual: Double) -> Double {
+                switch k { case 0: return usual * up(0.575, 0.05); case 1: return 0.3 + 2.6 * up(0.78, 0.04); case 2: return 0.6 + 1.6 * up(0.8, 0.03); case 5: return 1.3 + 1.9 * (1 - up(0.24, 0.06)); default: return usual }
+            }
+            func hump(_ at: Double, _ w: Double) -> Double { let d = (x - at) / w; return exp(-d * d) }
+            var gb: [Double] = []; for (k, a) in apps.enumerated() { gb.append(held(k, a.2) * strain) }
+            let work: Double = 38.0 + 12.0 * abs(sin(xi * 1.7)) + 40.0 * hump(0.21, 0.04), late: Double = (x > 0.58 ? 12.0 : 0.0) + 34.0 * hump(0.98, 0.006)
+            let calm: Double = 6.0 + 6.0 * abs(sin(xi * 2.3)) + 60.0 * hump(0.33, 0.006), drawing: Double = 52.0 + 9.0 * abs(sin(xi * 1.3)), sum: Double = gb.reduce(0.65, +) * 1_073_741_824.0
+            let r = Reading(time: t, freePercent: 71, cpu: min(100.0, work + late), gpu: x < 0.58 ? calm : drawing, usedBytes: UInt64(sum), totalBytes: 64 << 30)
+            v.append(Sample(r, apps: zip(apps, gb).filter { $1 > 0.03 }.map { Usage(name: $0.0, bundlePath: nil, memory: UInt64($1 * 1_073_741_824)) }))
+        }
+        m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true; return m
+    }
+    /// Every tab, the past, and every section, in all four finishes, and the harder cases in two. No settings are saved.
+    static func snapshots(to dir: URL) {
+        let was = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); defer { Prefs.d.setVolatileDomain(was, forName: UserDefaults.argumentDomain) }
+        func shot(_ m: ConsoleModel, _ w: Watch, _ f: Finish, _ name: String, _ size: CGSize = ConsoleView.usual) {
+            Prefs.d.setVolatileDomain(was.merging(["finish": f.rawValue, "protected": ["Final Cut Pro", "Logic Pro"], "agentsPause": "tell"]) { $1 }, forName: UserDefaults.argumentDomain); NSApp.appearance = NSAppearance(named: f.isDark ? .darkAqua : .aqua)
+            Studio.write(ConsoleView(model: m, watch: w).frame(width: size.width, height: size.height), dir.appendingPathComponent("console-\(name)-\(f.rawValue).png"), scale: 1)
+        }
+        for f in Finish.choices {
+            shot(model(), watch(), f, "now"); let p = model(); p.go(p.date(0.5)); p.follow = "Claude"; shot(p, watch(), f, "past")
+            for (t, n) in [(ConsoleModel.Tab.agents, "agents"), (.reports, "reports")] { let m = model(.day); m.tab = t; shot(m, watch(), f, n) }
+            for s in SettingsSection.allCases { let m = model(); m.tab = .settings; m.section = s; shot(m, watch(), f, "settings-" + s.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")) }
+        }
+        for f in [Finish.black, .stone] {
+            shot(model(.day), watch(paused: true), f, "day-paused"); shot(model(.three, strain: 2.6), watch(strain: 2.6), f, "full"); shot(model(strain: 3.4), watch(strain: 3.4), f, "smallest", ConsoleView.least)
+            let m = model(.day, mac: true); m.tab = .reports; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep")
+            let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)
+        }
+        for (f, size) in [(Finish.black, ConsoleView.least), (.stone, ConsoleView.usual)] { let w = watch(); w.feedback.begin(); w.feedback.text = "The menu opens slowly when I use my second display"; shot(model(), w, f, "feedback", size) }
+        let c = watch(strain: 3.4); c.level = .critical; shot(model(strain: 3.4), c, .black, "critical")
+    }
+}

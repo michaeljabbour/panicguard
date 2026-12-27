@@ -1,13 +1,15 @@
 #!/bin/bash
-# Builds dist/TheGuard.app. Set SIGN_IDENTITY to sign with your own certificate.
+# Builds dist/TheGuard.app. Checks set BUNDLE_ID, so a test copy never shares your settings or login item.
+# Set SIGN_IDENTITY to sign with your own certificate, and SWIFT_FLAGS or SIGN_FLAGS to pass more along.
+# shellcheck disable=SC2086  # the FLAGS are meant to split into words
 set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION="${VERSION:-0.4.0}"; APP=dist/TheGuard.app
-swift build -c release
-BIN="$(swift build -c release --show-bin-path)/TheGuard"
+swift build -c release ${SWIFT_FLAGS:-}
+BIN="$(swift build -c release ${SWIFT_FLAGS:-} --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/TheGuard"
-SET="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$SET"
+cp "$BIN" "$APP/Contents/MacOS/TheGuard"; cp -R sounds/mac "$APP/Contents/Resources/sounds"
+WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; SET="$WORK/AppIcon.iconset"; mkdir -p "$SET"
 "$BIN" --icon "$SET/full.png"
 for s in 16 32 128 256 512; do
   sips -z $s $s "$SET/full.png" --out "$SET/icon_${s}x${s}.png" >/dev/null
@@ -18,7 +20,7 @@ cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.michaeljabbour.theguard</string>
+<key>CFBundleIdentifier</key><string>${BUNDLE_ID:-io.github.michaeljabbour.theguard}</string>
 <key>CFBundleName</key><string>TheGuard</string>
 <key>CFBundleExecutable</key><string>TheGuard</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -30,5 +32,5 @@ cat > "$APP/Contents/Info.plist" <<P
 <key>NSHumanReadableCopyright</key><string>MIT License</string>
 </dict></plist>
 P
-codesign --force --options runtime --sign "${SIGN_IDENTITY:--}" "$APP"
+codesign --force --options runtime ${SIGN_FLAGS:-} --sign "${SIGN_IDENTITY:--}" "$APP"
 echo "Built $APP"

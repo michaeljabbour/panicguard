@@ -363,7 +363,19 @@ final class AgentTests: XCTestCase {
         XCTAssertEqual(i["protocolVersion"] as? String, "2025-03-26")
         XCTAssertNil(AgentServer(fake).handle(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#))
         let t = try XCTUnwrap((try call(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
-        XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app"])     // and no way to quit anything
+        XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app", "send_feedback", "feedback_status"])     // and no way to quit anything
+    }
+    func testFeedbackGoesThroughTheRunningApp() throws {
+        final class Desk: AgentBackend {
+            func snapshot(_ n: Int) -> Snapshot { fatalError() }; func reports(_ d: Int) -> [ReportNote] { [] }; func history(_ h: Double) -> [Sample] { [] }; func change(_ v: String, _ a: String, _ r: String) -> Reply { fatalError() }
+            var got: [Line.Request] = []; func turn(_ q: Line.Request) -> Reply { got.append(q); return Reply(true, "asked", "ok") }
+        }
+        let d = Desk(), s = AgentServer(d); func ask(_ n: String, _ a: String) -> String { s.handle(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"\#(n)","arguments":\#(a)}}"#)! }
+        XCTAssertTrue(ask("send_feedback", #"{"kind":"idea","text":"One\nTwo"}"#).contains("asked")); XCTAssertEqual(d.got[0].verb, "feedback"); XCTAssertEqual(d.got[0].kind, "idea"); XCTAssertEqual(d.got[0].text, "One\nTwo")
+        XCTAssertTrue(ask("send_feedback", #"{"kind":"rant","text":"x"}"#).contains("invalid")); XCTAssertEqual(d.got.count, 1); _ = ask("feedback_status", "{}"); XCTAssertEqual(d.got[1].verb, "feedback_status")
+        XCTAssertTrue(try text(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"feedback_status"}}"#).contains("not_running"))
+        // The longest text there can be, with everything in it that grows on the way, still arrives whole.
+        let p = "/tmp/pgf-\(getpid()).sock", t = String(repeating: "\"\n", count: Feedback.mostBytes / 2 - 1) + "x"; defer { unlink(p) }; XCTAssertNotNil(Line.listen(p) { q, _ in Reply(q.text == t, "asked", "") }); XCTAssertTrue(Line.send(p, .feedback(.problem, t)).ok)
     }
     func testStatusIsTheContract() throws {
         let s = try JSONDecoder().decode(Snapshot.self, from: Data(try text(#"{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"mac_status","arguments":{"limit":2}}}"#).utf8))
@@ -448,8 +460,7 @@ final class RecorderTests: XCTestCase {
     func testNeverGrowsWithoutLimit() throws {
         let rec = Recorder(folder: dir, limit: 4000)
         for i in 0..<500 { rec.add(Sample(r(Double(500 - i), 50)), urgent: i % 20 == 19) }
-        let total = try [rec.file, rec.older].reduce(0) { $0 + ((try? FileManager.default.attributesOfItem(atPath: $1.path)[.size] as? Int) ?? 0) }
-        XCTAssertLessThan(total, 9000); XCTAssertEqual(rec.samples().last?.t, 1_999_999)
+        XCTAssertLessThanOrEqual(Keep.bytes(in: dir), 4000); XCTAssertGreaterThan(rec.samples().count, 20); XCTAssertEqual(rec.samples().last?.t, 1_999_999)
     }
     func testOnlyTheOwnerCanReadIt() throws {
         let rec = Recorder(folder: dir); rec.add(Sample(r(1, 50))); rec.flush()
@@ -490,11 +501,16 @@ final class WordsAndTonesTests: XCTestCase {
         XCTAssertEqual(r.process, "Example"); XCTAssertEqual(r.summary, "Kernel tag check fault")
         XCTAssertNil(PanicReport.parse("{}", file: "f", date: Date()))
     }
-    func testTonesAreCleanAndDistinct() {
-        for t in Tone.allCases {
-            let s = t.samples()
-            XCTAssertLessThanOrEqual(s.map(abs).max()!, 0.81); XCTAssertLessThan(abs(s.first!), 0.01); XCTAssertLessThan(abs(s.last!), 0.01)
-            XCTAssertLessThan(Double(s.count) / 44_100, 2.5); XCTAssertEqual(t.wav().count, 44 + s.count * 2)
-        }
+    /// Starts and ends at nothing, never clips, falls away steadily, and is within five cents of its note.
+    func testAPluckedStringIsCleanInTuneAndDiesAway() {
+        for hz in PluckedString.notes { for take in 0..<2 {
+            let s = PluckedString.samples(hz: hz, take: take); XCTAssertEqual(s.first!, 0); XCTAssertLessThan(abs(s.last!), 0.001); XCTAssertLessThanOrEqual(s.map(abs).max()!, 0.51)
+            func loud(_ t: Double) -> Float { let i = Int(t * PluckedString.rate); return s[i..<i + 4410].reduce(0) { $0 + $1 * $1 } }
+            XCTAssertGreaterThan(loud(0.02), loud(0.4)); XCTAssertGreaterThan(loud(0.4), loud(0.9))
+            func strength(_ f: Double) -> Double { var a = 0.0, b = 0.0; for i in 4_000..<44_000 { let w = 0.5 - 0.5 * cos(2 * Double.pi * Double(i - 4_000) / 40_000), t = 2 * Double.pi * f * Double(i) / PluckedString.rate; a += Double(s[i]) * w * cos(t); b += Double(s[i]) * w * sin(t) }; return a * a + b * b }
+            let best = stride(from: -20.0, through: 20, by: 2.5).max { strength(hz * pow(2, $0 / 1200)) < strength(hz * pow(2, $1 / 1200)) }!; XCTAssertLessThanOrEqual(abs(best), 5, "\(hz)")
+        } }
+        XCTAssertNotEqual(PluckedString.samples(hz: 220, take: 0), PluckedString.samples(hz: 220, take: 1)); let widths = stride(from: 0.5, through: 12, by: 0.5).map { PluckedString.note(width: $0) }; XCTAssertEqual(widths, widths.sorted(), "thick lines sound lower")
+        let s = PluckedString.samples(hz: 440); XCTAssertEqual(PluckedString.wav(s).count, 44 + s.count * 2)
     }
 }

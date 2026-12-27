@@ -1,16 +1,51 @@
 # Contributing
 
+Thank you for helping. Problems, ideas and questions are welcome through **Feedback** in the app, or as an [issue](https://github.com/michaeljabbour/theguard/issues). For a [security problem](SECURITY.md), please don't open a public issue.
+
+## Build and test
+
+On a Mac, with Xcode or its command line tools:
+
 ```sh
-swift test                                          # the rules
-swift run TheGuard --rehearse .scratch/live       # the real alert window, plus a fire drill
-swift run TheGuard --snapshot .scratch/shots      # pictures of every screen, light and dark
-swift run TheGuard --check-menu                      # opens and closes the real menu, and checks it costs nothing after
-cd portable && cargo test --features unattended     # Windows and Linux, on real programs
+swift build && swift test
+swift run TheGuard --demo all          # every notice, made up
+./scripts/install.sh                   # your own copy, in ~/Applications
 ```
 
-- **Wording** lives in `Words.swift`. Read it aloud before you send it.
-- **Rules** live in `Policy.swift`. A change needs a test that fails without it.
-- **Apps that should never be paused** are listed in `Processes.swift`. Additions are welcome.
-- No dependencies, no network access, no new permissions.
+On Windows or Linux, with Rust:
 
-If TheGuard paused something it shouldn't have, please open an issue with the app's name and the output of `--status`.
+```sh
+cd portable && cargo test --features unattended
+```
+
+If you changed a window, also run its check and look at the pictures. [How it's built](docs/ARCHITECTURE.md#how-its-checked) lists them all.
+
+```sh
+swift run TheGuard --rehearse .scratch/live
+swift run TheGuard --check-console
+swift run TheGuard --snapshot .scratch/shots
+```
+
+`.scratch/` is ignored by git.
+
+## Where to make a change
+
+| To change | Look in |
+|---|---|
+| What it says | `Sources/TheGuardCore/Look/Words.swift`. Read it aloud first |
+| When it speaks or steps in | `Sources/TheGuardCore/Rescue/Policy.swift` |
+| Which apps are never paused | `Sources/TheGuardCore/Watching/Processes.swift`. Additions are welcome |
+| What a right-click offers | `Sources/TheGuardCore/Look/ActionTable.swift`, then `Sources/TheGuard/Menu/Actions.swift` |
+| How agents take turns | `Sources/TheGuardCore/Agents/Turns.swift` and `Claims.swift` |
+| Windows and Linux | [`portable/`](portable/README.md) |
+
+If a rule or a sentence exists on both sides, change both.
+
+## What a change needs
+
+- **A test that fails without it.** Never remove a test or a signal to make something pass.
+- **Plain words.** [Design](docs/DESIGN.md) says how TheGuard speaks and looks.
+- **No new dependency** in the Mac app, no new permission, and no new use of the internet. The only two are asking GitHub for a new version and for what came of your reports. Tests never reach the real GitHub.
+- **Invented data only.** No real app lists, crash reports or names in tests, pictures or documents.
+
+GitHub runs the tests on all three systems for every pull request.

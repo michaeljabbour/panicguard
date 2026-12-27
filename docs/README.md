@@ -1,0 +1,19 @@
+# Documentation
+
+**Using it**
+- [Guide](GUIDE.md): the menu, notices, console, sounds, settings and the terminal
+- [Privacy](PRIVACY.md): what it keeps, where, and the only times it uses the internet
+- [For AI agents](AGENTS.md): connecting one, taking turns, and who decides
+
+**Changing it**
+- [Contributing](../CONTRIBUTING.md): build, test, and what a change needs
+- [How it's built](ARCHITECTURE.md): where everything is, and the rules that keep it safe
+- [Design](DESIGN.md): how it looks, sounds and speaks, and why
+- [Windows and Linux](../portable/README.md): the Rust version
+- [Recordings](../sounds/README.md) and [the homepage](../site/README.md)
+
+**Running the project**
+- [Releasing](RELEASING.md): signing, and publishing a version
+- [Changes](../CHANGELOG.md) and [roadmap](ROADMAP.md)
+- [Why Swift and not Rust](WHY-SWIFT.md): measured
+- [Security](../SECURITY.md)
