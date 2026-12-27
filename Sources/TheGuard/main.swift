@@ -19,17 +19,13 @@ import SwiftUI
     // MARK: the menu
 
     private func makeItem() {
-        let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength); item = i
+        let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); item = i
         i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
         saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
-        icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, p, a -> [String] in
-            !p.isEmpty ? ["pause.circle.fill", "an app is paused"] : l == .critical ? ["exclamationmark.octagon.fill", "needs attention now"] : l == .warning ? ["exclamationmark.shield", "under strain"]
-                : a.contains { [.camera, .microphone, .screen].contains($0.uses) } ? ["shield.lefthalf.filled", "an app is watching or listening"] : ["shield", "all is well"]
-        }.removeDuplicates().sink { [weak self] s in
-            let m = NSImage(systemSymbolName: s[0], accessibilityDescription: "TheGuard, " + s[1]); m?.isTemplate = true; self?.item?.button?.image = m; self?.item?.button?.setAccessibilityLabel("TheGuard, " + s[1])
-        }
+        let p = MarkPainter(i.button)
+        icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, h, a in Mark.of(l, paused: !h.isEmpty, watched: a.contains { [.camera, .microphone, .screen].contains($0.uses) }) }.removeDuplicates().sink { p.show($0) }
     }
     /// A click opens the menu. A right-click has the few things worth reaching without it.
     @objc private func clicked() {
@@ -44,7 +40,9 @@ import SwiftUI
     @objc func toggleMenu() {
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
-        let h = NSHostingController(rootView: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) })); h.sizingOptions = .preferredContentSize
+        if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
+        let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
+        let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }, state: state))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
         // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
@@ -53,8 +51,10 @@ import SwiftUI
     /// Closed means gone. Nothing is kept that could go on drawing or updating.
     func popoverDidClose(_ n: Notification) {
         if let o = outside { NSEvent.removeMonitor(o); outside = nil }
-        menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons()
+        menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons(); closing = false; menu.behavior = .transient
+        if asking { asking = false; Task { @MainActor in self.askToLeave() } }
     }
+    func popoverWillClose(_ n: Notification) { closing = true }
     var menuIsOpen: Bool { menu.isShown }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -72,12 +72,19 @@ import SwiftUI
         Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)
-            let d = DispatchSource.makeSignalSource(signal: s, queue: .main)
-            d.setEventHandler { NSApp.terminate(nil) }; d.resume(); signals.append(d)
+            let d = DispatchSource.makeSignalSource(signal: s, queue: .global(qos: .userInitiated)), f = Self.watch.folder.appendingPathComponent("paused.json"), real = !Self.watch.demo
+            d.setEventHandler { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { if let self { self.leaving.now() } else { NSApp.terminate(nil) } } }
+                // If the app itself is stuck, this lets go of everything without it.
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 5) { if real { _ = Pauser(file: f) }; _exit(1) }
+            }; d.resume(); signals.append(d)
         }
         DistributedNotificationCenter.default().addObserver(forName: .init("theguard.console"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { if !Self.watch.demo { self?.openConsole() } } }
+        let known = ((try? FileManager.default.contentsOfDirectory(atPath: Self.watch.folder.path)) ?? []).contains { $0 != "guard.lock" }      // before start, which makes the files
         Self.watch.start()
+        if !Self.watch.demo { arrive(upgrading: known) }
         if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
+        if let i = CommandLine.arguments.firstIndex(of: "--check-coming") { let how = CommandLine.arguments.dropFirst(i + 1).first ?? "welcome"; Task { await ComingCheck.run(self, how) } }
         if CommandLine.arguments.contains("--check-console") { Task { await ConsoleCheck.run(self) } }
         if let i = CommandLine.arguments.firstIndex(of: "--measure-menu") { let e = i + 1 < CommandLine.arguments.count ? Double(CommandLine.arguments[i + 1]) ?? 1 : 1; Task { await MenuCost.measure(15, every: e) } }
         if let d = Self.rehearse { let r = Rehearsal(Self.watch, d); Task { await r.run() } }
@@ -87,6 +94,42 @@ import SwiftUI
                 let a = Studio.sample(name); Self.watch.show(a.kind, a.message, icon: a.iconPath)
             }
         }
+    }
+    // MARK: coming and going
+
+    private let leaving = Leaving()
+    private var closing = false, asking = false
+    private var newer: Newer?, telling: AnyCancellable?
+    private var welcoming: NSWindow?, welcomeWaits = false, upgrading = false
+
+    private func arrive(upgrading u: Bool) {
+        let e = NSAppleEventManager.shared().currentAppleEvent, atLogin = e?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) || CommandLine.arguments.contains("--as-login")
+        upgrading = u
+        switch FirstRun.when(welcomed: Prefs.welcomed, seen: Prefs.d.bool(forKey: "welcomeSeen"), atLogin: atLogin) { case .now: welcome(); case .whenAsked: welcomeWaits = true; case .never: break }
+        let n = Newer(Self.watch, Prefs.d); newer = n
+        telling = Self.watch.$newer.receive(on: DispatchQueue.main).sink { v in if v != nil { n.look() } }
+    }
+    func welcome() {
+        welcomeWaits = false
+        if welcoming == nil {
+            let m = Welcome(Prefs.d, upgrading: upgrading, login: SMAppService.mainApp.status == .enabled, setLogin: Welcome.macLogin), w = Welcome.window(m); welcoming = w
+            m.close = { [weak w] in w?.close() }
+            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { [weak self] _ in MainActor.assumeIsolated { Prefs.d.set(true, forKey: "welcomeSeen"); self?.welcoming = nil } }
+        }
+        NSApp.activate(ignoringOtherApps: true); welcoming?.makeKeyAndOrderFront(nil)
+    }
+    /// Opening it again from Finder brings first run back for anyone who closed it early.
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { if !Self.watch.demo, !Prefs.welcomed { welcome() }; return false }
+
+    func applicationShouldTerminate(_ a: NSApplication) -> NSApplication.TerminateReply { leaving.reply(held: Self.watch.paused.count, menuOpen: menu.isShown) { [weak self] in self?.askToLeave() } }
+    private func askToLeave() {
+        guard let b = item?.button else { return leaving.yes() }
+        if closing { asking = true; return }          // a menu on its way out would take the question with it
+        let h = NSHostingController(rootView: LeaveView(held: Self.watch.paused.map(\.name), stay: { [weak self] in self?.menu.performClose(nil) }, quit: { [weak self] in self?.leaving.yes() }).finished()); h.sizingOptions = .preferredContentSize
+        menu.contentViewController = h; Self.watch.popoverOpen = false
+        menu.behavior = .applicationDefined          // another app coming forward mustn't take the question away
+        if !menu.isShown { NSApp.activate(ignoringOtherApps: true); menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY) }
+        h.view.window?.makeKey(); b.highlight(true)
     }
     func applicationWillTerminate(_ n: Notification) { Self.watch.stop() }
 
@@ -200,7 +243,7 @@ MainActor.assumeIsolated {
     if args.contains("--json") {
         print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
     }
-    if args.contains("--resume-all") { _ = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); exit(0) }      // for the uninstaller
+    if args.contains("--resume-all") { let p = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); if p.unreadable { print(Words.recordLost.body) }; exit(p.unreadable ? 1 : 0) }      // for the uninstaller
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
         let folder = Place.folder
@@ -232,6 +275,7 @@ MainActor.assumeIsolated {
     if let f = value("--icon") { _ = NSApplication.shared; Studio.icon(to: URL(fileURLWithPath: f)); exit(0) }
     if let d = value("--rehearse") {
         AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested
+    } else if args.contains("--check-coming") && !args.contains("stuck") { AppDelegate.watch = Watch(demo: true)
     } else if args.contains("--check-console") { AppDelegate.watch = ConsoleStudio.watch(); Prefs.d.setVolatileDomain(["finish": "black", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true); Prefs.d.setVolatileDomain(["grouped": false, "openGroups": "", "protected": [String](), "finish": "system"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--demo") {

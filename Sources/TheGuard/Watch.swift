@@ -10,14 +10,14 @@ struct AgentAsk: Equatable, Sendable {
 }
 
 struct AlertItem: Identifiable {
-    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access), agentPaused(PausedApp), quit(PausedApp) }
+    enum Kind { case warning, critical, paused(PausedApp), good, crash(PanicReport), capture, ask(AgentAsk), privacy(Access), agentPaused(PausedApp), quit(PausedApp), update }
     let id = UUID()
     var kind: Kind
     var message: Message
     var iconPath: String?
     var confirming = false
     /// Warnings tidy themselves away. Anything that needs a decision stays until it gets one.
-    var fades: Bool { switch kind { case .warning, .good, .privacy, .agentPaused: return true; default: return false } }
+    var fades: Bool { switch kind { case .warning, .good, .privacy, .agentPaused, .update: return true; default: return false } }
     var tone: Tone { switch kind { case .critical, .paused: return .critical; case .good: return .resolved; default: return .notice } }
 }
 
@@ -89,6 +89,7 @@ struct AlertItem: Identifiable {
         pauser = Pauser(file: folder.appendingPathComponent("paused.json"))
         if pauser?.unreadable == true { show(.critical, Words.recordLost) }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("events.json")) { events = (try? JSONDecoder().decode([Event].self, from: d)) ?? [] }
+        if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder)

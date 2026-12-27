@@ -24,11 +24,13 @@ public final class Pauser {
     private let file: URL
     /// Set when the record of what was frozen couldn't be read. A copy is kept beside it.
     public private(set) var unreadable = false
+    /// What was still held when the last run ended without letting go. It has been let go now.
+    public private(set) var freed: [PausedApp] = []
 
     public init(file: URL) {
         self.file = file
         guard let d = try? Data(contentsOf: file) else { return }
-        if let old = try? JSONDecoder().decode([PausedApp].self, from: d) { paused = old; resumeAll() } else {
+        if let old = try? JSONDecoder().decode([PausedApp].self, from: d) { paused = old; freed = old.filter(isRunning); resumeAll() } else {
             unreadable = true; try? FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json"))
         }
     }

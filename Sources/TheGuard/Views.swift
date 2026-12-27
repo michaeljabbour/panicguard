@@ -154,6 +154,9 @@ struct AlertCard: View {
         } else if case .capture = item.kind {
             Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
+        } else if case .update = item.kind {
+            Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).modifier(Escape(on: first))
+            Button("See what’s new") { NSWorkspace.shared.open(Updates.page); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
             Button("Snooze for an hour") { watch.snooze(true); watch.dismiss(item.id) }.buttonStyle(PlainButton())
             ok

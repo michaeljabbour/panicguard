@@ -17,12 +17,14 @@ import SwiftUI
         case "crash": let r = PanicReport(file: "/", date: Date(), process: "Safari", summary: ""); return AlertItem(kind: .crash(r), message: Words.crashed(r, before: Sample(Reading(freePercent: 70))))
         case "agent": let r = AgentAsk(who: "Claude", verb: "pause", app: app, reason: "Your build needs the memory for about ten minutes."); return AlertItem(kind: .ask(r), message: Words.asks(r.who, r.verb, r.app, reason: r.reason), iconPath: path)
         case "privacy": let x = Access(app: "Claude", uses: .screen, ai: true, since: 0); return AlertItem(kind: .privacy(x), message: Words.access(x, first: true), iconPath: "/Applications/Claude.app")
+        case "back": return AlertItem(kind: .good, message: Words.back([app]), iconPath: path)
+        case "update": return AlertItem(kind: .update, message: Words.newer("0.5", mine: "0.4"))
         case "agent-paused", "quit": return StudioMenu.alert(name)
         case "capture": return AlertItem(kind: .capture, message: Words.captureStuck)
         default: return AlertItem(kind: .warning, message: Words.runningOut(u, seconds: 42), iconPath: path)
         }
     }
-    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy", "agent-paused", "quit"]
+    static let names = ["warning", "critical", "stuck", "recovered", "cpu", "crash", "capture", "agent", "privacy", "agent-paused", "quit", "back", "update"]
 
     static func panelWatch(_ state: Level, paused: Bool = false) -> Watch {
         let w = Watch(demo: true)
@@ -58,19 +60,29 @@ import SwiftUI
     }
     static func snapshots(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        StudioMenu.pictures(to: dir); StudioAgents.pictures(to: dir)
+        StudioMenu.pictures(to: dir); coming(dir); StudioAgents.pictures(to: dir)
         NSApp.appearance = NSAppearance(named: .aqua)
         ConsoleStudio.snapshots(to: dir)
         for t in Tone.allCases { try? t.wav().write(to: dir.appendingPathComponent("\(t.rawValue).wav")) }
     }
-    static func icon(to url: URL) {
-        write(ZStack {
-            RoundedRectangle(cornerRadius: 185, style: .continuous).fill(LinearGradient(colors: [Color(red: 0.20, green: 0.24, blue: 0.33), Color(red: 0.08, green: 0.10, blue: 0.15)], startPoint: .top, endPoint: .bottom))
-                .frame(width: 824, height: 824)
-            Image(systemName: "shield.fill").font(.system(size: 560)).foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.80, blue: 0.42), Color(red: 0.98, green: 0.58, blue: 0.22)], startPoint: .top, endPoint: .bottom))
-            HStack(spacing: 52) { ForEach(0..<2) { _ in RoundedRectangle(cornerRadius: 22).frame(width: 66, height: 220) } }.foregroundStyle(Color(red: 0.10, green: 0.12, blue: 0.18)).offset(y: -18)
-        }.frame(width: 1024, height: 1024), url, scale: 1)
+    /// First run, leaving, the marks and the icon.
+    static func coming(_ dir: URL) {
+        for scheme in [ColorScheme.light, .dark] {
+            NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            let back = scheme == .dark ? Color(white: 0.28) : Color(white: 0.8), store = Scratch()
+            func panel(_ i: Int, _ change: (Welcome) -> Void = { _ in }) -> some View { let m = Welcome(store, upgrading: false, login: false) { _ in true }; m.step = i; m.held = i == 2; change(m); return WelcomeView(model: m, draws: false).finished().clipShape(RoundedRectangle(cornerRadius: 14)) }
+            func card<V: View>(_ v: V) -> some View { v.finished().clipShape(RoundedRectangle(cornerRadius: 14)) }
+            write(HStack(alignment: .top, spacing: 24) { ForEach(0..<4) { panel($0) }; panel(3) { $0.choices.share = false; $0.choices.login = false; $0.problem = "macOS didn’t allow that. Try System Settings > General > Login Items." } }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("welcome-\(scheme).png"))
+            let l = Leaving(); l.wave()
+            write(HStack(alignment: .top, spacing: 24) { card(LeaveView(held: ["Music"])); card(LeaveView(held: ["Music", "Preview", "Notes"])); card(Farewell(leaving: l, menu: MenuPanel(watch: panelWatch(.calm)))) }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("leaving-\(scheme).png"))
+            func row(_ k: Double, _ drawn: [Double]) -> some View { HStack(spacing: 14) { ForEach(Mark.allCases, id: \.self) { m in ForEach(drawn, id: \.self) { Image(nsImage: m.image($0)).renderingMode(.template).resizable().frame(width: 22 * k, height: 15.4 * k) } } } }
+            write(VStack(alignment: .leading, spacing: 18) { row(1, [1]); row(4, [1]); HStack(spacing: 14) { ForEach([0.12, 0.35, 0.65, 0.85, 1], id: \.self) { Image(nsImage: Mark.well.image($0)).renderingMode(.template).resizable().frame(width: 88, height: 61.6) } } }
+                .foregroundStyle(scheme == .dark ? .white : .black).padding(16).background(scheme == .dark ? Color(white: 0.16) : Color(white: 0.93)), dir.appendingPathComponent("marks-\(scheme).png"))
+        }
+        icon(to: dir.appendingPathComponent("icon.png"))
+        write(HStack(alignment: .bottom, spacing: 12) { ForEach([16, 32, 64, 128], id: \.self) { n in Image(nsImage: NSImage(data: AppIcon.png()!)!).resizable().interpolation(.high).frame(width: CGFloat(n), height: CGFloat(n)) } }.padding(12).background(Color(white: 0.8)), dir.appendingPathComponent("icon-sizes.png"), scale: 1)
     }
+    static func icon(to url: URL) { do { try AppIcon.png()?.write(to: url) } catch { print("failed \(url.lastPathComponent)") } }
 }
 
 /// Drives the real alert panel from inside the app: shows each card, presses its buttons the way VoiceOver would,
@@ -88,7 +100,7 @@ import SwiftUI
 
     private var panel: NSWindow? { NSApp.windows.first { $0.title == "TheGuard" && $0 is NSPanel } }
     /// Asks through the accessibility API, as VoiceOver does. An app may always inspect itself.
-    private static func find(_ press: String?) -> [String] {
+    static func find(_ press: String?) -> [String] {
         let app = AXUIElementCreateApplication(getpid())
         AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
@@ -183,7 +195,7 @@ import SwiftUI
             } else if name == "recovered" {
                 check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not yet"); watch.paused = []
             } else if name == "crash" { var reports = 0; let was = watch.openReports; watch.openReports = { reports += 1 }; let o = await press("See details"); watch.openReports = was; check("crash: See details opens the reports", o && reports == 1)
-            } else { let o = await press(name == "capture" ? "Not now" : name == "agent" ? "Don’t allow" : name == "quit" ? "Cancel" : "OK"); check("\(name): closes", o) }
+            } else { let o = await press(name == "capture" || name == "update" ? "Not now" : name == "agent" ? "Don’t allow" : name == "quit" ? "Cancel" : "OK"); check("\(name): closes", o) }
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()
