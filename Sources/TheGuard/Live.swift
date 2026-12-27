@@ -96,18 +96,30 @@ struct Breathe: ViewModifier {
 }
 
 struct Ring: View {
-    let name: String, symbol: String, value: Double, word: String, rag: Rag
+    let name: String, symbol: String, value: Double, word: String, rag: Rag, tip: String
+    var picked = false
+    var pick: (() -> Void)?
+    @State private var over = false
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        HStack(spacing: 6) {
-            ZStack {
-                Circle().stroke(Color.primary.opacity(0.13), lineWidth: 3)
-                Circle().trim(from: 0, to: max(0.02, min(1, value))).stroke(rag.color, style: .init(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
-                Image(systemName: rag == .green ? symbol : "exclamationmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(rag == .green ? Color.secondary : rag.color)
-            }.frame(width: 24, height: 24)
-            Text(word).font(.system(size: 12, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().contentTransition(.numericText())
-        }.frame(maxWidth: .infinity, alignment: .leading).help(name)
+        Button { pick?() } label: {
+            HStack(spacing: 5) {
+                ZStack {
+                    Circle().stroke(Color.primary.opacity(0.13), lineWidth: 3)
+                    Circle().trim(from: 0, to: max(0.02, min(1, value))).stroke(rag.color, style: .init(lineWidth: 3, lineCap: .round)).rotationEffect(.degrees(-90))
+                    Image(systemName: symbol).font(.system(size: 9, weight: .semibold)).foregroundStyle(rag == .green ? Color.secondary : rag.color)
+                }.frame(width: 25, height: 25)
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 3) {
+                        Text(word).font(.system(size: 12, weight: .semibold)).monospacedDigit().lineLimit(1).fixedSize().contentTransition(.numericText())
+                        if rag != .green { Image(systemName: rag.symbol).font(.system(size: 6.5)).foregroundStyle(rag.color) }
+                    }
+                    Text(name).font(.system(size: 9.5)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                }
+            }.padding(.horizontal, 4).padding(.vertical, 4).contentShape(Rectangle())
+            .background(Color.primary.opacity(picked ? 0.11 : over && pick != nil ? 0.06 : 0), in: RoundedRectangle(cornerRadius: 8))
+        }.buttonStyle(.plain).onHover { over = $0 }.help(tip)
         .animation(still ? nil : .spring(duration: 0.6), value: value)
-        .accessibilityElement(children: .ignore).accessibilityLabel(name).accessibilityValue(word + (rag == .green ? "" : ", needs attention"))
+        .accessibilityLabel(name).accessibilityValue(word + (rag == .green ? "" : ", needs attention")).accessibilityHint(pick == nil ? "" : "Ranks apps by \(name)").accessibilityAddTraits(picked ? .isSelected : [])
     }
 }

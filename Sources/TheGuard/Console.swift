@@ -41,7 +41,7 @@ struct ConsoleView: View {
     @State var tab = 0
     @State private var showRoutine = false
     var body: some View {
-        let s = tab == 0 ? Words.headline(watch.level, paused: watch.paused.count) : Words.summary(model.reports), ready = tab == 0 || model.loaded
+        let s = tab == 0 ? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow) : Words.summary(model.reports), ready = tab == 0 || model.loaded
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 3) {

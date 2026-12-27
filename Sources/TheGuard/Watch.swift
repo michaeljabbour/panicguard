@@ -31,6 +31,7 @@ struct AlertItem: Identifiable {
     private var using: [Access] = [], fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
     var liveOpen = false { didSet { if !demo { recent = []; if liveOpen { reading = latest; refreshUsage() }; pace() } } }
+    var busyNow: Bool { reading.cpu >= 90 || reading.gpu >= 95 }
     private var watched: Bool { popoverOpen || liveOpen }
     @Published var open: String?                    // the app whose details are showing
     @Published var trend: [Int] = []
@@ -244,20 +245,21 @@ struct AlertItem: Identifiable {
             var (n, _) = Self.appName(id); if id == "Unknown" { n = unknown ?? "A background program" }
             // A name learned at the start is kept: macOS says "Unknown" again on every change.
             if id == "Unknown", unknown == nil, let was = using.first(where: { $0.uses == s }) { n = was.app }
+            if Privacy.isOwnScreenshot(s, id) { n = Privacy.ownScreenshot }
             let x = Access(app: n, uses: s, ai: Privacy.isAI(n, id), since: using.first { $0.app == n && $0.uses == s }?.since ?? now)
             if !next.contains(where: { $0.id == x.id }) { next.append(x) }
         }
         let old = using, t = Date(); guard next != old else { return }
         using = next
         for x in old where !next.contains(where: { $0.id == x.id }) { visits.ended(x, t); fading[x.id] = (x, t.addingTimeInterval(5)) }
-        for x in next where !old.contains(where: { $0.id == x.id }) && x.uses != .location { visits.began(x, t); tell(x) }
+        for x in next where !old.contains(where: { $0.id == x.id }) && x.uses != .location { visits.began(x, t); if x.app != Privacy.ownScreenshot { tell(x) } }
         display()
         DispatchQueue.main.asyncAfter(deadline: .now() + 5.1) { self.display() }
     }
     /// A screenshot takes a fiftieth of a second. Keep it in view long enough to be read.
     private func display() {
         fading = fading.filter { k, v in v.1 > Date() && !using.contains { $0.id == k } }
-        let a = using + fading.values.map(\.0).sorted { $0.id < $1.id }
+        let a = (using + fading.values.map(\.0).sorted { $0.id < $1.id }).filter { $0.app != Privacy.ownScreenshot }
         if a != access { access = a; saveAccess() }
     }
     private func tell(_ x: Access) {

@@ -53,6 +53,7 @@ import SwiftUI
         }
         m.loaded = true; m.picked = m.important.first?.id; return m
     }
+    static func busyWatch() -> Watch { let w = panelWatch(.calm); w.reading.cpu = 100; w.apps = w.apps.map { var a = $0; if a.name == "Preview" { a.cpu_percent = 71; a.rag = .amber }; return a }; return w }
     static func write<V: View>(_ v: V, _ url: URL, scale: CGFloat = 2) {
         let host = NSHostingView(rootView: v), size = host.fittingSize
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
@@ -77,7 +78,7 @@ import SwiftUI
                 }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("alerts-\(scheme).png"))
                 write(HStack(alignment: .top, spacing: 20) {
                     ForEach(0..<3) { i in
-                        MenuPanel(watch: panelWatch(i == 0 ? .calm : .warning, paused: i == 2)).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
+                        MenuPanel(watch: i == 0 ? busyWatch() : panelWatch(.warning, paused: i == 2)).background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 14))
                     }
                 }.padding(24).background(back).environment(\.colorScheme, scheme), dir.appendingPathComponent("menu-\(scheme).png"))
             }

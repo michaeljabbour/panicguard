@@ -146,6 +146,13 @@ final class PrivacyTests: XCTestCase {
         XCTAssertNil(Privacy.parse("something else")); XCTAssertNil(Privacy.parse(head + "[\"mic:cut sho"))
         XCTAssertEqual(Privacy.capturePid("-[X processNewConnection:]:234 accepted client connection PID: 4321"), 4321)
     }
+    func testOwnScreenshotsAreExpectedButRecorded() {
+        XCTAssertTrue(Privacy.isOwnScreenshot(.screen, "com.apple.systemuiserver"))
+        XCTAssertFalse(Privacy.isOwnScreenshot(.microphone, "com.apple.systemuiserver")); XCTAssertFalse(Privacy.isOwnScreenshot(.screen, "com.apple.Terminal"))     // the command line tool can be run by anyone
+        XCTAssertEqual(Words.used(Visit(Access(app: Privacy.ownScreenshot, uses: .screen, ai: false, since: 0), at: Date())), "A Mac screenshot was taken")
+        for p in ["/System/Library/CoreServices/ControlCenter.app", "/usr/libexec/replayd"] { XCTAssertTrue(Privacy.filter.contains("processImagePath == \"" + p)) }     // a label alone could be faked
+    }
+    func testBusyIsNotFine() { XCTAssertEqual(Words.headline(.calm, paused: 0, busy: true).title, "Your Mac is busy"); XCTAssertEqual(Words.headline(.critical, paused: 0, busy: true).title, "Your Mac needs help now") }
     func testKnowsAIApps() {
         for (n, i) in [("Claude", "com.anthropic.claudefordesktop"), ("Wispr Flow", "com.electron.wispr-flow"), ("ChatGPT", "com.openai.codex"), ("TandemClick", "com.paulkasten.shadowcursor")] { XCTAssertTrue(Privacy.isAI(n, i), n) }
         for (n, i) in [("Photo Booth", "com.apple.PhotoBooth"), ("zoom.us", "us.zoom.xos"), ("Museum Guide", "org.museum"), ("Pokemon", "x.pokemon")] { XCTAssertFalse(Privacy.isAI(n, i), n) }

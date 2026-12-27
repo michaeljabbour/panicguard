@@ -24,9 +24,10 @@ public enum Words {
         s < 20 ? "a few seconds" : s < 50 ? "about \(Int((Double(s) / 10).rounded()) * 10) seconds" : s < 90 ? "about a minute" : "about \(Int((Double(s) / 60).rounded())) minutes"
     }
 
-    public static func headline(_ level: Level, paused: Int) -> Message {
+    public static func headline(_ level: Level, paused: Int, busy: Bool = false) -> Message {
         if paused > 0 { return Message(paused == 1 ? "One app is paused" : "\(paused) apps are paused", "Resume or quit below when you're ready.") }
         switch level {
+        case .calm where busy: return Message("Your Mac is busy", "It may feel slow, but it isn't in danger.")
         case .calm: return Message("Your Mac is fine", "Nothing needs your attention.")
         case .warning: return Message("Your Mac is under strain", "It should keep working. See what's using it below.")
         case .critical: return Message("Your Mac needs help now", "Save your work and quit the app at the top of the list.")

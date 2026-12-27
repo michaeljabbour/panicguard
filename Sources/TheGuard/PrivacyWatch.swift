@@ -7,21 +7,20 @@ final class PrivacyWatch: @unchecked Sendable {
     private var p: Process?, stopped = false, tries = 0
     private let changed: @Sendable ([(Sense, String)], Int32?) -> Void, working: @Sendable (Bool) -> Void
     private var rest = Data(), capture: (pid: Int32, at: Date)?
-    private static let filter = "(subsystem == \"com.apple.controlcenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity\") OR (process == \"replayd\" AND eventMessage CONTAINS \"accepted client connection\")"
 
     init(changed: @escaping @Sendable ([(Sense, String)], Int32?) -> Void, working: @escaping @Sendable (Bool) -> Void) { self.changed = changed; self.working = working }
 
     func start() {
         // What was already going on before we arrived.
         DispatchQueue.global(qos: .utility).async { [self] in
-            let s = Processes.run("/usr/bin/log", ["show", "--last", "15m", "--style", "compact", "--predicate", Self.filter])
+            let s = Processes.run("/usr/bin/log", ["show", "--last", "15m", "--style", "compact", "--predicate", Privacy.filter])
             if let l = s.split(separator: "\n").last(where: { $0.contains("Active activity") }), let a = Privacy.parse(String(l)) { changed(a, nil) }
         }
         listen()
     }
     private func listen() {
         let p = Process(), o = Pipe(); self.p = p
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/log"); p.arguments = ["stream", "--style", "compact", "--predicate", Self.filter]
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/log"); p.arguments = ["stream", "--style", "compact", "--predicate", Privacy.filter]
         p.standardOutput = o; p.standardError = FileHandle.nullDevice
         o.fileHandleForReading.readabilityHandler = { [weak self] h in
             let d = h.availableData; if d.isEmpty { h.readabilityHandler = nil } else { self?.take(d) }

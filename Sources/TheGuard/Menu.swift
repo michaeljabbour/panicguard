@@ -21,17 +21,24 @@ struct RoundButton: ButtonStyle {
     }
 }
 
+enum Measure {
+    case memory, cpu, gpu
+    func of(_ a: AppLoad) -> Int { switch self { case .memory: return a.memory_mb; case .cpu: return a.cpu_percent; case .gpu: return a.gpu_percent } }
+    func word(_ a: AppLoad) -> String { switch self { case .memory: return Words.size(UInt64(a.memory_mb) << 20); case .cpu: return "\(a.cpu_percent)% CPU"; case .gpu: return "\(a.gpu_percent)% GPU" } }
+}
+
 struct MenuPanel: View {
     @ObservedObject var watch: Watch
     var openSettings: () -> Void = {}
     var now = Date()
     @State private var more = false
+    @State private var picked: Measure?
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
-            gauges.padding(.horizontal, 14).padding(.bottom, 11)
+            gauges.padding(.horizontal, 10).padding(.bottom, 8)
             Divider()
             privacy.padding(.horizontal, 14).padding(.vertical, 9)
             Divider()
@@ -39,29 +46,40 @@ struct MenuPanel: View {
             Divider()
             footer.padding(.horizontal, 14).padding(.vertical, 9)
         }
-        .frame(width: 312)
+        .frame(width: 344)
         .animation(still ? nil : .snappy(duration: 0.2), value: watch.open).animation(still ? nil : .spring(duration: 0.45), value: watch.apps.map(\.id))
-        .onAppear { watch.popoverOpen = true }.onDisappear { watch.popoverOpen = false; watch.open = nil; more = false }
+        .onAppear { watch.popoverOpen = true }.onDisappear { watch.popoverOpen = false; watch.open = nil; more = false; picked = nil }
     }
 
     private var header: some View {
-        let h = Words.headline(watch.level, paused: watch.paused.count), r = rag(watch.level)
+        let h = Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow), r = rag(watch.level)
         return HStack(spacing: 8) {
             Image(systemName: watch.paused.isEmpty ? watch.level.symbol : "pause.circle.fill").font(.system(size: 17)).foregroundStyle(watch.paused.isEmpty ? r.color : .orange)
                 .modifier(Breathe(on: watch.level > .calm)).contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
-            Text(h.title).font(.system(size: 14, weight: .semibold)).lineLimit(1)
+            Text(h.title).font(.system(size: 14, weight: .semibold)).lineLimit(1).help(h.body)
             Spacer(minLength: 0)
             AskMenu(watch: watch, topic: "How is my Mac doing?", short: true)
         }
     }
 
+    /// What the list is ranked by. Until someone picks, it follows whatever is under strain.
+    private var by: Measure { picked ?? (watch.reading.freePercent > 15 && watch.reading.cpu >= 90 ? .cpu : watch.reading.freePercent > 15 && watch.reading.gpu >= 95 ? .gpu : .memory) }
+    private func top(_ m: Measure) -> String { watch.apps.max { m.of($0) < m.of($1) }.map { m.of($0) > 0 ? " Most: \($0.name), \(m.word($0))." : "" } ?? "" }
+
     private var gauges: some View {
         let r = watch.reading, heat = min(3, max(0, r.heat))
-        return HStack(spacing: 4) {
-            Ring(name: "Memory", symbol: "memorychip", value: Double(100 - r.freePercent) / 100, word: "\(100 - r.freePercent)%", rag: r.pressure >= 4 || r.freePercent <= 6 ? .red : r.pressure >= 2 || r.freePercent <= 15 ? .amber : .green)
-            Ring(name: "CPU", symbol: "cpu", value: r.cpu / 100, word: "\(Int(r.cpu))%", rag: r.cpu >= 90 ? .amber : .green)
-            Ring(name: "GPU", symbol: "display", value: r.gpu / 100, word: "\(Int(r.gpu))%", rag: r.gpu >= 95 ? .amber : .green)
-            Ring(name: "Heat", symbol: "thermometer.medium", value: [0.15, 0.4, 0.75, 1][heat], word: ["Cool", "Warm", "Hot", "Too hot"][heat], rag: heat == 3 ? .red : heat == 2 ? .amber : .green)
+        return HStack(spacing: 0) {
+            Ring(name: "Memory", symbol: "memorychip", value: Double(100 - r.freePercent) / 100, word: "\(100 - r.freePercent)%", rag: r.pressure >= 4 || r.freePercent <= 6 ? .red : r.pressure >= 2 || r.freePercent <= 15 ? .amber : .green,
+                 tip: "Memory in use: \(100 - r.freePercent)%.\(top(.memory)) Click to rank apps by memory.", picked: by == .memory) { picked = .memory }
+            Spacer(minLength: 0)
+            Ring(name: "CPU", symbol: "cpu", value: r.cpu / 100, word: "\(Int(r.cpu))%", rag: r.cpu >= 90 ? .amber : .green,
+                 tip: "Processor: \(Int(r.cpu))% busy.\(top(.cpu)) A busy processor is slow, not dangerous. Click to rank apps by CPU.", picked: by == .cpu) { picked = .cpu }
+            Spacer(minLength: 0)
+            Ring(name: "GPU", symbol: "display", value: r.gpu / 100, word: "\(Int(r.gpu))%", rag: r.gpu >= 95 ? .amber : .green,
+                 tip: "Graphics: \(Int(r.gpu))% busy.\(top(.gpu)) Click to rank apps by GPU.", picked: by == .gpu) { picked = .gpu }
+            Spacer(minLength: 0)
+            Ring(name: "Heat", symbol: "thermometer.medium", value: [0.15, 0.4, 0.75, 1][heat], word: ["Cool", "Warm", "Hot", "Too hot"][heat], rag: heat == 3 ? .red : heat == 2 ? .amber : .green,
+                 tip: ["Temperature is normal.", "Warm. Normal when it's working.", "Hot. macOS is slowing things down to cool off.", "Too hot. Save your work and give it some air."][heat])
         }
     }
 
@@ -90,11 +108,12 @@ struct MenuPanel: View {
         // Paused apps first: they are waiting for an answer.
         // Then apps, and anything heavy. Quiet background services wait behind Show More.
         let quiet: (AppLoad) -> Bool = { !$0.can_pause && $0.bundlePath == nil && $0.rag == .green }
-        let rest = watch.apps.filter { !$0.paused }, sorted = watch.apps.filter(\.paused) + rest.filter { !quiet($0) } + rest.filter(quiet), shown = Array(sorted.prefix(more ? 20 : 8))
+        let rest = watch.apps.filter { !$0.paused }, m = by, rank: ([AppLoad]) -> [AppLoad] = { $0.sorted { (m.of($0), $0.memory_mb) > (m.of($1), $1.memory_mb) } }
+        let sorted = watch.apps.filter(\.paused) + rank(rest.filter { !quiet($0) || m.of($0) >= 10 && m != .memory }) + rank(rest.filter { quiet($0) && !(m.of($0) >= 10 && m != .memory) }), shown = Array(sorted.prefix(more ? 20 : 8))
         return VStack(spacing: 0) {
             if shown.isEmpty { Text("Looking…").font(.system(size: 13)).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80) }
             ForEach(shown) { a in
-                AppRow(watch: watch, app: a)
+                AppRow(watch: watch, app: a, by: m)
             }
             if sorted.count > 8 {
                 Button(more ? "Show Fewer" : "Show More") { more.toggle() }.buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary).padding(.vertical, 8).frame(maxWidth: .infinity)
@@ -117,9 +136,9 @@ struct MenuPanel: View {
 struct AppRow: View {
     @ObservedObject var watch: Watch
     let app: AppLoad
+    var by = Measure.memory
     private var isOpen: Bool { watch.open == app.name }
-    /// Memory, unless something else is the story.
-    private var figure: String { !app.paused && app.cpu_percent >= 50 ? "\(app.cpu_percent)% CPU" : !app.paused && app.gpu_percent >= 50 ? "\(app.gpu_percent)% GPU" : Words.size(UInt64(app.memory_mb) << 20) }
+    private var figure: String { app.paused ? Words.size(UInt64(app.memory_mb) << 20) : by.word(app) }
     private var senses: [Access] { watch.access.filter { $0.app == app.name && $0.uses != .location } }
     @State private var over = false
 

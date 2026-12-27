@@ -45,6 +45,13 @@ public enum Privacy {
             return k == .location && p[1] == "System Services" ? nil : (k, String(p[1]))      // macOS checks its own location all day
         }
     }
+    /// The Mac's own screenshot keys and toolbar. Expected, so never an alert, but still written down: something else could press the keys.
+    public static func isOwnScreenshot(_ s: Sense, _ id: String) -> Bool { s == .screen && ["com.apple.systemuiserver", "com.apple.screencaptureui"].contains(id) }
+    public static let ownScreenshot = "Mac screenshot"
+
+    /// Only the real system programs count. Any program can write to the log under any label, but it can't change where it runs from.
+    public static let filter = "(processImagePath == \"/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter\" AND subsystem == \"com.apple.controlcenter\" AND category == \"sensor-indicators\" AND eventMessage BEGINSWITH \"Active activity\") OR (processImagePath == \"/usr/libexec/replayd\" AND eventMessage CONTAINS \"accepted client connection\")"
+
     /// The program that just connected to the screen capture service, for when macOS doesn't name one.
     public static func capturePid(_ line: String) -> Int32? {
         guard let r = line.range(of: "accepted client connection PID: ") else { return nil }
@@ -71,6 +78,7 @@ public extension Words {
     }
     static func used(_ v: Visit) -> String {
         let a = v.access, seconds = v.seconds
+        if a.app == Privacy.ownScreenshot { return v.count == 1 ? "A Mac screenshot was taken" : "\(v.count) Mac screenshots were taken" }
         if v.count > 1, a.uses != .microphone { return "\(a.app) \(a.uses == .screen ? "looked at your screen" : "used your \(a.uses.rawValue)") \(times(v.count))" }
         let what = ["camera": "used your camera", "microphone": "listened", "screen": "looked at your screen", "location": "used your location"][a.uses.rawValue]!
         return "\(a.app) \(what) for \(seconds < 2 ? "a moment" : span(seconds))"
