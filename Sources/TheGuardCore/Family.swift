@@ -97,19 +97,31 @@ public final class Families: @unchecked Sendable {
     /// The agent behind a caller. `connects` marks what lies between it and TheGuard as its line to us.
     public func agent(of pid: Int32, connects: Bool = false) -> AgentID? {
         lock.lock(); defer { lock.unlock() }
-        var chain: [Kin] = [], c = pid
-        while c > 1, chain.count < 60, let u = Self.unique(c), let k = look(c, u) {
-            chain.append(k); c = k.ppid
-        }
+        var seen = walk(pid), tries = 0
+        while !seen.whole, tries < 5 { tries += 1; usleep(3_000); seen = walk(pid) }
+        let chain = seen.chain
         if let i = chain.firstIndex(where: { owner[$0.id].flatMap { roots[$0] } != nil }) {
-            let r = roots[owner[chain[i].id]!]!; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
+            let r = roots[owner[chain[i].id]!]!; for k in chain[..<i] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
         }
+        // Half a chain would make somebody new out of whoever came last, and they would lose their claim. Better to say it can't be seen.
+        guard seen.whole else { return nil }
         guard let (i, app) = Self.outermost(chain) else { return nil }
         let k = chain[i], twins = roots.values.filter { $0.name == Self.name(k, app: app) || $0.name.hasPrefix(Self.name(k, app: app) + " (") }
         let a = AgentID(id: k.id, pid: k.pid, name: Self.name(k, app: app) + (twins.isEmpty ? "" : " (\(k.pid))"), isApp: app)
-        roots[a.id] = a; owner[a.id] = a.id; if connects { line.formUnion(chain[..<i].map(\.id)) }
+        roots[a.id] = a; for x in chain[...i] { owner[x.id] = a.id }; if connects { line.formUnion(chain[..<i].map(\.id)) }
         follow([(k.pid, k.id)]); return a
     }
+    /// The caller and everything above it. `whole` is false if something of the person's own couldn't be read on the way up. Another user's program ends it: that is where their session starts.
+    private func walk(_ pid: Int32) -> (chain: [Kin], whole: Bool) {
+        var chain: [Kin] = [], c = pid
+        while c > 1, chain.count < 60 {
+            guard !blind(c), let u = Self.unique(c), let k = look(c, u) else { return (chain, !chain.isEmpty && kill(c, 0) != 0 && errno == EPERM) }
+            chain.append(k); c = k.ppid
+        }
+        return (chain, !chain.isEmpty)
+    }
+    /// For tests: a process that can't be read just now.
+    var blind: (Int32) -> Bool = { _ in false }
     /// Where in the chain, from the caller up, the agent is.
     static func outermost(_ chain: [Kin]) -> (Int, app: Bool)? {
         var best: Int?, i = 0
@@ -179,7 +191,7 @@ public final class Families: @unchecked Sendable {
         // Someone who has gone is remembered for one more look, so that whatever it started is still recognised.
         for id in owner.keys where !live.contains(id) { missed[id, default: 0] += 1; if missed[id]! > 2 { owner[id] = nil; missed[id] = nil; line.remove(id) } }
         paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
-        for id in roots.keys where !live.contains(id) && out[id] == nil { roots[id] = nil }
+        for (id, a) in roots where !live.contains(id) && out[id] == nil && Self.unique(a.pid)?.id != id { roots[id] = nil }
         follow(fresh)
         // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
         let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]

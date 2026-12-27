@@ -111,9 +111,10 @@ struct AlertItem: Identifiable {
             let agent = Prefs.agentsShare ? kin.agent(of: pid) : nil      // before the snapshot, so a caller in a hurry is still there
             if Desk.verbs.contains(q.verb) {
                 guard Prefs.agentsShare else { var r = Reply(false, "off", Agents.off.message); r.turn = Agents.off; return r }
-                guard let c = Desk.prepare(q, pid: pid, kin) else { return Reply(false, "failed", "macOS didn't say which program is asking.") }
+                guard let c = Desk.prepare(q, pid: pid, kin) else { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
                 return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.turn(q, c) ?? Reply(false, "not_running", "TheGuard is closing.") } }
             }
+            if Prefs.agentsShare, agent == nil { return Reply(false, "failed", "TheGuard can't see who is calling right now. Try again in a moment.") }
             let all = Processes.snapshot(cpu: false), who = agent?.name ?? all[pid].map { Processes.caller($0, all) } ?? "Another program"
             return DispatchQueue.main.sync { MainActor.assumeIsolated { self?.asked(q, by: who, all, agent: agent) ?? Reply(false, "not_running", "TheGuard is closing.") } }
         }

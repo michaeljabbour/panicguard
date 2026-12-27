@@ -42,6 +42,14 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(who([us, "/bin/zsh", "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper", "/Applications/Claude.app/Contents/MacOS/Claude"]), "Claude app")
         XCTAssertEqual(who([us, "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"]), "Python")       // Apple's tools aren't Xcode
     }
+    /// One failed look must not turn an agent into somebody else, or its own claim would answer "stop".
+    func testAFailedLookMakesNobodyNew() throws {
+        let f = Families(), a = try XCTUnwrap(f.agent(of: getpid())); f.blind = { $0 != getpid() }
+        XCTAssertEqual(f.agent(of: getpid()), a, "known by its own number, whatever is above it"); XCTAssertEqual(f.sample().count, 1)
+        let g = Families(); g.blind = { $0 == getppid() }; XCTAssertNil(g.agent(of: getpid())); XCTAssertTrue(g.isEmpty, "a failed look is never remembered")
+        var n = 0; g.blind = { p in if p == getppid() { n += 1; return n < 3 }; return false }; XCTAssertEqual(g.agent(of: getpid()), a, "a moment later it can be read again")
+        g.blind = { _ in true }; XCTAssertNil(g.agent(of: getpid())); XCTAssertEqual(g.sample().count, 1)
+    }
     /// The processor time macOS reports is in the clock's own units on Apple silicon. One busy thread is one core.
     func testHowBusyItIs() throws {
         let f = Families(); let a = try XCTUnwrap(f.agent(of: getpid())); _ = f.sample(); var stop = false; let until = Date().addingTimeInterval(1.5)
