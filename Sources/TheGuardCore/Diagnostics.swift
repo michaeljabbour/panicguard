@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// One of the reports macOS leaves in its DiagnosticReports folders, sorted by what it means to a person.
@@ -22,8 +23,20 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
 
     public static let folders = ["/Library/Logs/DiagnosticReports", NSHomeDirectory() + "/Library/Logs/DiagnosticReports"]
 
-    public static func all(in folders: [String] = folders, since: Date = .distantPast) -> [Diagnostic] {
-        let fm = FileManager.default
+    /// Where TheGuard keeps its own copies of Mac crash reports. Cleaning apps delete the originals, often before anyone has read them.
+    public static let kept = NSHomeDirectory() + "/Library/Application Support/TheGuard/crashes"
+    @discardableResult public static func keep(from: String = folders[0], to: String = kept, most: Int = 10) -> Int {
+        let fm = FileManager.default; var n = 0
+        for f in ((try? fm.contentsOfDirectory(atPath: from)) ?? []) where f.hasSuffix(".panic") && !f.hasPrefix(".") && !fm.fileExists(atPath: to + "/" + f) {
+            try? fm.createDirectory(atPath: to, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            if (try? fm.copyItem(atPath: from + "/" + f, toPath: to + "/" + f)) != nil { n += 1; chmod(to + "/" + f, 0o600) }
+        }
+        let all = ((try? fm.contentsOfDirectory(atPath: to)) ?? []).compactMap { f in ((try? fm.attributesOfItem(atPath: to + "/" + f))?[.modificationDate] as? Date).map { (f, $0) } }.sorted { $0.1 > $1.1 }
+        for (f, _) in all.dropFirst(most) { try? fm.removeItem(atPath: to + "/" + f) }; return n
+    }
+
+    public static func all(in folders: [String] = folders + [kept], since: Date = .distantPast) -> [Diagnostic] {
+        let fm = FileManager.default; var seen: Set<String> = []
         return folders.flatMap { d -> [Diagnostic] in
             ((try? fm.contentsOfDirectory(atPath: d)) ?? []).filter { !$0.hasPrefix(".") }.compactMap { n in
                 let p = d + "/" + n
@@ -35,7 +48,7 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
                 if n.hasPrefix("JetsamEvent"), let rest = try? h.readToEnd() { t += String(decoding: rest, as: UTF8.self) }     // ...except here
                 return parse(t, file: p, date: m)
             }
-        }.sorted { $0.date > $1.date }
+        }.filter { seen.insert(($0.file as NSString).lastPathComponent).inserted }.sorted { $0.date > $1.date }
     }
 
     public static func parse(_ text: String, file: String, date: Date) -> Diagnostic {
@@ -132,7 +145,7 @@ public extension Words {
         case .heavyProcessor:
             return Message("\(d.name) worked the processor hard", "\(d.amount ?? "A lot") of processor time in \(d.span.map(span) ?? "a while"). \(d.stopped ? "macOS stopped it." : "It was left running, and nothing is broken.")\(often)")
         case .restart: return Message("The restart was logged", "A record that the Mac restarted unexpectedly. It goes with a crash or a loss of power.")
-        case .other: return Message("\(d.name) left a report", "PanicGuard doesn't recognise this kind. The full text is below.")
+        case .other: return Message("\(d.name) left a report", "TheGuard doesn't recognise this kind. The full text is below.")
         }
     }
 }

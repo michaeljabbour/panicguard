@@ -11,7 +11,7 @@ public struct Sample: Codable, Equatable, Sendable {
     public var g: Int                      // graphics, percent
     public var h: Int                      // heat, 0...3
     public var a: [String: Int]?           // biggest apps by memory, MB. Names only, never paths or documents.
-    public var e: String?                  // something PanicGuard said or did
+    public var e: String?                  // something TheGuard said or did
 
     public init(_ r: Reading, apps: [Usage]? = nil, event: String? = nil) {
         t = Int(r.time.timeIntervalSince1970); m = 100 - r.freePercent; p = r.pressure; s = Int(r.swapUsed >> 20)
@@ -26,7 +26,7 @@ public struct Sample: Codable, Equatable, Sendable {
 public final class Recorder: @unchecked Sendable {     // written from one queue; reading is safe from any
     let file: URL, older: URL, limit: Int
     private var handle: FileHandle?
-    private var synced = Date.distantPast
+    private var synced = Date.distantPast, waiting = Data()
     private let coder = JSONEncoder()
 
     public init(folder: URL, limit: Int = 4 << 20) {
@@ -37,15 +37,19 @@ public final class Recorder: @unchecked Sendable {     // written from one queue
 
     /// `urgent` forces it onto the disk now, because the next moment may not come.
     public func add(_ s: Sample, urgent: Bool = false) {
-        guard var d = try? coder.encode(s) else { return }
-        d.append(10)
+        guard let d = try? coder.encode(s) else { return }
+        waiting.append(d); waiting.append(10)
+        // Together, twice a minute, so the disk can stay asleep. Anything unsaved in a crash would have been lost anyway.
+        if urgent || Date().timeIntervalSince(synced) >= 30 { flush() }
+    }
+    public func flush() {
+        guard !waiting.isEmpty else { return }
         if handle == nil {
             if !FileManager.default.fileExists(atPath: file.path) { FileManager.default.createFile(atPath: file.path, contents: nil, attributes: [.posixPermissions: 0o600]) }
             handle = try? FileHandle(forWritingTo: file)
         }
         guard let h = handle, let end = try? h.seekToEnd() else { handle = nil; return }
-        try? h.write(contentsOf: d)
-        if urgent || Date().timeIntervalSince(synced) > 30 { fsync(h.fileDescriptor); synced = Date() }
+        try? h.write(contentsOf: waiting); waiting.removeAll(keepingCapacity: true); fsync(h.fileDescriptor); synced = Date()
         if end > limit {
             try? h.close(); handle = nil
             try? FileManager.default.removeItem(at: older); try? FileManager.default.moveItem(at: file, to: older)
@@ -53,9 +57,9 @@ public final class Recorder: @unchecked Sendable {     // written from one queue
     }
 
     public func samples(since: Date = .distantPast) -> [Sample] {
-        let d = JSONDecoder(), from = since.timeIntervalSince1970
-        return [older, file].flatMap { u -> [Sample] in
-            guard let t = try? Data(contentsOf: u) else { return [] }
+        let d = JSONDecoder(), from = since.timeIntervalSince1970, unsaved = waiting
+        return [older, file, nil].flatMap { u -> [Sample] in
+            guard let t = u == nil ? unsaved : try? Data(contentsOf: u!) else { return [] }
             return t.split(separator: 10).compactMap { try? d.decode(Sample.self, from: $0) }     // a line cut short by a crash is skipped
         }.filter { Double($0.t) >= from }
     }

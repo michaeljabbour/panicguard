@@ -5,7 +5,45 @@ jobs:
   test:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: swift test
       - run: ./scripts/build-app.sh
-      - run: dist/PanicGuard.app/Contents/MacOS/PanicGuard --status
+      - run: dist/TheGuard.app/Contents/MacOS/TheGuard --status
+  portable:
+    strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { working-directory: portable } }
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --release --locked --features unattended -- --nocapture
+        env: { TG_NEED_TRAY: "${{ runner.os == 'Windows' && '1' || '' }}" }
+        if: runner.os == 'Windows'
+      - run: cargo test --release --locked --features unattended
+        if: runner.os == 'Linux'
+      - name: Read the real menu and answer an agent (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq python3-dbus python3-gi dbus-x11 >/dev/null
+          cargo build --release --locked
+          dbus-run-session -- /usr/bin/python3 tests/desktop.py target/release/theguard
+      - name: Notice a camera in use (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item C:\Tools -ItemType Directory -Force | Out-Null; Copy-Item C:\Windows\System32\PING.EXE C:\Tools\Claude.exe
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\webcam\NonPackaged\C:#Tools#Claude.exe'
+          New-Item $k -Force | Out-Null
+          New-ItemProperty $k LastUsedTimeStart -Value 5 -PropertyType QWord -Force | Out-Null
+          New-ItemProperty $k LastUsedTimeStop -Value 0 -PropertyType QWord -Force | Out-Null
+          function Seen { [bool]((& target/release/theguard.exe --json | ConvertFrom-Json).privacy | Where-Object { $_.app -eq 'Claude' -and $_.uses -eq 'camera' -and $_.ai }) }
+          if (Seen) { throw 'believed a record left behind by a program that is gone' }
+          $p = Start-Process C:\Tools\Claude.exe -ArgumentList '-n','90','127.0.0.1' -PassThru -WindowStyle Hidden; Start-Sleep 1
+          if (-not (Seen)) { throw 'missed it' }
+          Set-ItemProperty $k LastUsedTimeStop -Value 9
+          if (Seen) { throw 'still says so after it stopped' }
+          Stop-Process $p
+      - run: cargo run --release --locked
+      - name: What it costs to leave running
+        run: cargo run --release --locked -- --guard --for 60
+      - uses: actions/upload-artifact@v4
+        with: { name: "theguard-${{ matrix.os }}", path: "portable/target/release/theguard${{ runner.os == 'Windows' && '.exe' || '' }}" }

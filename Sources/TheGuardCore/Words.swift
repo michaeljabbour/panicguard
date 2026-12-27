@@ -9,12 +9,12 @@ public struct Message: Equatable {
     }
 }
 
-/// Everything PanicGuard says. One place, so the voice stays the same:
+/// Everything TheGuard says. One place, so the voice stays the same:
 /// name the app first, say what happened, say what was done, say what to do. No jargon, no blame, no alarm.
 public enum Words {
     public static func size(_ b: UInt64) -> String {
         let g = Double(b) / 1_073_741_824
-        return g >= 10 ? "\(Int(g.rounded())) GB" : g >= 1 ? String(format: "%.1f GB", g) : "\(max(1, Int(g * 1024))) MB"
+        return g >= 9.95 ? "\(Int(g.rounded())) GB" : g >= 0.95 ? String(format: "%.1f GB", g) : "\(max(1, Int(g * 1024))) MB"
     }
     public static func cores(_ cpu: Double) -> String {
         let c = cpu / 100
@@ -24,9 +24,11 @@ public enum Words {
         s < 20 ? "a few seconds" : s < 50 ? "about \(Int((Double(s) / 10).rounded()) * 10) seconds" : s < 90 ? "about a minute" : "about \(Int((Double(s) / 60).rounded())) minutes"
     }
 
-    public static func headline(_ level: Level, paused: Int) -> Message {
+    public static func headline(_ level: Level, paused: Int, busy: Bool = false) -> Message {
+        if level == .critical { return Message("Your Mac needs help now", paused > 0 ? "Pausing wasn't enough. Save your work and quit something." : "Save your work and quit the app at the top of the list.") }
         if paused > 0 { return Message(paused == 1 ? "One app is paused" : "\(paused) apps are paused", "Resume or quit below when you're ready.") }
         switch level {
+        case .calm where busy: return Message("Your Mac is busy", "It may feel slow, but it isn't in danger.")
         case .calm: return Message("Your Mac is fine", "Nothing needs your attention.")
         case .warning: return Message("Your Mac is under strain", "It should keep working. See what's using it below.")
         case .critical: return Message("Your Mac needs help now", "Save your work and quit the app at the top of the list.")
@@ -36,8 +38,12 @@ public enum Words {
     public static func paused(_ a: PausedApp) -> Message {
         let by = a.startedBy.map { ", started by \($0)," } ?? ""
         return Message("\(a.name) is paused",
-            "Your Mac was almost out of memory, and \(a.name)\(by) was using \(size(a.memory)). Pausing stops it from taking more. Nothing in it is lost.",
+            "Your Mac was almost out of memory, and \(a.name)\(by) was using \(size(a.memory)). Pausing stops it taking more. Its windows stay as they were, but calls and downloads may drop.",
             spoken: "\(a.name) is paused. Your Mac was almost out of memory.")
+    }
+    public static func asks(_ who: String, _ verb: String, _ app: String, reason: String) -> Message {
+        let why = reason.isEmpty ? "It didn't say why." : "It says: \u{201C}\(reason)\u{201D}"
+        return Message("\(who) wants to \(verb) \(app)", why + (verb == "pause" ? " Its calls and downloads may drop while it's paused." : ""))
     }
     public static func criticalNotPaused(_ top: Usage?, automatic: Bool) -> Message {
         let who = top.map { "\($0.name) is using the most, \(size($0.memory)). " } ?? ""
@@ -45,6 +51,8 @@ public enum Words {
             who + (automatic ? "I couldn't safely pause anything, so save your work and quit something now." : "Save your work and quit something now."),
             spoken: "Your Mac is almost out of memory. Save your work.")
     }
+    public static func blame(_ n: String) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. Save your work, then quit it or what it's running.", spoken: "Your Mac is almost out of memory. Save your work.") }
+    public static let recordLost = Message("Something may still be paused", "TheGuard's record of paused apps was damaged. If an app isn't responding, force quit it and open it again.")
     public static func low(_ top: Usage?) -> Message {
         guard let t = top else { return Message("Memory is getting low", "Quit an app you aren't using.") }
         return Message("\(t.name) is using a lot of memory", "It has \(size(t.memory)), and your Mac is running low. Quit it if you don't need it.")
@@ -52,6 +60,12 @@ public enum Words {
     public static func runningOut(_ grower: Usage?, seconds: Int) -> Message {
         guard let g = grower else { return Message("Memory is filling up fast", "At this rate it runs out in \(duration(seconds)). Save your work.") }
         return Message("\(g.name) is filling up memory fast", "At this rate it runs out in \(duration(seconds)). Save your work, then stop what \(g.name) is doing.")
+    }
+    /// Text from another program, made safe to show: one line, short, and unable to close its own quotation marks or reverse the text around it.
+    public static func clean(_ s: String, _ limit: Int = 140) -> String {
+        let bad = Set("\u{200B}\u{200C}\u{200D}\u{200E}\u{200F}\u{202A}\u{202B}\u{202C}\u{202D}\u{202E}\u{2066}\u{2067}\u{2068}\u{2069}\u{FEFF}".unicodeScalars)
+        let u = s.unicodeScalars.filter { !bad.contains($0) }.map { x -> Character in "\u{201C}\u{201D}\"".unicodeScalars.contains(x) ? "'" : CharacterSet.controlCharacters.contains(x) || CharacterSet.newlines.contains(x) ? " " : Character(x) }
+        return String(u.prefix(limit)).trimmingCharacters(in: .whitespaces)
     }
     public static let recovered = Message("Memory is back to normal", "You can carry on.")
     public static func recovered(_ a: [PausedApp]) -> Message {
@@ -73,7 +87,7 @@ public enum Words {
         let t = r.date.formatted(date: Calendar.current.isDateInToday(r.date) ? .omitted : .abbreviated, time: .shortened)
         let who = r.process.map { " It happened while \($0) was running, which doesn't mean \($0) is at fault." } ?? ""
         let lead = before.map { s -> String in
-            guard s.p >= 4 || s.m >= 90 else { return " Memory was fine just before, so running out wasn't the cause." }
+            guard s.p >= 4 || s.m >= 90 else { return r.date.timeIntervalSince(s.date) < 180 ? " Memory was fine just before, so running out is unlikely to be the cause." : "" }
             return " Memory was " + (s.m >= 94 || s.p >= 4 ? "almost gone" : "low") + " just before" + (s.biggest.map { ", and \($0.name) was using the most." } ?? ".")
         } ?? ""
         return Message("Your Mac crashed and restarted", "macOS itself failed at \(t).\(lead)\(who)")

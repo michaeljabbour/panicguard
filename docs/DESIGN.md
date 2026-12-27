@@ -7,7 +7,7 @@ The person reading an alert is in the middle of something else, on a Mac that ha
 1. **Name the app first.** "Blender is paused", not "Memory pressure critical". Work started by a background tool is credited to whoever started it.
 2. **Then what happened, what was done, what to do.** In that order, in everyday words. A test fails if jargon creeps in.
 3. **The safe choice is the prominent one.** Quitting takes a second click, and asks the app politely so it can offer to save. Force is only offered if that fails.
-4. **Never take the keyboard.** Alerts float without stealing focus, so nobody confirms one by typing.
+4. **Never take the keyboard, but always give it.** Alerts float without stealing focus. Control-Option-Command-G moves to one, Escape picks the safe answer, and agent questions are in the menu too.
 5. **Say when it's over.** An alarm with no all-clear leaves people worrying.
 6. **Be quiet.** Short spikes are ignored. The same warning waits half an hour. Snooze silences warnings, never emergencies.
 7. **Say it once.** A crash is mentioned one time, even after an update or reinstall. Routine reports never interrupt anyone; they wait in the console.
@@ -32,17 +32,18 @@ Every alert is announced to VoiceOver. Meaning is never carried by colour, sound
 ## Staying alive in an emergency
 
 - The alert window and sounds are built at launch, not when memory has run out.
-- Deciding what to pause launches no other program.
+- The rescue has its own queue. Nothing on it launches a program or writes to disk, so nothing can be in its way.
+- It pauses what is growing. If the real cause can't be paused, it says so rather than freeze a bystander.
 - What is about to be paused is written to disk first. If that fails, nothing is paused.
 - Processes are identified by start time as well as number, so a recycled number is never signalled.
 
 ## Costing nothing
 
-A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu is only redrawn while it's open.
+A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. A test opens and closes the real one and fails if anything is left running.
 
 ## Layout
 
-`PanicGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`. `PanicGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
+`TheGuardCore` has no interface: `Policy` (when to speak), `Processes` (who, and what is safe to pause), `Pauser`, `Sensors`, `Words`, `Tones`, `Reports`, `Recorder`. `TheGuard` is the menu bar app. `--rehearse <folder>` drives the real alert window and runs a fire drill on a throwaway program.
 
 ## Not yet known
 

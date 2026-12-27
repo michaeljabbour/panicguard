@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds dist/PanicGuard.app. Set SIGN_IDENTITY to sign with your own certificate.
+# Builds dist/TheGuard.app. Set SIGN_IDENTITY to sign with your own certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.1.0}"; APP=dist/PanicGuard.app
+VERSION="${VERSION:-0.4.0}"; APP=dist/TheGuard.app
 swift build -c release
-BIN="$(swift build -c release --show-bin-path)/PanicGuard"
+BIN="$(swift build -c release --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/PanicGuard"
+cp "$BIN" "$APP/Contents/MacOS/TheGuard"
 SET="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$SET"
 "$BIN" --icon "$SET/full.png"
 for s in 16 32 128 256 512; do
@@ -18,9 +18,9 @@ cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>io.github.michaeljabbour.panicguard</string>
-<key>CFBundleName</key><string>PanicGuard</string>
-<key>CFBundleExecutable</key><string>PanicGuard</string>
+<key>CFBundleIdentifier</key><string>io.github.michaeljabbour.theguard</string>
+<key>CFBundleName</key><string>TheGuard</string>
+<key>CFBundleExecutable</key><string>TheGuard</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$VERSION</string>

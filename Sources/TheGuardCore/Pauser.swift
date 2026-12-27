@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-public struct PausedApp: Codable, Identifiable, Equatable {
+public struct PausedApp: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var name: String
     public var bundlePath: String?
@@ -10,37 +10,44 @@ public struct PausedApp: Codable, Identifiable, Equatable {
     public var members: [Int32: UInt64]     // pid: start time, so a reused pid is never signalled
     public var memory: UInt64
     public var date = Date()
+    public var askedBy: String?            // nil when TheGuard decided
     public init(name: String, bundlePath: String?, startedBy: String?, mainPid: Int32, members: [Int32: UInt64], memory: UInt64) {
         self.name = name; self.bundlePath = bundlePath; self.startedBy = startedBy
         self.mainPid = mainPid; self.members = members; self.memory = memory
     }
 }
 
-/// Freezes and unfreezes programs. Pausing (SIGSTOP) loses nothing and can always be undone.
+/// Freezes and unfreezes programs. Pausing (SIGSTOP) keeps everything in memory and can always be undone, but the outside world doesn't wait: connections can drop.
 /// The list is written to disk *before* anything is frozen, so a crash here can never strand an app.
 public final class Pauser {
     public private(set) var paused: [PausedApp] = []
     private let file: URL
+    /// Set when the record of what was frozen couldn't be read. A copy is kept beside it.
+    public private(set) var unreadable = false
 
     public init(file: URL) {
         self.file = file
-        if let d = try? Data(contentsOf: file), let old = try? JSONDecoder().decode([PausedApp].self, from: d) {
-            paused = old; resumeAll()
+        guard let d = try? Data(contentsOf: file) else { return }
+        if let old = try? JSONDecoder().decode([PausedApp].self, from: d) { paused = old; resumeAll() } else {
+            unreadable = true; try? FileManager.default.moveItem(at: file, to: file.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json"))
         }
     }
 
     public var pids: Set<Int32> { Set(paused.flatMap { $0.members.keys }) }
 
+    public static func exactly(_ c: Candidate) -> [Int32: UInt64] { c.pids.reduce(into: [:]) { let t = Processes.startTime($1); if t != 0 { $0[$1] = t } } }
+    /// `only` limits it to the exact processes a person agreed to.
     @discardableResult
-    public func pause(_ c: Candidate) -> PausedApp? {
-        var m: [Int32: UInt64] = [:]
-        for p in c.pids { let t = Processes.startTime(p); if t != 0 { m[p] = t } }
-        guard !m.isEmpty else { return nil }
-        let app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: c.mainPid, members: m, memory: c.memory)
+    public func pause(_ c: Candidate, askedBy: String? = nil, only: [Int32: UInt64]? = nil) -> PausedApp? {
+        let m = Self.exactly(c).filter { only == nil || only![$0.key] == $0.value }
+        // Quit is sent to the main process, so that has to be one of those agreed to.
+        guard let main = m[c.mainPid] != nil ? c.mainPid : m.keys.min() else { return nil }
+        var app = PausedApp(name: c.name, bundlePath: c.bundlePath, startedBy: c.startedBy, mainPid: main, members: m, memory: c.memory)
+        app.askedBy = askedBy
         paused.append(app)
         guard save() else { paused.removeLast(); return nil }
         // Main process first, so it cannot react to its helpers stopping.
-        let order = [c.mainPid] + c.pids.filter { $0 != c.mainPid }
+        let order = [main] + m.keys.filter { $0 != main }
         let hit = order.filter { signal(app, $0, SIGSTOP) }
         if hit.isEmpty { paused.removeLast(); save(); return nil }
         return app
@@ -70,6 +77,7 @@ public final class Pauser {
     @discardableResult private func save() -> Bool {
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let d = try? JSONEncoder().encode(paused) else { return false }
-        return (try? d.write(to: file, options: .atomic)) != nil
+        guard (try? d.write(to: file, options: .atomic)) != nil else { return false }
+        chmod(file.path, 0o600); return true
     }
 }

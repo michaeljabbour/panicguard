@@ -2,3 +2,4 @@
 dist/
 .scratch/
 .DS_Store
+portable/target/
