@@ -96,14 +96,14 @@ pub fn run(only_for: Option<u64>) {
             let mut acted = false;
             while let Ok(a) = rx.try_recv() { acted = true; match a {
                 Act::Toggle(n) => { let on = !crate::held().values().any(|v| v.1 == n); let r = change(on, &n); if r["ok"] != true { desk::tell(&format!("{n} wasn't changed"), r["message"].as_str().unwrap_or("")) } }
-                Act::Look => {} Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Update => updates::open(), Act::Updates => { updates::toggle(); if !updates::on() { version = None } asked = None }, Act::Quit => STOP.store(true, SeqCst)
+                Act::Look => {} Act::Monitor => desk::monitor(), Act::Ask(n) => ask(n), Act::Open(w) => { crate::ui::wire::open(w, None); } Act::Update => updates::open(), Act::Updates => { updates::toggle(); if !updates::on() { version = None } asked = None }, Act::Quit => STOP.store(true, SeqCst)
             } }
             if acted { looked = None; break }                                                       // show the result now
         }
         if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { let n = begin.elapsed().as_secs(); let me = sysinfo::Pid::from_u32(std::process::id()); let mut y = sysinfo::System::new(); y.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[me]), true, sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory());
             let (ms, mb) = y.process(me).map_or((0, 0), |x| (x.accumulated_cpu_time(), x.memory() >> 20)); println!("watched for {n} seconds, tray: {}, used {:.2}% of a core and {mb} MB", tray.is_some(), ms as f64 / 10.0 / n.max(1) as f64); break }
     }
-    fs::remove_file(&facts).ok(); release(); DONE.store(true, SeqCst);
+    crate::ui::wire::close_all(); fs::remove_file(&facts).ok(); release(); DONE.store(true, SeqCst);
 }
 
 #[cfg(test)] mod tests {

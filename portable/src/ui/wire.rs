@@ -45,8 +45,8 @@ pub fn open(w: Which, at: Option<[i32; 4]>) -> bool {
     let Ok(exe) = std::env::current_exe() else { return false }; let mut c = Command::new(exe); c.args(["--window", kind(w), "--page", page(w)]).stdin(Stdio::piped()).stdout(Stdio::piped()); if let Some(a) = at { c.args(["--at", &a.map(|x| x.to_string()).join(",")]); }
     #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000 /* no console window */); }
     let Ok(mut child) = c.spawn() else { return false }; let (Some(to), Some(from)) = (child.stdin.take(), child.stdout.take()) else { return false }; let (to, pid) = (Arc::new(Mutex::new(to)), child.id());
-    { let (to, act) = (to.clone(), act.clone()); thread::spawn(move || tell(&to, &*act)); } { let to = to.clone(); thread::spawn(move || { let mut shown = false; for l in BufReader::new(from).lines().map_while(Result::ok) { if let Ok(m) = serde_json::from_str::<Value>(&l) { if m["shown"] == true { shown = true } answer(&m, &to, &*act, at) } } if !shown && !LEAVING.load(SeqCst) { ABLE.store(false, SeqCst) }
-        if w == Which::Panel { *CLOSED.lock().unwrap() = Some(Instant::now()) } if let Some(mut x) = OPEN.lock().unwrap().as_mut().and_then(|a| if a.get(kind(w)).is_some_and(|x| x.child.id() == pid) { a.remove(kind(w)) } else { None }) { x.child.wait().ok(); } }); }
+    { let (to, act) = (to.clone(), act.clone()); thread::spawn(move || tell(&to, &*act)); } { let to = to.clone(); thread::spawn(move || { let mut shown = false; for l in BufReader::new(from).lines().map_while(Result::ok) { if let Ok(m) = serde_json::from_str::<Value>(&l) { if m["shown"] == true { shown = true } answer(&m, &to, &*act, at) } } if w == Which::Panel { *CLOSED.lock().unwrap() = Some(Instant::now()) }
+        let gone = OPEN.lock().unwrap().as_mut().and_then(|a| if a.get(kind(w)).is_some_and(|x| x.child.id() == pid) { a.remove(kind(w)) } else { None }); let well = gone.is_none_or(|mut x| x.child.wait().is_ok_and(|s| s.success())); if !shown && !well && !LEAVING.load(SeqCst) { ABLE.store(false, SeqCst) } }); }
     all.insert(kind(w), Window { child, to }); true
 }
 /// Everything closes with the guard.

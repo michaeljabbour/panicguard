@@ -103,12 +103,12 @@ pub fn seed(s: &str) -> f32 { (id(s) % 1000) as f32 / 1000.0 }
 
 #[derive(Clone)] pub(super) struct Ease { pub(super) slot: usize, pub(super) felt: f32, pub(super) rise: f32, pub(super) swing: f32, pub(super) drop: f32, pub(super) twist: f32, pub(super) lifting: bool, pub(super) trend: Option<Arc<[f32]>>, pub(super) seen: bool }
 /// Keep one for each picture. It costs nothing between frames.
-pub struct Field { lines: Lines, pub(super) ease: HashMap<u64, Ease>, free: Vec<usize>, last: Option<f64>, list: Vec<(u64, Pos2, Pos2, bool)>, grab: Option<(u64, f32)>, touch: bool }
+pub struct Field { lines: Lines, pub(super) ease: HashMap<u64, Ease>, free: Vec<usize>, last: Option<f64>, list: Vec<(u64, Pos2, Pos2, bool)>, grab: Option<(u64, f32)>, touch: bool, /** Lines move only when touched, so a bead waits in the middle. */ pub rest: bool }
 const REACH: f32 = 6.0;                                  // how far a line bends before it slips away
 pub const FRAME: f64 = 1.0 / 30.0;
 
 impl Field {
-    pub fn new(n: usize) -> Self { Field { lines: Lines::new(n), ease: HashMap::new(), free: (0..n).rev().collect(), last: None, list: vec![], grab: None, touch: false } }
+    pub fn new(n: usize) -> Self { Field { lines: Lines::new(n), ease: HashMap::new(), free: (0..n).rev().collect(), last: None, list: vec![], grab: None, touch: false, rest: false } }
     pub fn pluck(&mut self, id: u64, at: f32, pull: f32) { if let Some(e) = self.ease.get(&id) { if e.felt < 0.5 { self.lines.pluck(e.slot, at, pull); } } }
     /// The pointer went from one place to another. Any line in between bends, and slips away when it is pulled too far. True when something was let go.
     pub fn pointer(&mut self, was: Option<Pos2>, now: Option<Pos2>) -> bool {
@@ -143,7 +143,7 @@ impl Field {
             more |= toward(&mut e.felt, felt, 16.0) | toward(&mut e.rise, rise, 10.0) | toward(&mut e.drop, 0.0, 13.0) | toward(&mut e.twist, twist, 13.0) | toward(&mut e.swing, swing, if l.held { 9.0 } else { 4.0 });
             if e.lifting && e.felt < 0.45 { e.lifting = false; self.lines.pluck(e.slot, l.felt.map_or(0.9, |f| f.at), REACH) }      // felt lifts, and the line springs back
             if l.held { self.lines.still(e.slot) }
-            more |= swing > 0.2 || l.bead.is_some();
+            more |= swing > 0.2 || l.bead.is_some() && !self.rest;
         }
         let (lines, free) = (&mut self.lines, &mut self.free); self.ease.retain(|_, e| { if !e.seen { lines.still(e.slot); free.push(e.slot) } e.seen });
         if !still { if let Some(e) = self.grab.and_then(|g| self.ease.get(&g.0)) { let u = self.lines.u[e.slot]; self.lines.step(dt); self.lines.u[e.slot] = u; self.lines.v[e.slot] = [0.0; POINTS]; } else { self.lines.step(dt) } }
@@ -169,7 +169,7 @@ impl Field {
                 let c = if back == 0.0 { l.color } else { l.color.gamma_multiply([0.34, 0.2, 0.1][back as usize - 1]) }; stroke(p, pts, l.width.max(0.6), c);
             }
         }
-        if let (Some(c), true) = (l.bead, e.rise < 0.5) { let s = if still { 0.5 } else { 0.5 - 0.44 * (t * 0.55).cos() }; self.lines.offsets_as(e.slot, z, l.lag, t, e.swing, &mut u); p.circle_filled(a + d * s + n * at(&u, s), 3.5, c); }
+        if let (Some(c), true) = (l.bead, e.rise < 0.5) { let s = if still || self.rest { 0.5 } else { 0.5 - 0.44 * (t * 0.55).cos() }; self.lines.offsets_as(e.slot, z, l.lag, t, e.swing, &mut u); p.circle_filled(a + d * s + n * at(&u, s), 3.5, c); }
         if let (Some(f), true) = (l.felt, e.felt > 0.02) {
             let flat = d.x.abs() >= d.y.abs(); let lift = (1.0 - e.felt) * 16.0; let c = a + d * f.at + if flat { vec2(0.0, -lift) } else { vec2(lift, 0.0) };
             p.rect_filled(Rect::from_center_size(c, f.size), 2.5, f.color.gamma_multiply((e.felt * 1.4).min(1.0)));

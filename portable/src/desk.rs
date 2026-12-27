@@ -1,6 +1,7 @@
 //! The parts that touch the desktop: notifications with buttons, and the tray menu. Both use what the system already has.
+use crate::ui::{wire, Tab, Which};
 use serde_json::Value;
-#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Update, Updates, Quit }
+#[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, Quit }
 #[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool }
 impl Menu {
     pub fn from(s: &Value, privacy: Vec<String>, agents: Vec<&'static str>) -> Menu {
@@ -19,6 +20,8 @@ fn pick(s: &Value) -> Vec<&Value> {
     let mut fixed = 0; let locked = all.iter().copied().filter(|a| !mine(a) && { fixed += 1; fixed <= 2 || a["rag"] != "green" }).take(5).collect::<Vec<_>>();
     all.iter().copied().filter(mine).take(8).chain(locked).collect()
 }
+/// What the windows add to the menu, when windows can open here. Without them the menu does everything, as it always has.
+fn doors() -> Vec<(&'static str, Which)> { if wire::able() { vec![("Open TheGuard", Which::Panel), ("Console", Which::Console(Tab::Now)), ("Settings", Which::Console(Tab::Settings))] } else { vec![] } }
 fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octagon, so it reads without colour
     let c: [u8; 3] = match rag { "red" => [230, 60, 55], "amber" => [245, 150, 40], _ => [70, 190, 100] }; let mut o = Vec::with_capacity(4096);
     for y in 0..32i32 { for x in 0..32i32 {
@@ -45,10 +48,12 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
     impl ksni::Tray for T {
         fn id(&self) -> String { "theguard".into() } fn title(&self) -> String { format!("TheGuard: {}", self.m.summary) }
         fn icon_pixmap(&self) -> Vec<ksni::Icon> { let mut d = picture(&self.m.rag); for p in d.chunks_exact_mut(4) { p.rotate_right(1) } vec![ksni::Icon { width: 32, height: 32, data: d }] }
+        /// Not every desktop passes a click on; some only ever show the menu, which has the same door in it.
+        fn activate(&mut self, x: i32, y: i32) { wire::open(Which::Panel, Some([x, y, 0, 0])); }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             use ksni::menu::*; let say = |s: &str| StandardItem { label: s.replace('_', "__"), enabled: false, ..Default::default() }.into();
             let act = |l: String, a: Act| StandardItem { label: l.replace('_', "__"), activate: Box::new(move |t: &mut T| { t.tx.send(a.clone()).ok(); }), ..Default::default() }.into();
-            let mut v = vec![say(&self.m.summary), say(&self.m.figures)]; v.extend(self.m.privacy.iter().map(|p| say(p))); v.push(MenuItem::Separator);
+            let mut v: Vec<MenuItem<T>> = doors().into_iter().map(|(l, w)| act(l.into(), Act::Open(w))).collect(); v.extend([say(&self.m.summary), say(&self.m.figures)]); v.extend(self.m.privacy.iter().map(|p| say(p))); v.push(MenuItem::Separator);
             for (n, l, on, can) in &self.m.apps { v.push(if *on || *can { SubMenu { label: l.replace('_', "__"), submenu: vec![act(if *on { "Resume".into() } else { "Pause".into() }, Act::Toggle(n.clone()))], ..Default::default() }.into() } else { say(l) }) }
             v.push(MenuItem::Separator);
             if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent (sends app names and readings)".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
@@ -101,6 +106,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
         pub fn show(&mut self, m: Menu) {
             let menu = M::new(); let mut acts = HashMap::new(); let esc = |s: &str| s.replace('&', "&&");
             let say = |s: &str| MenuItem::new(esc(s), false, None); let mut act = |l: &str, a: Act| { let i = MenuItem::new(esc(l), true, None); acts.insert(i.id().clone(), a); i };
+            for (l, w) in doors() { menu.append(&act(l, Act::Open(w))).ok(); } self.t.set_show_menu_on_left_click(!wire::able());
             for s in [&m.summary, &m.figures].into_iter().chain(&m.privacy) { menu.append(&say(s)).ok(); } menu.append(&Sep::separator()).ok();
             for (n, l, on, can) in &m.apps { if *on || *can { let s = Submenu::new(esc(l), true); s.append(&act(if *on { "Resume" } else { "Pause" }, Act::Toggle(n.clone()))).ok(); menu.append(&s).ok(); } else { menu.append(&say(l)).ok(); } }
             menu.append(&Sep::separator()).ok();
@@ -117,7 +123,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             while let Some(left) = end.checked_duration_since(Instant::now()) { unsafe {
                 MsgWaitForMultipleObjects(0, std::ptr::null(), 0, left.as_millis().min(1000) as u32, QS_ALLINPUT);
                 let mut m: MSG = std::mem::zeroed(); while PeekMessageW(&mut m, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 { TranslateMessage(&m); DispatchMessageW(&m); }
-            } let mut hit = false; while let Ok(e) = tray_icon::TrayIconEvent::receiver().try_recv() { if matches!(e, tray_icon::TrayIconEvent::Enter { .. }) { self.tx.send(Act::Look).ok(); hit = true } }
+            } let mut hit = false; while let Ok(e) = tray_icon::TrayIconEvent::receiver().try_recv() { use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent as E};
+                match e { E::Enter { .. } => { self.tx.send(Act::Look).ok(); hit = true } E::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect: r, .. } => { wire::open(Which::Panel, Some([r.position.x as i32, r.position.y as i32, r.size.width as i32, r.size.height as i32])); } _ => {} } }
             while let Ok(e) = MenuEvent::receiver().try_recv() { if let Some(a) = self.acts.get(e.id()) { self.tx.send(a.clone()).ok(); hit = true } } if hit { return } }
         }
     }
@@ -128,7 +135,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 #[cfg(not(any(windows, target_os = "linux")))] mod imp { // macOS has its own app; this keeps the engine testable there
     use super::*; use std::{sync::mpsc::Sender, time::Duration};
     pub fn choose(_: &str, _: &str, _: &[(&str, &str)], _: u64) -> Option<String> { None } pub fn tell(t: &str, b: &str) { eprintln!("{t}. {b}") }
-    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Update, Act::Updates, Act::Quit); Ok(Tray) }
+    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Quit); Ok(Tray) }
     impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() {} pub fn terminal(_: &[String]) -> bool { false }
 }

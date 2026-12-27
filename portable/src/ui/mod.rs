@@ -59,7 +59,7 @@ impl Ui {
         let (r, c) = (ui.max_rect(), self.c); let round = if matches!(which, Which::Console(_)) { 0.0 } else { self.os.corner() };
         ui.painter().rect(r, round, c.ground, if round > 0.0 { Stroke::new(1.0, c.edge) } else { Stroke::NONE }, StrokeKind::Inside);
         match which { Which::Panel => self.panel(ui), Which::Console(t) => self.console(ui, t), Which::Welcome => self.welcome(ui) }
-        let still = self.still; let lines = std::mem::take(&mut self.lines);
+        let still = self.still; self.field.rest = !self.set.movement; let lines = std::mem::take(&mut self.lines);
         let at = ctx.input(|i| i.pointer.latest_pos()).filter(|_| self.menu.is_none() && self.question.is_none()); if !still && at != self.was { self.field.pointer(self.was, at); } self.was = at;
         // Whatever belongs under a scrolled list has been clipped already; the rest is drawn over the whole window.
         let clip = self.panel.clip.take().unwrap_or(r); let more = self.field.draw(&ui.painter().with_clip_rect(clip), &lines, self.now, still); self.lines = lines;

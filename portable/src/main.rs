@@ -328,6 +328,9 @@ fn main() {
         #[cfg(feature = "pictures")] if a.iter().any(|x| x == "--demo") { ui::window::local(ui::demo::Demo::new(ui::demo::Scene::Calm, ui::finish::Os::HERE), w, at); return }
         if !ui::window::child(w, at) { std::process::exit(1) } return
     }
+    #[cfg(feature = "pictures")] if let Some(n) = after("--demo-guard").and_then(|n| n.parse().ok()) { // the pipes and the windows, with an invented computer behind them
+        let d = ui::demo::Demo::new(ui::demo::Scene::Calm, ui::finish::Os::HERE); d.set.lock().unwrap().movement = !a.iter().any(|x| x == "--still"); ui::wire::serve(d); println!("opened: {}", ui::wire::open(ui::wire::which(after("--kind").map_or("panel", |s| s), "now"), Some([1200, 0, 30, 24]))); thread::sleep(Duration::from_secs(n)); println!("able: {}", ui::wire::able()); ui::wire::close_all(); return
+    }
     #[cfg(feature = "pictures")] if let Some(d) = after("--snapshot") { if !ui::shot::save(d) { std::process::exit(1) } return }
     if a.iter().any(|x| x == "--mcp") {
         for l in std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {

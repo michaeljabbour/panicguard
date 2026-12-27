@@ -34,7 +34,7 @@ impl eframe::App for Window {
         if let Some((d, s)) = self.asked.as_ref().and_then(|r| r.try_recv().ok()) { self.asked = None; if self.ui.dark != d || self.ui.still != s { self.ui.dark = d; self.ui.still = s; ctx.request_repaint() } }
         let theme = if self.ui.finish == Finish::Stone { Theme::Light } else { Theme::Dark }; if ctx.theme() != theme { ctx.set_theme(theme) }
         if self.which == Which::Panel && (self.ui.height - self.tall).abs() > 0.5 { self.tall = self.ui.height; self.place(&ctx); ctx.request_repaint() }
-        if self.frames == 2 { if self.which == Which::Panel { self.place(&ctx) } ctx.send_viewport_cmd(Cmd::Visible(true)); ctx.send_viewport_cmd(Cmd::Focus); if self.linked { wire::say(&serde_json::json!({"shown": true})) } } else if self.frames < 2 { ctx.request_repaint() }
+        if self.frames == 2 { if self.which == Which::Panel { self.place(&ctx) } ctx.send_viewport_cmd(Cmd::Visible(true)); if std::env::var_os("THEGUARD_STAY").is_none() { ctx.send_viewport_cmd(Cmd::Focus) } if self.linked { wire::say(&serde_json::json!({"shown": true})) } } else if self.frames < 2 { ctx.request_repaint() }
         if let Some(w) = self.ui.next.take() { if self.linked { wire::say_open(w); if self.which != Which::Panel || w != Which::Panel { self.ui.close = !matches!(self.which, Which::Console(_)) } } else { self.which = w; let (a, b) = room(w); ctx.send_viewport_cmd(Cmd::InnerSize(vec2(a, b))) } }
         if self.ui.close || *self.close.lock().unwrap() { ctx.send_viewport_cmd(Cmd::Close) }
     }
