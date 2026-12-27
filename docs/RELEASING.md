@@ -1,6 +1,8 @@
 # Releasing
 
-Push a tag. Everything is tested, signed and notarised, and a **draft** release waits for you to look it over. If any part fails, there is no draft.
+Push a tag. Everything is tested and built, and a **draft** release waits for you to look it over. If any part fails, there is no draft.
+
+The keys below are optional. Without the Mac's, make that download on your own Mac and add it to the draft. Without Azure's, the Windows download has "unsigned" in its name, and the homepage tells people what Windows will say about it.
 
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
@@ -37,4 +39,10 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 
 ## On your own Mac
 
-`scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
+`scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
+
+```sh
+gh release upload v0.5.0 dist/TheGuard-0.5.0.dmg
+```
+
+Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.

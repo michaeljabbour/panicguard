@@ -78,7 +78,9 @@ fn end(exe: &Path) {
     #[cfg(windows)] { Command::new("taskkill").args(["/F", "/IM", &format!("{}.exe", exe.file_name().unwrap().to_string_lossy())]).stdout(Stdio::null()).stderr(Stdio::null()).status().ok(); }
 }
 #[test] fn work_started_while_on_hold_is_held_too() {
-    let _one = alone(); let d = folder("later"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let id = a.claim(400); let first = App::new(&d, "first", 0); put(&d, "free", "300"); assert!(within(30, || first.still())); assert_eq!(a.call("renew", json!({"claim": id}))["answer"], "stop");
+    let _one = alone(); let d = folder("later"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let id = a.claim(400); let first = App::new(&d, "first", 0); put(&d, "free", "300"); 
+    // A busy machine can keep any program quiet for a moment, so being still counts only once its agent is told to stop.
+    let t = Instant::now(); while !(a.call("renew", json!({"claim": id}))["answer"] == "stop" && first.still()) { assert!(t.elapsed().as_secs() < 30, "it's held, and its agent is told"); ms(100) }
     let more = App::new(&d, "more", 300); assert!(within(6, || more.still()), "it started this while on hold"); for x in [&first, &more] { let r = a.app("resume_app", &x.name); assert_eq!(r["ok"], false, "{r}"); assert!(x.still(), "it can't let itself go") }
     put(&d, "free", "9000"); assert!(within(40, || first.moves() && more.moves()), "there's room again");
 }

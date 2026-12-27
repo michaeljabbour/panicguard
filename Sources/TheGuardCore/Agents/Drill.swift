@@ -95,7 +95,12 @@ public enum Drill {
         }
         guard line != nil else { print("Couldn't open the drill's own line."); return 1 }
 
-        func copy(_ n: String) -> String { let u = dir.appendingPathComponent(n); if !fm.fileExists(atPath: u.path) { try? fm.copyItem(atPath: exe, toPath: u.path) }; return u.path }
+        // Signed for release, this program only runs inside its app. The copies that play a part are signed again, by nobody.
+        // They are written new. A copied file keeps its mark as a download, and macOS would ask about every one of them.
+        let part = dir.appendingPathComponent(word() + "-part").path; fm.createFile(atPath: part, contents: try? Data(contentsOf: URL(fileURLWithPath: exe)), attributes: [.posixPermissions: 0o700])
+        let signer = Process(); signer.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); signer.arguments = ["--force", "--sign", "-", part]; signer.standardError = FileHandle.nullDevice
+        if (try? signer.run()) != nil { signer.waitUntilExit() }
+        func copy(_ n: String) -> String { let u = dir.appendingPathComponent(n); if !fm.fileExists(atPath: u.path) { try? fm.copyItem(atPath: part, toPath: u.path) }; return u.path }
         func launch(_ exe: String, _ a: [String]) -> pid_t {
             let p = Process(), o = Pipe(); p.executableURL = URL(fileURLWithPath: copy(word())); p.arguments = ["--drill-part", "launch", exe] + a; p.standardOutput = o; p.standardError = FileHandle.nullDevice
             guard (try? p.run()) != nil else { return 0 }; let d = o.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit(); let pid = pid_t(String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0; if pid > 0 { started[pid] = Processes.startTime(pid) }; return pid

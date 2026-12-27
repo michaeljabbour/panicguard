@@ -1,5 +1,7 @@
-# Push a tag such as v0.5.0 and this tests, signs and notarises everything, then leaves a DRAFT release to look over.
+# Push a tag such as v0.5.0 and this tests and builds everything, then leaves a DRAFT release to look over.
 # Nothing is public until a person presses Publish. If any part fails, there is no draft at all.
+# Without the Mac's keys here, the Mac download is made with scripts/release-mac.sh and added to the draft.
+# Without Azure's, the Windows download says "unsigned" in its name. Half a set of keys is a mistake, and stops it.
 # Setup, once: docs/RELEASING.md
 name: Release
 on: { push: { tags: ["v*"] } }
@@ -10,7 +12,7 @@ jobs:
   ready:
     runs-on: ubuntu-latest
     environment: release
-    outputs: { version: "${{ steps.v.outputs.version }}" }
+    outputs: { version: "${{ steps.v.outputs.version }}", mac: "${{ steps.keys.outputs.mac }}", windows: "${{ steps.keys.outputs.windows }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: v
@@ -21,7 +23,8 @@ jobs:
           grep -qx "version = \"$v\"" portable/Cargo.toml || { echo "::error::portable/Cargo.toml isn't at $v"; exit 1; }
           grep -qF "VERSION:-$v}" scripts/build-app.sh || { echo "::error::scripts/build-app.sh isn't at $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - name: Everything needed for signing is here
+      - id: keys
+        name: Which downloads can be signed here
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
@@ -35,11 +38,14 @@ jobs:
           SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
           SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
         run: |
-          missing=""
-          for v in MAC_CERTIFICATE_P12 MAC_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SIGNING_ENDPOINT SIGNING_ACCOUNT SIGNING_PROFILE; do
-            [ -n "${!v}" ] || missing="$missing $v"
-          done
-          [ -z "$missing" ] || { echo "::error::Missing:$missing. See docs/RELEASING.md"; exit 1; }
+          have() {      # yes with all of them, no with none
+            local n=$1 set="" missing=""; shift
+            for v in "$@"; do if [ -n "${!v}" ]; then set="$set $v"; else missing="$missing $v"; fi; done
+            if [ -n "$set" ] && [ -n "$missing" ]; then echo "::error::Missing:$missing. See docs/RELEASING.md"; exit 1; fi
+            if [ -n "$set" ]; then echo "$n=yes" >> "$GITHUB_OUTPUT"; else echo "$n=no" >> "$GITHUB_OUTPUT"; echo "::warning::No keys for $n"; fi
+          }
+          have mac MAC_CERTIFICATE_P12 MAC_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID
+          have windows AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SIGNING_ENDPOINT SIGNING_ACCOUNT SIGNING_PROFILE
 
   test:
     needs: ready
@@ -47,6 +53,7 @@ jobs:
 
   mac:
     needs: [ready, test]
+    if: needs.ready.outputs.mac == 'yes'
     runs-on: macos-15
     environment: release
     timeout-minutes: 90
@@ -96,13 +103,15 @@ jobs:
       - run: cargo build --release --locked
         working-directory: portable
       - shell: pwsh
-        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64.exe
-      - uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64${{ needs.ready.outputs.windows == 'yes' && '' || '-unsigned' }}.exe
+      - if: needs.ready.outputs.windows == 'yes'
+        uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      - if: needs.ready.outputs.windows == 'yes'
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.SIGNING_ENDPOINT }}
           signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
@@ -112,7 +121,8 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - name: Windows accepts the signature, and it's timestamped
+      - if: needs.ready.outputs.windows == 'yes'
+        name: Windows accepts the signature, and it's timestamped
         shell: pwsh
         run: |
           foreach ($f in Get-ChildItem out/*.exe) {
@@ -140,16 +150,18 @@ jobs:
 
   draft:
     needs: [ready, mac, windows, linux]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped' && needs.ready.outputs.mac == 'no') }}
     runs-on: ubuntu-latest
     permissions: { contents: write, id-token: write, attestations: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out, merge-multiple: true }
-      - name: All three are here
+      - name: They are all here
+        env: { MAC: "${{ needs.ready.outputs.mac == 'yes' && '1' || '0' }}" }
         run: |
           cd out; ls -l
-          [ "$(find . -name '*.dmg' | wc -l)" = 1 ] && [ "$(find . -name '*.exe' | wc -l)" = 1 ] && [ "$(find . -name '*.tar.gz' | wc -l)" = 1 ]
-          sha256sum -- *.dmg *.exe *.tar.gz | tee SHA256SUMS
+          [ "$(find . -name '*.dmg' | wc -l)" = "$MAC" ] && [ "$(find . -name '*.exe' | wc -l)" = 1 ] && [ "$(find . -name '*.tar.gz' | wc -l)" = 1 ]
+          sha256sum -- * | tee SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: { subject-path: "out/*" }
       - env: { GH_TOKEN: "${{ github.token }}" }

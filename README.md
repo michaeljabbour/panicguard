@@ -13,6 +13,8 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 ## Install
 
+Downloads are on [the homepage](https://michaeljabbour.github.io/theguard/#install) as each version comes out. To build it from source:
+
 **Mac.** Needs macOS 14 or later, and Xcode or its command line tools.
 
 ```sh
