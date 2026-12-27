@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod desk; mod guard; mod privacy; mod reports; mod rubric; mod state; mod today; mod turns; mod updates;
+mod claims; mod desk; mod family; mod guard; mod keep; mod privacy; mod record; mod reports; mod rubric; mod state; mod today; mod turns; mod updates;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -22,7 +22,7 @@ const PROTECTED: &[&str] = &[
     "startmenuexperiencehost", "searchhost", "shellexperiencehost", "applicationframehost", "runner.worker", "runner.listener", "hosted-compute-agent",
 ];
 
-const SHELLS: &[&str] = &["sh", "bash", "zsh", "fish", "dash", "cmd", "powershell", "pwsh", "conhost", "openconsole"];
+pub const SHELLS: &[&str] = &["sh", "bash", "zsh", "fish", "dash", "cmd", "powershell", "pwsh", "conhost", "openconsole"];
 struct App { name: String, pids: Vec<Pid>, memory: u64, cpu: f32, mine: bool }
 struct Look { sys: System, apps: Vec<App> }
 
@@ -74,6 +74,21 @@ fn look(settle: bool) -> Look {
     Look { sys, apps }
 }
 
+/// Terminals, sign-in and the desktop: where a person is, not a program acting for them.
+pub fn a_place_to_type(n: &str) -> bool { TERMINALS.contains(&n) || n.starts_with("systemd") || n.starts_with("gnome-terminal") }
+const TERMINALS: &[&str] = &["init", "login", "sshd", "sudo", "tmux", "screen", "gnome-shell", "plasmashell", "konsole", "kitty", "alacritty", "wezterm-gui", "ghostty", "xterm", "foot", "ptyxis", "ptyxis-agent", "kgx", "terminal", "iterm2", "windowsterminal", "explorer", "services", "svchost", "wininit", "winlogon"];
+/// What sort of app it is, by name, to gather them. Never used to decide what may be paused.
+pub fn kind(name: &str) -> state::Kind {
+    use state::Kind::*; let l = name.split(" (").next().unwrap_or("").to_lowercase(); if privacy::is_ai(&l) { return Ai }
+    const K: &[(state::Kind, &[&str])] = &[
+        (Browser, &["firefox", "firefox-bin", "chrome", "chromium", "chromium-browser", "google-chrome", "msedge", "msedgewebview2", "brave", "brave-browser", "opera", "vivaldi", "librewolf", "zen", "epiphany", "falkon", "webkitwebprocess", "arc"]),
+        (Building, &["code", "code-insiders", "codium", "devenv", "idea", "idea64", "pycharm", "pycharm64", "clion", "rustrover", "goland", "webstorm", "rider", "rider64", "studio", "studio64", "zed", "zed-editor", "sublime_text", "emacs", "nvim", "vim", "node", "python", "python3", "java", "javaw", "cargo", "rustc", "rust-analyzer", "gcc", "g++", "cc1", "cc1plus", "clang", "ld", "link", "cl", "msbuild", "make", "ninja", "cmake", "go", "gopls", "dotnet", "git", "docker", "dockerd", "containerd", "com.docker.backend", "vmmem", "vmmemwsl", "postgres", "mysqld", "redis-server", "mongod", "gradle", "bun", "deno", "tsserver"]),
+        (Talking, &["slack", "discord", "zoom", "teams", "ms-teams", "telegram", "telegram-desktop", "signal", "signal-desktop", "whatsapp", "thunderbird", "outlook", "olk", "element", "skype", "evolution", "geary"]),
+        (Media, &["spotify", "vlc", "mpv", "rhythmbox", "obs", "obs64", "gimp", "krita", "inkscape", "blender", "photoshop", "illustrator", "premiere", "afterfx", "lightroom", "davinci resolve", "resolve", "audacity", "itunes", "applemusic", "steam", "steamwebhelper", "photos", "totem", "kdenlive", "darktable"]),
+        (Office, &["winword", "excel", "powerpnt", "onenote", "soffice", "soffice.bin", "obsidian", "notion", "evince", "okular", "acrobat", "acrord32", "nautilus", "dolphin", "nemo", "thunar", "gedit", "notepad", "notepad++", "onedrive", "dropbox", "googledrivefs", "libreoffice"]),
+    ];
+    K.iter().find(|k| k.1.contains(&l.as_str())).map(|k| k.0).unwrap_or(if PROTECTED.contains(&l.as_str()) || l.starts_with("systemd") || l.starts_with('(') { System } else { Other })
+}
 fn rag(memory: u64, cpu: u64) -> &'static str { if memory >= 50 { "red" } else if memory >= 25 || cpu >= 50 { "amber" } else { "green" } }
 fn why_not(a: &App) -> Option<&'static str> {
     let plain = a.name.split(" (").next().unwrap_or("").to_lowercase();
@@ -296,7 +311,7 @@ fn ask(on: bool, a: &Value) -> Value {
     }
 }
 /// Text from another program, made safe to show: short, one line, and unable to close its own quotation marks or reverse the text around it.
-fn clean(s: &str) -> String {
+pub fn clean(s: &str) -> String {
     s.chars().filter(|c| !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')).map(|c| match c { '\u{201c}' | '\u{201d}' | '"' => '\'', c if c.is_control() => ' ', c => c }).take(140).collect::<String>().trim().to_string()
 }
 fn answer(line: &str) -> Option<Value> {
