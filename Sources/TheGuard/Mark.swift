@@ -22,7 +22,7 @@ extension Mark {
         button = b; guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         began = Date(); let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.paint() } }; RunLoop.main.add(t, forMode: .common); timer = t
     }
-    func show(_ m: Mark) { mark = m; button?.setAccessibilityLabel("TheGuard, " + m.says); button?.toolTip = nil; paint() }
+    func show(_ m: Mark) { mark = m; button?.setAccessibilityLabel("TheGuard, " + m.says); paint() }
     private func paint() {
         let p = min(1, began.map { Date().timeIntervalSince($0) / 1.3 } ?? 1)
         if p >= 1 { timer?.invalidate(); timer = nil; began = nil }

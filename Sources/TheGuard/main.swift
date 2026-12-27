@@ -14,23 +14,34 @@ import SwiftUI
     private var hotKey: EventHotKeyRef?
     private var item: NSStatusItem?
     private let menu = NSPopover()
-    private var icon: AnyCancellable?, outside: Any?
+    private var icon: AnyCancellable?, saying: AnyCancellable?, outside: Any?
 
     // MARK: the menu
 
     private func makeItem() {
         let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); item = i
-        i.button?.target = self; i.button?.action = #selector(toggleMenu); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
+        saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
         let p = MarkPainter(i.button)
         icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, h, a in Mark.of(l, paused: !h.isEmpty, watched: a.contains { [.camera, .microphone, .screen].contains($0.uses) }) }.removeDuplicates().sink { p.show($0) }
     }
+    /// A click opens the menu. A right-click has the few things worth reaching without it.
+    @objc private func clicked() {
+        guard let e = NSApp.currentEvent, e.type == .rightMouseDown || e.modifierFlags.contains(.control) else { return toggleMenu() }
+        menu.performClose(nil); guard let b = item?.button else { return }
+        b.highlight(true); markMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 6), in: b); b.highlight(false)
+    }
+    func markOffers() -> [PartAction] { Offers.mark(Self.watch, open: { [weak self] in self?.toggleMenu() }, settings: { [weak self] in self?.openSettings() }) }
+    func markMenu() -> NSMenu { ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    /// Control-Option-Command-G. An alert comes first, because it is waiting. Otherwise it opens the menu.
+    func hotKeyed() { if panel?.showing == true { panel?.focus() } else { toggleMenu() } }
     @objc func toggleMenu() {
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
         if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
-        let h = NSHostingController(rootView: Farewell(leaving: leaving, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }))); h.sizingOptions = .preferredContentSize
+        let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
         // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
@@ -50,13 +61,14 @@ import SwiftUI
         _ = Sound.shared
         makeItem()
         panel = AlertPanel(Self.watch, invisible: Self.rehearse != nil)
-        // Control-Option-Command-G moves the keyboard to an alert. It never happens unasked.
+        // Control-Option-Command-G moves the keyboard to an alert, or opens the menu. It never happens unasked.
         if Self.rehearse == nil {
             var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().panel?.focus() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
+            InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
+        Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)
             let d = DispatchSource.makeSignalSource(signal: s, queue: .global(qos: .userInitiated)), f = Self.watch.folder.appendingPathComponent("paused.json"), real = !Self.watch.demo
@@ -224,7 +236,7 @@ MainActor.assumeIsolated {
         AppDelegate.watch = Watch(demo: true); AppDelegate.rehearse = URL(fileURLWithPath: d); Prefs.d.setVolatileDomain(["sounds": false, "agentsAct": false, "autoPause": true, "privacy": "first", "protected": [String](), "grouped": false], forName: UserDefaults.argumentDomain)      // the person's own settings mustn't change what is tested
     } else if args.contains("--measure-menu") || args.contains("--check-menu") || args.contains("--check-coming") && !args.contains("stuck") { AppDelegate.watch = Watch(demo: true)
     } else if args.contains("--check-console") { AppDelegate.watch = ConsoleStudio.watch(); Prefs.d.setVolatileDomain(["finish": "black", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain)
-    } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true)
+    } else if args.contains("--measure-menu") || args.contains("--check-menu") { AppDelegate.watch = Watch(demo: true); Prefs.d.setVolatileDomain(["grouped": false, "openGroups": "", "protected": [String](), "finish": "system"], forName: UserDefaults.argumentDomain)
     } else if args.contains("--demo") {
         AppDelegate.watch = args.contains("--console") ? ConsoleStudio.watch() : Watch(demo: true)
         let n = value("--demo") ?? "all"; AppDelegate.demo = Studio.names.contains(n) ? [n] : Studio.names

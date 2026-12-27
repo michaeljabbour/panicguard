@@ -108,6 +108,8 @@ public struct CrashMark: Identifiable, Equatable, Sendable {
 /// One thing a right-click offers. The same list is given to VoiceOver, so nothing needs a mouse.
 public struct ConsoleAct: Identifiable, Equatable, Sendable {
     public enum Verb: String, Sendable { case pause, resume, ask, finder, protect, allow, quit, go, replay, copy }
+    /// Its place in the action table. A report's copy is the whole report.
+    public func deed(in p: ActionRow.Part) -> Deed { switch verb { case .pause, .resume: return .pause; case .ask: return .ask; case .finder: return .reveal; case .protect, .allow: return .neverPause; case .quit: return .quit; case .go: return .goHere; case .replay: return .replay; case .copy: return p == .report ? .copyReport : .copy } }
     public var id: String { title }
     public var title: String, verb: Verb, why = "", off = false, danger = false, gap = false       // why: why it can't be used now
 }
@@ -115,17 +117,17 @@ public enum ConsoleMenu {
     /// A bundle in the console. Nothing can be paused or quit from the past, because the picture isn't of now.
     public static func bundle(_ a: AppLoad?, agent: String?, past: Bool, shielded: Bool = false) -> [ConsoleAct] {
         let held = a?.paused == true, can = !past && (held || a?.can_pause == true), why = past ? "In the past" : can ? "" : "Protected"
-        return [ConsoleAct(title: held ? "Resume" : "Pause", verb: held ? .resume : .pause, why: why, off: !can)]
-            + (agent.map { [ConsoleAct(title: "Ask \($0) about it", verb: .ask, gap: true)] } ?? [])
-            + [ConsoleAct(title: "Show in Finder", verb: .finder, off: a?.bundlePath == nil, gap: agent == nil),
-               shielded ? ConsoleAct(title: "Let it be paused", verb: .allow, off: past, gap: true) : ConsoleAct(title: "Never pause it", verb: .protect, why: why, off: !can, gap: true),
-               ConsoleAct(title: "Quit it…", verb: .quit, why: past ? "In the past" : "", off: past || a?.bundlePath == nil || !(can || shielded), danger: true)]
+        return [ConsoleAct(title: Deed.pause(held: held), verb: held ? .resume : .pause, why: why, off: !can)]
+            + (agent.map { [ConsoleAct(title: Deed.ask($0), verb: .ask, gap: true)] } ?? [])
+            + [ConsoleAct(title: Deed.reveal.title, verb: .finder, off: a?.bundlePath == nil, gap: agent == nil),
+               shielded ? ConsoleAct(title: Deed.neverPause(kept: true), verb: .allow, off: past, gap: true) : ConsoleAct(title: Deed.neverPause(kept: false), verb: .protect, why: why, off: !can, gap: true),
+               ConsoleAct(title: Deed.quitIt, verb: .quit, why: past ? "In the past" : "", off: past || a?.bundlePath == nil || !(can || shielded), danger: true)]
     }
     public static func record(_ t: String, agent: String?) -> [ConsoleAct] {
-        [ConsoleAct(title: "Go to \(t)", verb: .go), ConsoleAct(title: "Replay from here", verb: .replay)]
-            + (agent == nil ? [] : [ConsoleAct(title: "Ask what happened here", verb: .ask, gap: true)]) + [ConsoleAct(title: "Copy this moment", verb: .copy, gap: agent == nil)]
+        [ConsoleAct(title: "Go to \(t)", verb: .go), ConsoleAct(title: Deed.replay.title, verb: .replay)]
+            + (agent == nil ? [] : [ConsoleAct(title: Deed.ask.title + " what happened here", verb: .ask, gap: true)]) + [ConsoleAct(title: Deed.copy.title + " this moment", verb: .copy, gap: agent == nil)]
     }
     public static func report(agent: String?) -> [ConsoleAct] {
-        (agent.map { [ConsoleAct(title: "Ask \($0)", verb: .ask)] } ?? []) + [ConsoleAct(title: "Show in Finder", verb: .finder), ConsoleAct(title: "Copy the report", verb: .copy, gap: true)]
+        (agent.map { [ConsoleAct(title: "\(Deed.ask.title) \($0)", verb: .ask)] } ?? []) + [ConsoleAct(title: Deed.reveal.title, verb: .finder), ConsoleAct(title: Deed.copyReport.title, verb: .copy, gap: true)]
     }
 }

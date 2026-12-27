@@ -4,12 +4,12 @@ use std::{collections::BTreeMap, path::Path, time::{Duration, SystemTime, UNIX_E
 
 pub fn recent(days: u64) -> Vec<Value> {
     let since = SystemTime::now().checked_sub(Duration::from_secs(days * 86_400)).unwrap_or(UNIX_EPOCH);
-    let mut g: BTreeMap<(bool, String), (u32, u64, String)> = BTreeMap::new();
-    for d in folders() {
+    let mut met = std::collections::HashSet::new(); let mut g: BTreeMap<(bool, String), (u32, u64, String)> = BTreeMap::new();
+    for d in folders().into_iter().chain([kept()]) {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             #[cfg(unix)] if e.metadata().is_ok_and(|m| { use std::os::unix::fs::MetadataExt; m.uid() != unsafe { libc::getuid() } && m.uid() != 0 }) { continue }      // someone else's
             let Some(t) = e.metadata().ok().and_then(|m| m.modified().ok()).filter(|t| *t >= since) else { continue };
-            let f = e.file_name().to_string_lossy().into_owned(); let Some((sys, app)) = read(&f) else { continue };
+            let f = e.file_name().to_string_lossy().into_owned(); let Some((sys, app)) = read(&f) else { continue }; if !met.insert(f.clone()) { continue }      // the copy TheGuard kept
             let at = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let x = g.entry((sys, app)).or_insert((0, 0, String::new())); x.0 += 1; if at >= x.1 { x.1 = at; x.2 = f }
         }
@@ -25,6 +25,15 @@ fn folders() -> Vec<std::path::PathBuf> {
         o.extend(v("SystemRoot").map(|r| r.join("Minidump"))); o
     } else { ["/var/lib/systemd/coredump", "/var/crash"].iter().map(|p| Path::new(p).into()).collect() }
 }
+fn kept() -> std::path::PathBuf { crate::state_file().with_file_name(crate::keep::CRASHES.0) }
+/// Copies the ones from this week that can be read, before a cleaning program deletes them.
+pub fn keep(k: &mut crate::keep::Keep) {
+    let since = SystemTime::now().checked_sub(Duration::from_secs(7 * 86_400)).unwrap_or(UNIX_EPOCH);
+    for e in folders().into_iter().filter_map(|d| std::fs::read_dir(d).ok()).flatten().flatten() { let n = e.file_name().to_string_lossy().into_owned(); if read(&n).is_some() && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t >= since) { crate::keep::crash(k, &e.path(), &n) } }
+}
+/// The start of one report's own text. Only a plain name is accepted, so nothing else can be opened with it.
+pub fn text(f: &str) -> Option<String> { if f.contains(['/', '\\']) || f.starts_with('.') { return None } std::fs::read(kept().join(f)).ok().map(|b| String::from_utf8_lossy(&b).into_owned()) }
+pub fn views(v: &[Value]) -> Vec<crate::state::Report> { let t = |v: &Value| v.as_str().unwrap_or("").to_string(); v.iter().map(|r| crate::state::Report { title: t(&r["title"]), explanation: t(&r["explanation"]), app: t(&r["app"]), times: r["times"].as_u64().unwrap_or(1), latest: r["latest"].as_u64().unwrap_or(0), system: r["title"] == "Your computer crashed", file: t(&r["file"]) }).collect() }
 /// The name of the file says enough: whether it was the system, and which app.
 fn read(f: &str) -> Option<(bool, String)> {
     let mine = || "The system".to_string();

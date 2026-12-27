@@ -50,16 +50,18 @@ struct LeaveView: View {
 /// Around the menu: when TheGuard goes, its lines go still and it says goodbye.
 struct Farewell<Menu: View>: View {
     @ObservedObject var leaving: Leaving
+    var critical = false
     let menu: Menu
     var body: some View {
         menu.environment(\.hushed, leaving.goodbye).opacity(leaving.goodbye ? 0.4 : 1).disabled(leaving.goodbye)
-            .overlay(alignment: .top) { if leaving.goodbye { Goodbye() } }.animation(.easeOut(duration: 0.2), value: leaving.goodbye)
+            .overlay(alignment: .top) { if leaving.goodbye { Goodbye(critical: critical) } }.animation(.easeOut(duration: 0.2), value: leaving.goodbye)
     }
 }
 private struct Goodbye: View {
+    let critical: Bool
     @AppStorage("finish") private var finish = "system"
     @Environment(\.colorScheme) private var scheme
-    var body: some View { let p = Palette(Finish.pick(finish, dark: scheme == .dark)); Text("Goodbye").font(.system(size: 18, weight: .medium)).foregroundStyle(p.ink).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).background(p.ground) }
+    var body: some View { let p = Palette(Finish.pick(finish, dark: scheme == .dark, critical: critical)); Text("Goodbye").font(.system(size: 18, weight: .medium)).foregroundStyle(p.ink).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).background(p.ground) }
 }
 
 /// Tells of a new version with one card, once. It never installs anything; the card only opens the page.
