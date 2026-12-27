@@ -17,7 +17,9 @@ impl Drop for Dummy { fn drop(&mut self) { run(&["--resume", "pgdummy", "--json"
 fn dummy() -> Dummy {
     let d = std::env::temp_dir().join(format!("pg-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();
     let exe = d.join(if cfg!(windows) { "pgdummy.exe" } else { "pgdummy" }); std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
-    let tick = d.join("tick"); let c = Command::new(&exe).args(["--exact", "helper", "--nocapture"]).env("PG_TICK", &tick).stdout(Stdio::null()).spawn().unwrap();
+    let tick = d.join("tick"); // Linux says "text file busy" if another test forks while the copy is still open, so try again.
+    let go = || Command::new(&exe).args(["--exact", "helper", "--nocapture"]).env("PG_TICK", &tick).stdout(Stdio::null()).spawn();
+    let c = (0..20).find_map(|_| go().map_err(|_| sleep(Duration::from_millis(100))).ok()).expect("the helper should start");
     sleep(Duration::from_millis(600)); Dummy(c, exe, tick)
 }
 fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_or_default(); let a = r(); sleep(Duration::from_millis(500)); a != r() }
