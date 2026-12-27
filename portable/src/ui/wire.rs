@@ -37,7 +37,7 @@ fn page(w: Which) -> &'static str { match w { Which::Console(Tab::Agents) => "ag
 pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(match p { "agents" => Tab::Agents, "reports" => Tab::Reports, "settings" => Tab::Settings, _ => Tab::Now }), "welcome" => Which::Welcome, _ => Which::Panel } }
 
 /// The guard calls this once, when it can answer. On the very first run it opens the welcome.
-pub fn serve(act: Arc<dyn Act>) { let first = !act.settings().welcomed; if ACT.set(act).is_ok() && first && !cfg!(feature = "unattended") /* tests run real guards, and nobody is there to welcome */ { open(Which::Welcome, None); } }
+pub fn serve(act: Arc<dyn Act>) { let first = !act.settings().welcomed; if ACT.set(act).is_ok() && first && !crate::desk::quiet() { open(Which::Welcome, None); } }
 pub fn able() -> bool { ABLE.load(SeqCst) && ACT.get().is_some() && (!cfg!(target_os = "linux") || ["DISPLAY", "WAYLAND_DISPLAY"].iter().any(|v| std::env::var_os(v).is_some_and(|x| !x.is_empty()))) }
 /// Opens a window, or closes the panel if it is already open, as clicking the icon twice should. `at` is where the icon is, in the screen's own pixels: left, top, width, height.
 pub fn open(w: Which, at: Option<[i32; 4]>) -> bool {
