@@ -4,7 +4,7 @@
     gh api repos/michaeljabbour/theguard/releases/latest | scripts/build-site.py <folder>
 
 Reads the newest published release, if there is one, and gives each system in it a download button above the commands for building it.
-A system without a download shows only its commands, so no link ever leads nowhere.
+A system without one says it's coming shortly, above its commands, so no link ever leads nowhere.
 """
 import json, re, shutil, sys
 from html import escape
@@ -30,10 +30,13 @@ def fill(page, release):
     files = {a["name"]: a["browser_download_url"] for a in release.get("assets", []) if a["browser_download_url"].startswith(FILES)}
     for name, choices in SYSTEMS.items():
         found = next(((files[f], note) for pattern, note in choices for f in files if re.fullmatch(pattern, f)), None)
+        at = page.index('<div class="command">', page.index(f'data-system="{name}"'))
         if not found:
+            page = page[:at] + f'''<p>The {name} download is coming shortly.</p>
+      <p class="source">Until then, build it from source</p>
+      ''' + page[at:]
             continue
         url, note = found
-        at = page.index('<div class="command">', page.index(f'data-system="{name}"'))
         page = page[:at] + f'''<p><a class="button" href="{escape(url)}">Download for {name}</a></p>
       <p class="quiet">Version {version}. {note}</p>
       <p class="source">Or build it from source</p>

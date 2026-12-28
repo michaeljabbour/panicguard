@@ -21,7 +21,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/latest" > release.json 2>error.txt || { grep -q 'HTTP 404' error.txt || { cat error.txt; exit 1; }; : > release.json; }
           python3 scripts/build-site.py out < release.json
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      - id: pack
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with: { path: out }
+      # actions/deploy-pages names a deployment after its commit, and GitHub skips one it has seen. A release has the commit the page already had, so its buttons never appeared.
       - id: live
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        name: Publish it, and see that it's there
+        env: { GH_TOKEN: "${{ github.token }}", ARTIFACT: "${{ steps.pack.outputs.artifact_id }}" }
+        run: |
+          page="https://michaeljabbour.github.io/theguard/"; echo "page_url=$page" >> "$GITHUB_OUTPUT"
+          token="$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -r .value)"; echo "::add-mask::$token"
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/deployments" -F "artifact_id=$ARTIFACT" -f "pages_build_version=$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -f environment=github-pages -f "oidc_token=$token" --jq .status_url
+          for i in $(seq 60); do curl -sf "$page?$GITHUB_RUN_ID-$i" | cmp -s - out/index.html && { echo "It's live"; exit 0; }; sleep 5; done
+          echo "::error::The page didn't change"; exit 1
