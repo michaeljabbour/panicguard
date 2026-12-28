@@ -89,7 +89,7 @@
     <p>One agent is running tests. A second asks for the same simulator. TheGuard tells it to wait and shows who has it. When the first gives it back, the next can take its turn.</p>
     <p>TheGuard also measures how much memory the work actually uses. It keeps a share of the memory budget for you, even when every agent wants to go first.</p>
     <a class="button" href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect an agent</a>
-    <p class="quiet">In the <span data-preview>0.5.1 preview</span>, the Mac menu shows which AI apps are using memory, even when their CPU use is low. The optional session hooks show context usage, approvals and retries when the client reports them. Local collectors can also show which models Ollama has loaded.</p>
+    <p class="quiet">In the <span data-preview>0.5.1 release</span>, the Mac menu shows which AI apps are using memory, even when their CPU use is low. The optional session hooks show context usage, approvals and retries when the client reports them. Local collectors can also show which models Ollama has loaded.</p>
     <button class="live" id="try-health" type="button">Try agent health below ↓</button>
   </div>
 </section>
@@ -114,7 +114,7 @@
       <p>Pause a runaway app, replay a slowdown and see which apps used the camera or microphone. Agents can reserve memory and take turns with shared tools.</p>
     </div>
     <div class="milestone">
-      <h3 data-preview>0.5.1 preview</h3>
+      <h3 data-preview>0.5.1 release</h3>
       <p>On Mac, open system access to see who’s using what right now. Keep AI pressure beside the app list. Review a week of optional diagnostics before filing an issue.</p>
     </div>
     <div class="milestone">
@@ -125,7 +125,7 @@
   </div>
   <figure>
     <img loading="lazy" src="access.png" alt="TheGuard showing two apps with live access, keyboard permission separately, and AI pressure beside CPU and memory readings.">
-    <figcaption>Side by side on Mac · Sample data · <span data-preview>0.5.1 preview</span></figcaption>
+    <figcaption>Side by side on Mac · Sample data · <span data-preview>0.5.1 release</span></figcaption>
   </figure>
 </section>
 
@@ -133,14 +133,14 @@
   <div>
     <h2>Install</h2>
     <p>Free and open source. No account required. Your system history stays on your computer.</p>
-    <p class="quiet">You can turn off GitHub update checks. The <span data-preview>0.5.1 preview</span> checks at most once every 24 hours. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
+    <p class="quiet">You can turn off GitHub update checks. The <span data-preview>0.5.1 release</span> checks at most once every 24 hours. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
   </div>
   <div id="systems">
     <!-- Once a release is published, scripts/build-site.py puts a download button above each .command. -->
     <div class="system" data-system="Mac">
       <h3>Mac</h3>
-      <p><a class="button" href="https://github.com/michaeljabbour/theguard/releases/download/v0.5.0/TheGuard-0.5.0.dmg">Download for Mac</a></p>
-      <p class="quiet">Version 0.5.0. Needs macOS 14 or later. Open it and drag TheGuard to Applications.</p>
+      <p><a class="button" href="https://github.com/michaeljabbour/theguard/releases/download/v0.5.1/TheGuard-0.5.1.dmg">Download for Mac</a></p>
+      <p class="quiet">Version 0.5.1. Needs macOS 14 or later. Open it and drag TheGuard to Applications.</p>
       <p class="source">Or build it from source</p>
       <div class="command"><pre tabindex="0" aria-label="Commands for Mac"><code>git clone https://github.com/michaeljabbour/theguard.git
 cd theguard && ./scripts/install.sh</code></pre></div>
@@ -158,8 +158,8 @@ cargo build --release
     </div>
     <div class="system" data-system="Linux">
       <h3>Linux</h3>
-      <p><a class="button" href="https://github.com/michaeljabbour/theguard/releases/download/v0.5.0/theguard-0.5.0-linux-x64.tar.gz">Download for Linux</a></p>
-      <p class="quiet">Version 0.5.0. For 64-bit PCs with tray icons. Unpack it and run <code>./theguard --guard</code>. On GNOME, add the AppIndicator extension.</p>
+      <p><a class="button" href="https://github.com/michaeljabbour/theguard/releases/download/v0.5.1/theguard-0.5.1-linux-x64.tar.gz">Download for Linux</a></p>
+      <p class="quiet">Version 0.5.1. For 64-bit PCs with tray icons. Unpack it and run <code>./theguard --guard</code>. On GNOME, add the AppIndicator extension.</p>
       <p class="source">Or build it from source</p>
       <div class="command"><pre tabindex="0" aria-label="Commands for Linux"><code>git clone https://github.com/michaeljabbour/theguard.git
 cd theguard/portable && cargo build --release
