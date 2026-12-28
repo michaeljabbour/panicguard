@@ -15,6 +15,13 @@ public struct AppLoad: Codable, Equatable, Sendable, Identifiable {
     public var memory_mb: Int
     public var memory_percent: Int
     public var cpu_percent: Int
+    // Preserve the local sample without changing the agent protocol or integer policy thresholds.
+    public var sampledCPU: Double?
+    public var cpuLabel: String {
+        let value = sampledCPU ?? Double(cpu_percent)
+        if value > 0 && value < 0.1 { return "<0.1%" }
+        return value > 0 && value < 10 ? String(format: "%.1f%%", value) : "\(cpu_percent)%"
+    }
     public var gpu_percent: Int
     public var paused: Bool
     public var can_pause: Bool
@@ -44,7 +51,9 @@ public enum Loads {
         let mine = Set(all.values.filter { p in p.uid == me && !Processes.isSystem(Processes.owner(p, all).path) }.map { Processes.name(Processes.owner($0, all).path) }), kept = Set(protected.map { $0.lowercased() })
         func row(_ n: String, _ memory: UInt64, _ cpu: Double, _ g: Double, on: Bool, _ why: String?, _ path: String?) -> AppLoad {
             let m = Int((Double(memory) / Double(total) * 100).rounded()), c = min(100, Int((cpu / Double(cores)).rounded())), g = min(100, Int(g.rounded()))
-            return AppLoad(name: n, rag: rag(memory: m, cpu: c, gpu: g), memoryMB: Int(memory >> 20), memory: m, cpu: c, gpu: g, paused: on, whyNot: why, path: path)
+            var app = AppLoad(name: n, rag: rag(memory: m, cpu: c, gpu: g), memoryMB: Int(memory >> 20), memory: m, cpu: c, gpu: g, paused: on, whyNot: why, path: path)
+            app.sampledCPU = min(100, max(0, cpu / Double(cores)))
+            return app
         }
         // A program run from a terminal belongs to the terminal, which can't be paused. If it's big, or paused, it needs a row of its own.
         let held = Set(paused.flatMap { $0.members.keys })

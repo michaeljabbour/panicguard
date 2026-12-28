@@ -377,14 +377,16 @@ fn greet(first: bool) {
     static MET: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None); let mut met = MET.lock().unwrap_or_else(|e| e.into_inner()); let guard = fs::read(state_file().with_file_name("running")).unwrap_or_default();
     if first || met.as_ref().is_some_and(|m| *m != guard) { line::send(&json!({"call": "hello"}), 3); *met = Some(guard) }
 }
-fn answer(line: &str) -> Option<Value> {
+fn answer(line: &str, resources: bool) -> Option<Value> {
     let Ok(m) = serde_json::from_str::<Value>(line) else { return Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": "Not a JSON-RPC message."}})) };
     let id = m.get("id")?.clone(); let (name, a) = (m["params"]["name"].as_str().unwrap_or(""), &m["params"]["arguments"]);
     let say = |v: Value, bad: bool| json!({"content": [{"type": "text", "text": v.to_string()}], "isError": bad});
     let r = match m["method"].as_str().unwrap_or("") {
-        "initialize" => { greet(true);      // so its work is known from the start. It's fine if nobody is there
-            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": include_str!("agent-prompt.txt")}) }
+        "initialize" => { if !resources { greet(true); }      // so its work is known from the start. It's fine if nobody is there
+            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion." } else { include_str!("agent-prompt.txt") }}) }
         "ping" => json!({}),
+        "tools/list" if resources => json!({"tools":tools().as_array().unwrap().iter().filter(|t| matches!(t["name"].as_str(),Some("claim"|"renew"|"release"))).collect::<Vec<_>>() }),
+        "tools/call" if resources && !matches!(name,"claim"|"renew"|"release") => return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"No such resource tool."}})),
         "tools/list" => json!({"tools": tools()}),
         "tools/call" if tools().as_array().unwrap().iter().any(|t| t["name"] == name) && !keep::settings().agents_share => say(json!({"ok": false, "answer": "none", "status": "off", "message": OFF}), true),
         "tools/call" => { greet(false); match name {
@@ -431,9 +433,9 @@ fn main() {
     else if let Some(q) = after("--line").filter(|_| cfg!(feature = "unattended")) { println!("{}", line::send(&serde_json::from_str(q).unwrap(), 10).unwrap_or(Value::Null)) }
     else if a.iter().any(|x| x == "--drill") { std::process::exit(drill::run()) }
     else if a.iter().any(|x| x == "--forget") { guard::forget() }
-    else if a.iter().any(|x| x == "--mcp") {
+    else if a.iter().any(|x| x == "--mcp" || x == "--mcp-resources") {
         for l in std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
-            if let Some(v) = answer(&l) { let mut o = std::io::stdout(); if writeln!(o, "{v}").and_then(|_| o.flush()).is_err() { return } }
+            if let Some(v) = answer(&l, a.iter().any(|x| x == "--mcp-resources")) { let mut o = std::io::stdout(); if writeln!(o, "{v}").and_then(|_| o.flush()).is_err() { return } }
         }
     } else if let Some((on, app)) = after("--pause").map(|x| (true, x)).or(after("--resume").map(|x| (false, x))) {
         // A person typing it has decided. Anything else has to ask, the same as over MCP.
@@ -470,3 +472,4 @@ fn main() {
     #[test] fn proof_is_steady_and_specific() { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let me = Pid::from_u32(std::process::id()); assert!(proof(&s, me).is_some()); assert_eq!(proof(&s, me), proof(&s, me)); assert!(proof(&s, Pid::from_u32(4_000_000)).is_none()); }
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true, kept: false }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
 }
+mod health;

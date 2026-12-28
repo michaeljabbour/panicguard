@@ -60,7 +60,11 @@ public struct FeedbackNote: Codable, Equatable, Sendable {
     public var fitted: FeedbackNote {
         var n = self
         if n.raw.utf8.count > Self.longest { n.hour = nil }
-        while n.raw.utf8.count > Self.longest { n.text = n.text.prefix(n.text.count * 9 / 10) + "…" }
+        while n.raw.utf8.count > Self.longest {
+            let count = n.text.unicodeScalars.count
+            guard count > 1 else { break }
+            n.text = String(n.text.unicodeScalars.prefix(min(count - 2, count * 9 / 10))) + "…"
+        }
         return n
     }
     public var address: URL { URL(string: fitted.raw)! }

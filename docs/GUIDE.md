@@ -2,11 +2,17 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
+This guide covers version 0.5.1. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
+
 ## The menu
 
 Click the icon in the menu bar, or press Control Option Command G.
 
+The number beside the icon counts distinct apps currently detected using the microphone, camera, screen or location. Select the active app count at the top of the menu for an app-by-app list. Choose a resource icon to see its history. The gear opens macOS settings for that resource. Keyboard and mouse entries indicate permission only.
+
 - **Memory, CPU, GPU** at the top. Click one to rank the apps by it.
+- **AI pressure** shows recognized AI apps and memory turns. On Mac, click it to see CPU and memory by app, any reported stalls or approvals, and a shortcut to Agents → Overview. Choose Settings → General → AI pressure in the menu → Side by side to keep both lists visible. Compact is the default.
+- **Heat** opens thermal details on Mac, including the system thermal state and leading CPU users.
 - **The apps**, each as a line. Click one to raise it into its last hour. The button on the right pauses or resumes it.
 - **Who's listening**: microphone, camera, screen, and the apps that can follow your keyboard. Click the row for everyone who used one today.
 - **Right-click anything** to see what it's using and what it's doing, with everything you can do about it, such as Never pause, or Tell me every time.
@@ -42,15 +48,19 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 Open it from the menu, or right-click the icon.
 
 - **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Click or drag along the time record to go back up to three days. Replay plays the whole period in ten seconds. Click an app to follow it through time.
-- **Agents.** Who is working, who is waiting, and anything worth a look. You can put one first, ask it to use less, or hold it.
+- **Agents.** Overview shows AI app memory and CPU separately from claims, session context and warnings. On Mac, Turns and Issues appear when relevant. [Session reporting](HEALTH.md) explains the thresholds and client setup. You can put one first, ask it to use less, or hold it.
 - **Reports.** The week's crash reports in plain words. The original text is one click away. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
 ![An earlier moment](pictures/timeline.png)
 
+## Updates
+
+Open Settings → General to control update checks. Version 0.5.1 checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+
 ## Feedback
 
-Press Feedback in the console. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
+Choose **Report an issue or suggest an idea** to open the form beside the menu, or press Feedback in the console. The optional seven-day summary shows hardware and how often known apps appeared among the ten biggest memory users. Review the exact text before continuing to GitHub. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
 
 **Continue on GitHub** opens GitHub with it filled in. You send it there with your own account, and anyone can read it. If someone reported the same thing, press **Me too** to open theirs.
 
@@ -58,7 +68,9 @@ Press Feedback in the console. Choose problem, idea or question, and write. **Se
 
 ## Sound and voice
 
-Six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
+On Mac, turn on **Lines sound when you touch them** in Settings → Sound and movement. Drag across a few lines to try it. Thick lines play lower notes. Sweeping quickly softens overlapping notes. The Volume slider also controls these strings.
+
+Alerts use six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
 
 If movement distracts you, set Lines move to When touched. Reduce Motion in System Settings stops all of it.
 

@@ -14,6 +14,7 @@ import SwiftUI
     private var hotKey: EventHotKeyRef?
     private var item: NSStatusItem?
     private let menu = NSPopover()
+    private var accessBadge: AnyCancellable?
     private var icon: AnyCancellable?, saying: AnyCancellable?, outside: Any?
 
     // MARK: the menu
@@ -24,6 +25,14 @@ import SwiftUI
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
         saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
+        accessBadge = w.$access.combineLatest(w.$privacyWorks).map { access, works in
+            works ? MenuState.activeNames(access).count : 0
+        }.removeDuplicates().sink { [weak i] count in
+            i?.button?.imagePosition = count > 0 ? .imageLeading : .imageOnly
+            i?.button?.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            i?.button?.title = count > 0 ? " " + String(count) : ""
+            i?.button?.setAccessibilityValue(count > 0 ? "Active apps, " + String(count) : "")
+        }
         let p = MarkPainter(i.button)
         icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, h, a in Mark.of(l, paused: !h.isEmpty, watched: a.contains { [.camera, .microphone, .screen].contains($0.uses) }) }.removeDuplicates().sink { p.show($0) }
     }
@@ -40,16 +49,62 @@ import SwiftUI
     @objc func toggleMenu() {
         guard let b = item?.button else { return }
         if menu.isShown { menu.performClose(nil); return }
+        if report != nil { Self.watch.feedback.close(); return }
         if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
         LineSound.prepare(); let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
+        state.wide = !Self.watch.demo && Prefs.d.bool(forKey: "widePressure") && (b.window?.screen?.visibleFrame.width ?? 0) >= 700
         let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }, state: state))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
         // A background app isn't told about clicks elsewhere, so it listens for them, and only while the menu is open.
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { self?.menu.performClose(nil) } }
     }
+    private var report: CardWindow?
+    var reportFrame: NSRect? { report?.frame }
+
+    static func reportRect(beside anchor: NSRect, on screen: NSRect) -> NSRect {
+        let size = FeedbackPanel.size
+        let left = anchor.minX - 12 - size.width, right = anchor.maxX + 12
+        let x = right + size.width <= screen.maxX ? right : left
+        return NSRect(origin: NSPoint(x: max(screen.minX, min(screen.maxX - size.width, x)),
+                                     y: max(screen.minY, min(screen.maxY, anchor.maxY) - size.height)), size: size)
+    }
+
+    func presentReport() {
+        if let report { report.makeKeyAndOrderFront(nil); return }
+        guard let button = item?.button, let bar = button.window else { return }
+        let parent = menu.isShown ? menu.contentViewController?.view.window : nil
+        guard let screen = parent?.screen ?? bar.screen ?? NSScreen.main else { return }
+        let anchor = parent?.frame ?? bar.convertToScreen(button.convert(button.bounds, to: nil))
+        let frame = Self.reportRect(beside: anchor, on: screen.visibleFrame)
+        if menu.isShown { menu.behavior = .applicationDefined }
+        let panel = CardWindow(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        panel.level = .statusBar
+        panel.collectionBehavior = [.fullScreenAuxiliary, .moveToActiveSpace]
+        panel.contentView = NSHostingView(rootView: FeedbackPanel(desk: Self.watch.feedback).finished())
+        panel.setFrame(frame, display: true)
+        report = panel
+        if let parent { parent.addChildWindow(panel, ordered: .above) }
+        panel.makeKeyAndOrderFront(nil)
+    }
+    private func dismissReport() {
+        guard let panel = report else { return }
+        panel.parent?.removeChildWindow(panel)
+        panel.orderOut(nil)
+        panel.contentView = nil
+        report = nil
+        if menu.isShown && !closing {
+            menu.behavior = .transient
+            menu.contentViewController?.view.window?.makeKey()
+        }
+    }
     /// Closed means gone. Nothing is kept that could go on drawing or updating.
     func popoverDidClose(_ n: Notification) {
+        if Self.watch.feedback.atMenu { Self.watch.feedback.close() }
         if let o = outside { NSEvent.removeMonitor(o); outside = nil }
         menu.contentViewController = nil; item?.button?.highlight(false); Self.watch.popoverOpen = false; forgetIcons(); closing = false; menu.behavior = .transient; shrink()
         if asking { asking = false; Task { @MainActor in self.askToLeave() } }
@@ -74,8 +129,12 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
+        Self.watch.openAgents = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.agents) }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
         Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
+        Self.watch.restart = { [weak self] in self?.leaving.yes() }
+        Self.watch.feedback.presentAtMenu = { [weak self] in self?.presentReport() }
+        Self.watch.feedback.dismissMenu = { [weak self] in self?.dismissReport() }
         Self.watch.openFeedback = { [weak self] in self?.menu.performClose(nil); if self?.console?.isKeyWindow != true { self?.openConsole() } }
         for s in [SIGTERM, SIGINT, SIGHUP] {            // however it is stopped, nothing stays frozen
             signal(s, SIG_IGN)

@@ -31,7 +31,7 @@ struct PartAction: Identifiable {
     }
     static func mark(_ w: Watch, open: @escaping () -> Void, settings: @escaping () -> Void) -> [PartAction] {
         let quiet = (w.snoozedUntil ?? .distantPast) > Date()
-        return [PartAction(.open, run: open), PartAction(.openConsole) { w.openConsole() }, PartAction(.earlier) { w.earlier = true }, PartAction(.feedback) { w.feedback.begin() },
+        return [PartAction(.open, run: open), PartAction(.openConsole) { w.openConsole() }, PartAction(.earlier) { w.earlier = true }, PartAction(.feedback) { w.feedback.beginAtMenu() },
                 PartAction(.snooze, quiet ? "Unsnooze" : "Snooze for an hour", tip: "Emergencies still get through.") { w.snooze(!quiet) },
                 PartAction(.settings, "Settings\u{2026}", run: settings), PartAction(.leave, "Quit TheGuard") { NSApp.terminate(nil) }]
     }

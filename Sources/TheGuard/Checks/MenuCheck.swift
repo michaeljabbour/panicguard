@@ -22,12 +22,23 @@ import TheGuardCore
         offered = []; await mouse(.rightMouseDown, .app("Music"), x: 0.94); await soon("The pause button: right-click offers the same as its line") { offered == ActionTable[.pauseButton].more.map(\.rawValue) }
         await mouse(.leftMouseDown, .app("Music")); await soon("An app's line: a click raises it") { w.open == "Music" }; await key(53); await soon("Escape lowers it, and the menu stays") { w.open == nil && app.menuIsOpen }
         await mouse(.leftMouseDown, .app("Music"), x: 0.94); await soon("The pause button: a click pauses") { w.paused.map(\.name) == ["Music"] }; await mouse(.leftMouseDown, .app("Music"), x: 0.94); await soon("The pause button: a second click resumes") { w.paused.isEmpty }
+        offered = []
+        await mouse(.leftMouseDown, .heat)
+        await soon("Heat opens thermal details") { offered == ActionTable[.reading].more.map(\.rawValue) }
         await mouse(.leftMouseDown, .reading(.cpu)); await soon("A reading: a click ranks by it") { m.by == .cpu }; await key(18, [], "1"); await soon("1 ranks by memory") { m.by == .memory }
         await key(125); await soon("Down moves to the first app") { m.cursor == m.rows()[0].spot }; await key(49, [], " "); await soon("Space pauses it") { w.paused.count == 1 }; await key(49, [], " "); offered = []; await key(36, .control, "\r"); await soon("Control-Return opens its list") { offered == ActionTable[.line].more.map(\.rawValue) }
         await key(48, [], "\t"); await soon("Tab moves on") { m.cursor == m.rows()[1].spot }
         // What VoiceOver is told, asked the way VoiceOver asks.
         _ = actions(win); await rest(); let heard = actions(win)
         for (n, l) in [("Music, ", m.offer(.app("Music"))), ("CPU", m.offer(.reading(.cpu))), ("Camera", m.offer(.sense(.camera)))] { let want = l.filter(\.on).map(\.title), got = heard.first { $0.0.hasPrefix(n) }?.1 ?? []; say("VoiceOver: \(n.prefix { $0 != "," }) has everything on right-click, in order", got.filter(want.contains) == want) }
+        m.click(.feedback)
+        await soon("Report sits beside the open menu") { app.menuIsOpen && app.reportFrame.map { !$0.intersects(win.frame) } == true }
+        w.feedback.close()
+        await soon("Closing feedback returns to the menu") { app.reportFrame == nil && app.menuIsOpen && win.isKeyWindow }
+        await mouse(.leftMouseDown, .ai)
+        await soon("AI pressure opens in place") { m.ai && app.menuIsOpen }
+        await key(53)
+        await soon("Escape returns to the app list") { !m.ai && app.menuIsOpen }
         guard app.menuIsOpen else { return false }        // someone clicked elsewhere, which closes it, as it should
         await key(53); await key(53); try? await Task.sleep(for: .seconds(1)); say("Escape closes the menu", !app.menuIsOpen)
         offered = app.markMenu().items.compactMap { $0.representedObject as? String }; say("The mark: right-click offers what the table says", offered == ActionTable[.mark].more.map(\.rawValue))

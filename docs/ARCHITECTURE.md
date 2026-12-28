@@ -60,7 +60,7 @@ Change these only with great care. Each has tests that fail without it.
 - **Who is asking comes from the system,** never from what an agent says about itself.
 - **No agent** can quit an app, change a setting, resume what an emergency paused, or send a report.
 - **No bid** can use the memory kept free.
-- **Two questions to GitHub** are the only use of the internet. A stand-in answers them in tests.
+- **GitHub** hosts public release checks, user-requested downloads and issue tracking. Local agent metrics never enter the updater or feedback requests.
 
 ## How it's checked
 

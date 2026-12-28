@@ -1,6 +1,6 @@
 # The homepage
 
-Three files and a favicon: `index.html`, `style.css` and `app.js`. No build, no libraries, no trackers, and nothing loaded from anywhere else. `social.png` is the picture other sites show for a link.
+The homepage files are `index.html`, `style.css` and `app.js`. No build, no libraries, no trackers, and nothing loaded from anywhere else. `social.png` is the picture other sites show for a link.
 
 ## Preview it
 
@@ -9,6 +9,8 @@ python3 -m http.server 8000 --directory site
 ```
 
 Then open <http://localhost:8000>. Opening `index.html` straight from the folder works too.
+
+The roadmap section uses sample data from the Mac snapshot tool in `access.png`. Run `gh api repos/michaeljabbour/theguard/releases/latest | python3 scripts/build-site.py dist/site` to preview the page with public download buttons. The build labels 0.5.1 as a preview until a stable release reaches that version. Unsigned Windows artifacts stay off the homepage.
 
 ## Change it
 

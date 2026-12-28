@@ -117,7 +117,7 @@ struct ConsoleView: View {
 
 private struct FeedbackOver: View {
     @ObservedObject var desk: FeedbackDesk
-    var body: some View { if desk.showing { FeedbackPanel(desk: desk).padding(.top, 52).padding(.trailing, 20) } }
+    var body: some View { if desk.showing && !desk.atMenu { FeedbackPanel(desk: desk).padding(.top, 52).padding(.trailing, 20) } }
 }
 private struct FeedbackButton: View {
     @ObservedObject var desk: FeedbackDesk

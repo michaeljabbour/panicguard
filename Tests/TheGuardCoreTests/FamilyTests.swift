@@ -51,6 +51,31 @@ final class FamilyTests: XCTestCase {
         g.blind = { _ in true }; XCTAssertNil(g.agent(of: getpid())); XCTAssertEqual(g.sample().count, 1)
     }
     /// The processor time macOS reports is in the clock's own units on Apple silicon. One busy thread is one core.
+    func testSurvivingWorkerIsObservedWithoutOwnership() throws {
+        let f = Families(), task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 3 </dev/null >/dev/null 2>&1 & read done"]
+        let pipe = Pipe(); task.standardInput = pipe
+        try task.run()
+        defer { if task.isRunning { task.terminate() } }
+        let pid = task.processIdentifier, id = try XCTUnwrap(Families.number(pid))
+        f.remember(AgentID(id: id, pid: pid, name: "Fixture"), chain: [])
+        var child: Kin?
+        for _ in 0..<30 {
+            child = f.sample()[id]?.work.first { $0.path.hasSuffix("/sleep") }
+            if child != nil { break }
+            usleep(30000)
+        }
+        let k = try XCTUnwrap(child)
+        defer { if Families.number(k.pid) == k.id { kill(k.pid, SIGTERM) } }
+        pipe.fileHandleForWriting.closeFile()
+        task.waitUntilExit()
+        XCTAssertNil(f.sample()[id])
+        XCTAssertEqual(f.remaining.map(\.id), [k.id])
+        XCTAssertTrue(f.sample().isEmpty)
+        XCTAssertEqual(f.remaining.first?.agent, "Fixture")
+    }
+
     func testHowBusyItIs() throws {
         let f = Families(); let a = try XCTUnwrap(f.agent(of: getpid())); _ = f.sample(); var stop = false; let until = Date().addingTimeInterval(1.5)
         var n = 0.0; while !stop { n += sin(n) + 1; stop = Date() > until }
@@ -72,6 +97,18 @@ final class TurnToolTests: XCTestCase {
     private func ask(_ s: String, on: Bool = true) throws -> [String: Any] { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(AgentServer(fake, sharing: { on }).handle(s)).utf8)) as? [String: Any]) }
     private func names(_ on: Bool) throws -> [String] { ((try ask(#"{"id":1,"method":"tools/list"}"#, on: on)["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
 
+    func testResourcesOnlyDiscoveryCannotPauseOrReadHistory() throws {
+        let server = AgentServer(fake, sharing: { true }, resourcesOnly: true)
+        let hello = try XCTUnwrap(server.handle(#"{"id":1,"method":"initialize"}"#))
+        XCTAssertTrue(hello.contains("renew")); XCTAssertTrue(fake.asked.isEmpty)
+        let listing = try XCTUnwrap(server.handle(#"{"id":2,"method":"tools/list"}"#))
+        XCTAssertTrue(listing.contains("claim")); XCTAssertFalse(listing.contains("mac_status"))
+        for name in ["mac_history","pause_app","resume_app","send_feedback","feedback_status"] {
+            let answer = server.handle(#"{"id":3,"method":"tools/call","params":{"name":"\#(name)"}}"#)
+            XCTAssertTrue(try XCTUnwrap(answer).contains("No such resource tool"))
+        }
+        XCTAssertTrue(fake.asked.isEmpty)
+    }
     func testAgentsGetTheRulesWithoutSetup() throws {
         let on = try XCTUnwrap(try ask(#"{"id":1,"method":"initialize"}"#)["result"] as? [String: Any]); XCTAssertEqual(on["instructions"] as? String, AgentPrompt.text); XCTAssertEqual(fake.asked.map(\.verb), ["hello"])
         XCTAssertEqual(Array(try names(true).suffix(3)), ["claim", "renew", "release"])

@@ -64,7 +64,7 @@ private struct Goodbye: View {
     var body: some View { let p = Palette(Finish.pick(finish, dark: scheme == .dark, critical: critical)); Text("Goodbye").font(.system(size: 18, weight: .medium)).foregroundStyle(p.ink).padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 42, alignment: .leading).background(p.ground) }
 }
 
-/// Tells of a new version with one card, once. It never installs anything; the card only opens the page.
+/// Tells of a new version with one card, once. Only the person can start installation.
 @MainActor final class Newer {
     private let watch: Watch, store: UserDefaults, began: Date
     init(_ w: Watch, _ s: UserDefaults, began: Date = Date()) { watch = w; store = s; self.began = began }

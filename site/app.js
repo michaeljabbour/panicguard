@@ -427,7 +427,31 @@ let openConsole = () => {};
     lanes.push(new Stage(canvas, (W, H) => { const a = plan().all[i], still = a.held || a.at > 0, w = Math.max(1.4, a.gb * 0.85), x = W / 30, from = a.held ? 0 : a.at * x; return [{ id: name, x0: from + w / 2 + (still ? 4 : 0), x1: Math.min(W - 2, from + a.min * x) - w / 2, y0: H / 2, y1: H / 2, w, a: still ? 0 : Math.min(3, 1 + a.gb * 0.18), color: still ? paint.line : paint.strong, felt: still, felted: { at: 0.001, w: 9, h: w + 12, color: paint.felt } }]; }, { segments: 60 }));
     const row = el('button.soft.agent', { onclick: () => { st.agent = st.agent === name ? '' : name; render(); } }, el('span', {}, el('b', {}, name), what), gb, el('span.lane', {}, canvas), bid); return { row, what, gb, bid };
   });
-  agents.append(room, el('p', {}, '6.4 GB is always kept free. No bid can touch it.'), ...agentRows.map((r) => r.row), why);
+  const health = el('div.health', { hidden: true }, el('h3', {}, 'AI pressure'),
+    el('p', {}, 'Sample data · 3.2 GB in AI apps · 21 GB available for new work'),
+    el('label.context', {}, 'Peak context · Claude Code · 81% used',
+      el('progress', { max: 100, value: 81, 'aria-label': 'Claude Code context used' })),
+    ...[
+      ['Claude Code', 'Needs approval', 'Waiting for permission to run a command'],
+      ['Codex', 'Possible stall', 'Command still open · no progress reported for 12 minutes'],
+      ['Amplifier', 'Retrying', 'Four consecutive failures or retries'],
+      ['Ollama', 'Model in memory', '8 GB resident · activity unknown'],
+    ].map(([name, status, detail]) => el('div', {}, el('b', {}, name), el('span', {}, status), el('span', {}, detail))));
+  const turns = el('div');
+  function switchHealth(on) {
+    turns.hidden = on; health.hidden = !on;
+    set(whichHealth, 'aria-pressed', on); set(whichTurns, 'aria-pressed', !on);
+    if (!on) lanes.forEach((l) => l.settle());
+  }
+  const whichHealth = el('button.soft', { onclick: () => switchHealth(true) }, 'Overview');
+  const whichTurns = el('button.soft', { onclick: () => switchHealth(false) }, 'Turns');
+  agents.append(el('div.agent-pages', {}, whichHealth, whichTurns), turns, health);
+  switchHealth(true);
+  find('#try-health').addEventListener('click', () => {
+    show('Agents'); switchHealth(true); whichHealth.focus({preventScroll: true});
+    con.scrollIntoView({block: 'center', behavior: calm.matches ? 'auto' : 'smooth'});
+  });
+  turns.append(room, el('p', {}, '6.4 GB is always kept free. No bid can touch it.'), ...agentRows.map((r) => r.row), why);
   const flip = (s, n) => { s.has(n) ? s.delete(n) : s.add(n); render(); };
   const actions = [[() => st.first === st.agent ? 'Stop putting it first' : 'Put it first', () => { st.first = st.first === st.agent ? '' : st.agent; render(); }], [() => st.small.has(st.agent) ? 'Give it its full share' : 'Ask it to use less', () => flip(st.small, st.agent)], [() => st.held.has(st.agent) ? 'Let it go' : 'Hold it', () => flip(st.held, st.agent)]].map(([word, go]) => ({ word, b: el('button.soft.outlined', { onclick: go }) }));
   const history = [['8:38 AM', 'Codex went ahead of Gemini. It finishes first, so Gemini loses no time.'], ['8:36 AM', 'Claude Code won with 12 points and paid 8.'], ['8:31 AM', 'Memory ran short. Aider went from 6 GB to 3 GB when asked.'], ['8:22 AM', 'Codex paused Music for its tests, and let it go four minutes later. You were told both times.']].map(([t, s]) => el('div', {}, el('span', {}, t), el('span', {}, s)));
@@ -458,7 +482,7 @@ let openConsole = () => {};
   const updates = [], option = (name, words, control) => el('div.option', {}, el('div', {}, el('b', {}, name), words && el('p', {}, words)), control);
   const onOff = (k, name, words) => { const b = el('button.switch', { role: 'switch', 'aria-label': name, onclick: () => { st[k] = !st[k]; render(); } }); updates.push(() => set(b, 'aria-checked', st[k])); return option(name, words, b); };
   const pick = (k, name, words, list) => { const all = list.map((v) => el('button', { onclick: () => { st[k] = v; render(); } }, v)); updates.push(() => all.forEach((b, i) => set(b, 'aria-pressed', st[k] === list[i]))); return option(name, words, group(name, 'choices', all)); };
-  const settings = el('div.view', {}, el('h3', {}, 'Settings'), onOff('login', 'Open at login'), onOff('biggest', 'Pause the biggest app', 'When memory is almost gone. Its windows stay as they were, but calls and downloads may drop.'), pick('may', 'Agents can pause your apps', 'You’re told each time, and one click undoes it. They never quit anything.', ['Never', 'Ask me', 'Yes, tell me']), pick('moves', 'Lines move', 'Try it here, then go back to Now.', ['Always', 'When touched']), onOff('updates', 'Look for new versions', 'Asks GitHub once a day. It sends nothing about you and installs nothing.'));
+  const settings = el('div.view', {}, el('h3', {}, 'Settings'), onOff('login', 'Open at login'), onOff('biggest', 'Pause the biggest app', 'When memory is almost gone. Its windows stay as they were, but calls and downloads may drop.'), pick('may', 'Agents can pause your apps', 'You’re told each time, and one click undoes it. They never quit anything.', ['Never', 'Ask me', 'Yes, tell me']), pick('moves', 'Lines move', 'Try it here, then go back to Now.', ['Always', 'When touched']), onOff('updates', 'Look for new versions', 'Checks GitHub at most once every 24 hours. You choose when to install.'));
 
   function render() {
     text(head, st.view === 'Now' && past() ? clock(st.at) : title(st.paused.size)); back.hidden = st.view !== 'Now' || !past(); note.hidden = !st.ask; set(ask, 'aria-expanded', st.ask);

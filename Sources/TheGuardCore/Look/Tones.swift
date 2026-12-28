@@ -4,19 +4,19 @@ import Foundation
 /// A soft finger pulls a string a fifth of the way along, two strands a hair apart in pitch ring together, and high notes fade sooner than low ones.
 public enum PluckedString {
     public static let rate = 44_100.0
-    /// Five notes of D, high to low. Any of them sound right together and with the recordings, which are in D too.
-    public static let notes = [587.33, 493.88, 440, 369.99, 329.63, 293.66, 246.94, 220, 185, 146.83, 110]
+    /// Open D major voicing. Simple frequency ratios minimize beating when adjacent strings ring together.
+    public static let notes = [440.0, 366.667, 293.333, 220, 183.333, 146.667, 110]
     /// Thick lines sound lower.
-    public static func note(width: Double) -> Int { min(notes.count - 1, max(0, Int(((width - 0.8) * 2).rounded()))) }
+    public static func note(width: Double) -> Int { min(notes.count - 1, max(0, Int(((width - 0.8) * 1.35).rounded()))) }
 
     /// `take` gives the same note played again, never quite the same way twice.
     public static func samples(hz: Double, take: Int = 0) -> [Float] {
-        let ring = min(3.4, 2.6 * pow(220 / hz, 0.35)), n = Int(ring * 0.8 * rate)
+        let ring = min(2.45, 2.15 * pow(220 / hz, 0.35)), n = Int(ring * 0.8 * rate)
         let a = strand(hz: hz * 0.9997, ring: ring, count: n, seed: UInt64(take * 2 + 1)), b = strand(hz: hz * 1.0004, ring: ring * 0.8, count: n, seed: UInt64(take * 2 + 2))
-        var out = [Float](repeating: 0, count: n), warm = 0.0, low = 0.0, rest = 0.0; let soften = 1 - exp(-2 * Double.pi * 4_500 / rate), under = 1 - exp(-2 * Double.pi * 60 / rate)
+        var out = [Float](repeating: 0, count: n), warm = 0.0, low = 0.0, rest = 0.0; let soften = 1 - exp(-2 * Double.pi * 2_150 / rate), under = 1 - exp(-2 * Double.pi * 60 / rate)
         for i in 0..<n { warm += (a[i] + 0.6 * b[i] - warm) * soften; low += (warm - low) * soften; rest += (low - rest) * under; out[i] = Float(low - rest) }
         // It starts and ends at nothing, so it never clicks.
-        let rise = Int(0.004 * rate), fall = n * 2 / 5, top = out.reduce(Float(0)) { max($0, abs($1)) }
+        let rise = Int(0.024 * rate), fall = n * 2 / 5, top = out.reduce(Float(0)) { max($0, abs($1)) }
         for i in 0..<n { let up = i < rise ? 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(rise)) : 1, down = i > n - fall ? 0.5 + 0.5 * cos(Double.pi * Double(i - (n - fall)) / Double(fall - 1)) : 1; out[i] *= Float(up * down) * 0.5 / max(top, 1e-6) }
         return out
     }
@@ -28,7 +28,7 @@ public enum PluckedString {
         func about(_ by: Double) -> Double { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return 1 + by * Double(Int64(bitPattern: x)) / Double(Int64.max) }
         let at = 0.21 * about(0.08), first = sin(Double.pi * at)
         for k in 1...max(1, min(40, Int(9_000 / hz))) {
-            let n = Double(k), size = abs(sin(n * Double.pi * at)) / first / pow(n, 1.05) * exp(-(n - 1) * hz / 2_600) * about(0.12), turn = 2 * Double.pi * n / Double(whole), start = n * 0.7 * about(0.1)
+            let n = Double(k), size = abs(sin(n * Double.pi * at)) / first / pow(n, 1.38) * exp(-(n - 1) * hz / 1_650) * about(0.12), turn = 2 * Double.pi * n / Double(whole), start = n * 0.7 * about(0.1)
             for i in 0..<whole { pull[i] += size * sin(turn * Double(i) + start) }
         }
         var y = [Double](repeating: 0, count: count), last = 0.0, lastOut = 0.0
@@ -48,5 +48,24 @@ public enum PluckedString {
         d.append(contentsOf: Array("data".utf8)); put(UInt32(s.count * 2))
         for x in s { put(Int16(max(-1, min(1, x)) * 32767)) }
         return d
+    }
+}
+
+/// Share one short attack budget across pointer events, even when a sweep reverses.
+public struct StringSweep {
+    public init() {}
+    private var played = [Int: Double]()
+    private var next = 0.0
+    private var energy = 0.0
+    public mutating func strike(note: Int, force: Double, now: Double) -> (delay: Double, gain: Double)? {
+        let start = max(now, next)
+        guard start - now < 0.100, start - (played[note] ?? -.infinity) >= 0.110 else { return nil }
+        // Estimate the tails of earlier notes without touching players that are still ringing.
+        energy *= exp(-max(0, start - (next - 0.030)) / 0.32)
+        let gain = 0.26 * sqrt(min(1, max(0, force))) / sqrt(1 + energy)
+        energy += 1
+        next = start + 0.030
+        played[note] = start
+        return (start - now, gain)
     }
 }

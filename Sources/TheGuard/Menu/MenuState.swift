@@ -35,12 +35,14 @@ struct Facts: Equatable {
 
 /// Everything the open menu remembers and does. The views only draw it, so the tests can drive it without a screen.
 @MainActor final class MenuState: ObservableObject {
-    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, console, snooze, sound, settings, quit }
+    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, ai, agents, feedback, update, console, snooze, sound, settings, quit }
     let watch: Watch
     var close: () -> Void = {}, openSettings: () -> Void = {}
     @Published var picked: Measure?
     @Published var sense: Sense?
     @Published var day = false
+    var wide = false
+    @Published var ai = false
     @Published var key = false
     @Published var more = false
     @Published var hover: Spot?
@@ -54,12 +56,24 @@ struct Facts: Equatable {
     static weak var latest: MenuState?
     init(_ w: Watch) { defer { Self.latest = self }; watch = w; grouped = Prefs.d.bool(forKey: "grouped"); opened = Set((Prefs.d.string(forKey: "openGroups") ?? "").split(separator: ",").map(String.init)) }
     /// A closed menu starts afresh, apart from how the apps are gathered.
-    func reset() { picked = nil; sense = nil; day = false; key = false; more = false; cursor = nil; point(at: nil); hover = nil }
+    func reset() { ai = false; picked = nil; sense = nil; day = false; key = false; more = false; cursor = nil; point(at: nil); hover = nil }
 
     /// What the list is ranked by. Until someone picks, it follows whatever is under strain.
     var by: Measure { let r = watch.reading; return picked ?? (r.freePercent > 15 && r.cpu >= 90 ? .cpu : r.freePercent > 15 && r.gpu >= 95 ? .gpu : .memory) }
     /// Whoever is watching or listening comes first, so nobody has to look for it.
     var shown: Sense { sense ?? [Sense.screen, .microphone, .camera].first { s in watch.access.contains { $0.uses == s } } ?? .microphone }
+    nonisolated static func activeNames(_ access: [Access]) -> [String] {
+        Set(access.filter { $0.uses != .keyboard }.map(\.app)).sorted()
+    }
+    var active: [String] { watch.privacyWorks ? Self.activeNames(watch.access) : [] }
+    var accessTitle: String {
+        guard watch.privacyWorks else { return "Access unavailable" }
+        switch active.count {
+        case 0: return "System access"
+        case 1: return "1 app active"
+        default: return "\(active.count) apps active"
+        }
+    }
     static let senses: [Sense] = [.microphone, .camera, .screen, .keyboard]
     func users(_ s: Sense) -> [Access] { watch.access.filter { $0.uses == s } }
 
@@ -120,9 +134,9 @@ struct Facts: Equatable {
         case .ask: if let a = Offers.agent { watch.ask(a, "How is my Mac doing?") }
         case .deny, .allow: for x in watch.alerts { if case .ask(let r) = x.kind { watch.answer(x.id, r, s == .allow); break } }
         case .reading(let m): picked = m
-        case .heat: break
-        case .sense(let x): if sense == x { day.toggle() } else { sense = x }
-        case .who: day.toggle()
+        case .heat: anchors[.heat]?()?.pop()
+        case .sense(let x): if day && sense == x { sense = nil } else { sense = x; day = true }
+        case .who: day.toggle(); sense = nil
         case .access: NSWorkspace.shared.open(shown.settings)
         case .key: key.toggle()
         case .kinds: grouped.toggle()
@@ -130,6 +144,10 @@ struct Facts: Equatable {
         case .app(let n): if let a = app(n) { hover = nil; watch.look(at: a) }
         case .pause(let n): if let a = app(n), a.paused || a.can_pause { watch.toggle(a) }
         case .more: more.toggle()
+        case .ai: ai.toggle(); hover = nil; day = false; key = false; cursor = .ai
+        case .agents: watch.openAgents()
+        case .feedback: watch.feedback.beginAtMenu()
+        case .update: watch.installUpdate()
         case .console: watch.openConsole()
         case .snooze: watch.snooze(!snoozed)
         case .sound: LineSound.turn(!LineSound.on); objectWillChange.send()
@@ -181,7 +199,7 @@ struct Facts: Equatable {
         case .reading(.memory): return Facts(title: "\(Words.size(r.usedBytes ?? UInt64(Double(watch.totalMB) * Double(r.usedPercent) / 100) << 20)) of \(Words.size(UInt64(watch.totalMB) << 20)) in use", lines: most(.memory))
         case .reading(.cpu): return Facts(title: "\(Int(r.cpu))% of the processor is busy", lines: most(.cpu))
         case .reading(.gpu): return Facts(title: "\(Int(r.gpu))% of the graphics is busy", lines: most(.gpu))
-        case .heat: return Facts(title: ["Temperature is normal", "Warm, which is normal when working", "Hot, so it has slowed down to cool", "Too hot. Save your work and give it air"][min(3, max(0, r.heat))], lines: r.heat > 0 ? most(.cpu) : [])
+        case .heat: return Facts(title: ["Temperature is normal", "Warm, which is normal when working", "Hot, so it has slowed down to cool", "Too hot. Save your work and give it air"][min(3, max(0, r.heat))], lines: [.init(sign: .flat, text: "macOS reports a thermal state, not a temperature in degrees.")] + most(.cpu))
         case .sense(let x):
             let now = users(x), names = Set(now.map(\.app)), last = watch.today.users(x).first
             let title = !can(x) ? "This account can\u{2019}t tell who is using it" : !now.isEmpty ? "\(Self.names(now.map(\.app))) \(now.count == 1 ? "is" : "are") using it now" : last.map { "\($0.app), last at \(Self.clock($0.when))" } ?? (x == .keyboard ? "Nobody is following it" : "Not used today")
@@ -233,22 +251,23 @@ struct Facts: Equatable {
     func spots() -> [Spot] {
         var s: [Spot] = Offers.agent == nil ? [] : [.ask]
         if watch.alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) { s += [.deny, .allow] }
-        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + [.key, .kinds]
-        return s + rows().map(\.spot) + [.console, .snooze, .sound, .settings, .quit]
+        if ai { return s + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + [.ai, .agents] + (watch.newer == nil ? [] : [.update]) + [.feedback, .console, .snooze, .sound, .settings, .quit] }
+        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + (wide ? [] : [.ai]) + [.key, .kinds]
+        return s + rows().map(\.spot) + (wide ? [.agents] : []) + (watch.newer == nil ? [] : [.update]) + [.feedback, .console, .snooze, .sound, .settings, .quit]
     }
     /// True if the key meant something here.
     func press(_ k: Press, back: Bool = false) -> Bool {
         switch k {
         case .one: click(.reading(.memory)); case .two: click(.reading(.cpu)); case .three: click(.reading(.gpu))
         case .up, .down:
-            let l = rows().map(\.spot); guard !l.isEmpty else { return true }
+            let l = ai ? [Spot.ai, .agents] : rows().map(\.spot); guard !l.isEmpty else { return true }
             go(l[min(l.count - 1, max(0, cursor.flatMap { l.firstIndex(of: $0) }.map { $0 + (k == .down ? 1 : -1) } ?? (k == .down ? 0 : l.count - 1)))])
         case .tab: let l = spots(); go(l[((cursor.flatMap { l.firstIndex(of: $0) } ?? (back ? 0 : -1)) + (back ? -1 : 1) + l.count) % l.count])
         case .enter: guard let c = cursor else { return false }; click(c)
         case .space: guard let c = cursor else { return false }; if case .app(let n) = c { click(.pause(n)) } else { click(c) }
         case .more: guard let c = cursor, let v = anchors[c]?() else { return false }; v.pop()
         case .escape:
-            if hover != nil || key || day || watch.open != nil { point(at: nil); hover = nil; key = false; day = false; watch.open = nil } else { close() }
+            if ai { click(.ai) } else if hover != nil || key || day || watch.open != nil { point(at: nil); hover = nil; key = false; day = false; watch.open = nil } else { close() }
         default: return false
         }
         return true
@@ -266,8 +285,12 @@ struct Facts: Equatable {
         case .sense(let x): return "\(x == .keyboard ? "Keyboard and mouse" : x.rawValue.capitalized), \(facts(s)?.title ?? "")"
         case .reading, .heat: return facts(s)?.title ?? ""
         case .pause(let n): return (app(n)?.paused == true ? "Resume " : "Pause ") + n
-        case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: let l = watch.today.users(shown).first; return sentence(shown) + (users(shown).isEmpty && l != nil ? ", \(Self.clock(l!.when))" : "")
+        case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: return accessTitle + ", " + sentence(shown)
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
+        case .ai: return ai ? "Back to apps" : "AI pressure"
+        case .agents: return "Open Agents overview"
+        case .feedback: return "Report an issue or suggest an idea"
+        case .update: return "Install update and restart"
         case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .sound: return "Strings sound when you touch them, \(LineSound.on ? "on" : "off")"; case .settings: return "Settings"; case .quit: return "Quit"
         }
     }

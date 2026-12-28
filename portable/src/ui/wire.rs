@@ -19,7 +19,7 @@ choice!(Level { Fine, Strained, Critical }); choice!(Kind { Browser, Ai, Buildin
 shape!(Readings { total_mb, used_mb, free_mb, memory_percent, swap_mb, cpu_percent, gpu_percent, heat, pressure }); shape!(AppView { name, memory_mb, cpu_percent, gpu_percent, kind, paused, paused_by, can_pause, why_not, protected, exe });
 shape!(Using { app, uses, ai }); shape!(Used { app, uses, ai, count, last }); shape!(Report { title, explanation, app, times, latest, system, file }); shape!(Trial { caught, missed, false_alarms }); shape!(Done { ok, message });
 shape!(AgentTurn { id, agent, why, mb, state, starts_in, lasts, bid, behind, tools, first, may_bid, because }); shape!(SignalNote { id, agent, signal, title, outcome, step, t, measured, claimed_mb, used_mb, says, worth });
-shape!(AgentsState { sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, agents, history, reports, snoozed_until, new_version, silent, notice });
+shape!(AgentsState { families, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, agents, history, reports, snoozed_until, new_version, silent, notice });
 
 // ---- the guard's end
 

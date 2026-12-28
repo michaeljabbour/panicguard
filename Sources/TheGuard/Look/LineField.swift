@@ -22,6 +22,7 @@ final class LineModel {
     private let began = Date()
     private(set) var settling = false, frames = 0
     private var buffer = [Float](repeating: 0, count: Lines.points)
+    var sleepAfter = 0.0
     var resting: Bool { kernel.resting && !settling }
 
     func slot(_ id: String) -> Int { if let s = slots[id] { return s }; let s = free.popLast() ?? 0; slots[id] = s; return s }
@@ -49,6 +50,15 @@ final class LineModel {
             let pull = n < 0 ? -reach : reach; caught[w.id] = nil; kernel.letGo(s)
             kernel.pluck(s, at: Float(f), pull: Float(pull * 0.9 - (was ?? 0)))        // what it was already stretched to is still in it
             out.append(Slip(id: w.id, at: f, force: min(1, 0.35 + abs(n - n0) / 45), width: w.width))
+        }
+        // Mouse events can cross several strings. Play them in crossing order in either direction.
+        if out.count > 1, let a {
+            let positions = Dictionary(wires.map { ($0.id, $0.from) }, uniquingKeysWith: { first, _ in first })
+            func distance(_ slip: Slip) -> Double {
+                let p = positions[slip.id] ?? a
+                return (p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)
+            }
+            out.sort { distance($0) < distance($1) }
         }
         return out
     }
@@ -112,20 +122,22 @@ struct LineField: View {
     @AppStorage("movement") private var movement = true
     @Environment(\.hushed) private var hushed
     @ObservedObject private var lit = Lit.shared
-    @State private var awake = 0          // raised by a touch, so a resting field starts drawing again
+    @State private var awake = false
+    @State private var sleepTask: Task<Void, Never>?          // raised by a touch, so a resting field starts drawing again
 
     var body: some View {
         // "When touched" holds the lines still until someone points at them. Reduce Motion holds them always, and so does leaving.
         let still = reduce, movement = movement && !hushed, lines = movement ? self.lines : self.lines.map { var l = $0; l.swing = 0; if hushed { l.bead = false }; return l }
         // A touched line moves fast enough to need twice the frames, for the few seconds it rings.
-        let pace: Double = awake > 0 && self.lines.count < 60 ? 60 : 30
-        let moving: Bool = visible && lit.on && !still && (awake > 0 || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
+        let pace: Double = awake && self.lines.count < 60 ? 120 : 30
+        let moving: Bool = visible && lit.on && !still && (awake || movement && lines.contains { $0.swing > 0.2 && !$0.felt || $0.bead })
         Lined(lines: lines, model: model, still: still, movement: movement, pace: moving ? pace : nil)
         .allowsHitTesting(false).accessibilityHidden(true)        // the row beside each line already says it in words
         // A change of felt or height needs a moment of frames even when nothing swings.
         .onChange(of: lines.map { [$0.id, "\($0.felt)", "\($0.trend != nil)"] }) { _, _ in rouse(1.5) }
         .onChange(of: hushed) { _, _ in rouse(1) }
         .onChange(of: lines.map { $0.glides ? $0.from.y : 0 }) { _, _ in rouse(0.6) }
+        .onDisappear { sleepTask?.cancel() }
         .onReceive(NotificationCenter.default.publisher(for: Self.touched, object: model)) { _ in rouse(4.5) }
     }
     static let touched = Notification.Name("theguard.line.touched")
@@ -137,5 +149,19 @@ struct LineField: View {
         if had || m.holding || !out.isEmpty { NotificationCenter.default.post(name: touched, object: m, userInfo: ["slips": out.count]) }
         if sounds { LineSound.strum(out) }; return out
     }
-    private func rouse(_ s: Double) { guard !reduce else { return }; awake += 1; DispatchQueue.main.asyncAfter(deadline: .now() + s) { awake = max(0, awake - 1) } }
+    private func rouse(_ s: Double) {
+        guard !reduce else { return }
+        if !awake { awake = true }
+        model.sleepAfter = max(model.sleepAfter, ProcessInfo.processInfo.systemUptime + s)
+        guard sleepTask == nil else { return }
+        sleepTask = Task { @MainActor in
+            while !Task.isCancelled {
+                let delay = model.sleepAfter - ProcessInfo.processInfo.systemUptime
+                if delay <= 0 { break }
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            awake = false
+            sleepTask = nil
+        }
+    }
 }

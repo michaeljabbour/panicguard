@@ -1,5 +1,20 @@
 # Changes
 
+## 0.5.1, December 28, 2026
+
+- The Mac status item counts active apps. Expand system access for live use, permissions and earlier activity.
+- The AI panel shows fractional CPU usage and recent context pressure when reported. First launch can set up local Claude Code and Codex hooks.
+- Pointer sweeps follow crossing order at up to 120 frames per second. Quieter strings play off the main thread.
+- Automatic update checks are limited to one per 24 hours across restarts.
+- AI pressure opens in the Mac menu. Agents opens on Overview with live usage.
+- Mac users can choose a side-by-side AI panel in General settings.
+- Click Cool or another heat reading for thermal details.
+- Reports open beside the menu and offer an optional seven-day summary for review. If the browser fails to open, the app keeps your draft.
+- Resource-only MCP connections let agents discover turn-taking without app controls.
+- Agent health shows surviving helpers and optional session and local model reports.
+- Install verified stable releases from the menu, notice or settings.
+- The homepage includes a hands-on agent health example.
+
 ## 0.5.0, December 2026
 
 **New**

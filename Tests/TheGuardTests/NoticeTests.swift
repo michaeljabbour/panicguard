@@ -71,9 +71,16 @@ import XCTest
     private var opened: [URL] = []
     private lazy var watch = Watch(folder: folder)
     private let web = Web()
-    private func desk() -> FeedbackDesk { let web = web; return FeedbackDesk(watch, github: GitHub { web.answer($0) }, open: { [unowned self] in opened.append($0) }) }
+    private func desk() -> FeedbackDesk { let web = web; return FeedbackDesk(watch, github: GitHub { web.answer($0) }, open: { [unowned self] in opened.append($0); return true }) }
     override func setUp() async throws { try await super.setUp(); try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); var d = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); d["sounds"] = false; Prefs.d.setVolatileDomain(d, forName: UserDefaults.argumentDomain) }
     override func tearDown() async throws { try? FileManager.default.removeItem(at: folder); try await super.tearDown() }
+
+    func testFailedBrowserKeepsDraft() {
+        let d = FeedbackDesk(watch, github: GitHub { _ in nil }, open: { _ in false })
+        d.text = "My draft"; d.send()
+        XCTAssertTrue(d.browserFailed); XCTAssertTrue(d.book.reports.isEmpty)
+        XCTAssertEqual(d.text, "My draft")
+    }
 
     func testWritingSendingAndHearingBack() async throws {
         let d = desk(); d.send(); XCTAssertTrue(opened.isEmpty, "nothing written"); d.kind = .idea; d.text = "Show fan speed"

@@ -2,9 +2,15 @@
 
 TheGuard lets an agent see how the computer is doing before it starts something heavy, and ask to pause an app that's in the way. Agents also share the computer: each claims the memory it needs, waits for its turn, and gives way when memory runs short.
 
+For progress, retries, context and local models, see [Agent health](HEALTH.md).
+
 ## Connect
 
-Any client that speaks the Model Context Protocol can run it as a command:
+For automatic discovery, run `python3 scripts/connect-agents.py` from the repository with Python 3.11 or newer. Review the detected clients, then use `--apply` to register the resource-only MCP server in their existing user configurations. Use `--binary PATH` for a custom install and `--remove --apply` to remove matching entries. Reload the client or start a new session. Existing entries with different settings are left alone.
+
+The server offers only `claim`, `renew` and `release`. Each client controls tool approval and whether the agent follows the instructions. Enable the MCP module in clients that require it. Session progress and context estimates require separate [health adapters](HEALTH.md).
+
+For the full set of tools, use `--mcp`. Any client that speaks the Model Context Protocol can run it as a command:
 
 ```sh
 # Mac

@@ -1,6 +1,6 @@
 [package]
 name = "theguard"
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "MIT"
 description = "TheGuard for Windows and Linux: what is using this computer, who is watching or listening, and a way to pause it."
@@ -8,6 +8,7 @@ description = "TheGuard for Windows and Linux: what is using this computer, who 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 # The windows. OpenGL through glow is much the smallest of its renderers, and the fonts come from the system.
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "glow", "wayland", "x11"] }
 winit = { version = "0.30", default-features = false }

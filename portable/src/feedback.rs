@@ -60,7 +60,7 @@ fn page(n: &Note) -> String {
 /// What fits. If it's too long, the last hour goes first, then the end of the text, and never the code.
 pub fn fitted(n: &Note) -> Note {
     let mut n = n.clone(); if page(&n).len() > LONGEST { n.hour = None }
-    while page(&n).len() > LONGEST { let keep = n.text.chars().count() * 9 / 10; n.text = n.text.chars().take(keep).collect::<String>() + "…" } n
+    while page(&n).len() > LONGEST { let len = n.text.chars().count(); if len < 2 { break } let keep = (len * 9 / 10).min(len - 2); n.text = n.text.chars().take(keep).collect::<String>() + "…" } n
 }
 /// GitHub's page, filled in.
 pub fn address(n: &Note) -> String { page(&fitted(n)) }
@@ -240,7 +240,18 @@ pub fn act(a: Ask, t: u64) -> Done {
     match a {
         Ask::Look(reading) => { if desk(|d| { let go = d.looking != Looking::Asking && t.saturating_sub(d.asked) > 60; if go { d.looking = Looking::Asking; d.asked = t } go }) { thread::spawn(move || ask_github(reading)); } done(true, "") }
         // Who wrote it is known here. A window can't leave that out.
-        Ask::Send(n) => { let code = n.code.clone(); let u = desk(|d| { if !is_code(&n.code) || tidy(&n.text).is_empty() { return None } let agent = d.book.get(&n.code).and_then(|r| r.note.agent.clone()); let n = fitted(&Note { text: tidy(&n.text), agent, ..n }); let u = address(&n); d.book.add(n, Status::Waiting, t); d.asked = 0; Some(u) }); notices::withdraw(|x| x.sort == Sort::Report && x.key == format!("report {code}")); match u { Some(u) => page(&u), None => done(false, "Write something first.") } }
+        Ask::Send(n) => {
+            if !is_code(&n.code) || tidy(&n.text).is_empty() { return done(false, "Write something first.") }
+            let code = n.code.clone();
+            let agent = desk(|d| d.book.get(&code).and_then(|r| r.note.agent.clone()));
+            let n = fitted(&Note { text: tidy(&n.text), agent, ..n });
+            let result = page(&address(&n));
+            if result.ok {
+                desk(|d| { d.book.add(n, Status::Waiting, t); d.asked = 0 });
+                notices::withdraw(|x| x.sort == Sort::Report && x.key == format!("report {code}"));
+            }
+            result
+        }
         Ask::Decline(c) => { let was = desk(|d| { d.book.decline(&c, t); d.book.get(&c).is_some() }); notices::withdraw(|n| n.key == format!("report {c}")); if was { notices::note("You chose not to send a report") } if was { done(true, "") } else { gone() } }
         Ask::Remove(c) => { desk(|d| d.book.remove(&c)); done(true, "") } Ask::Again(c) => match desk(|d| { d.asked = 0; d.book.get(&c).map(|r| address(&r.note)) }) { Some(u) => page(&u), None => gone() },
         Ask::See(n) => page(&issue_page(n)), Ask::Join(n) => { desk(|d| if let Some(i) = d.issues.iter().find(|i| i.number == n).cloned() { d.book.join(&i, new_code(), t) }); page(&issue_page(n)) }
@@ -345,4 +356,65 @@ mod tests { use super::*;
     #[test] fn the_browser_gets_the_whole_address() { let u = "https://x/?a=b&c"; assert_eq!(browser(r#""C:\A b\chrome.exe" --single-argument %1"#, u), Some((r"C:\A b\chrome.exe".into(), format!("--single-argument \"{u}\"")))); assert_eq!(browser(r#"C:\f\firefox.exe -osint -url "%1""#, u).unwrap().1, format!("-osint -url \"{u}\"")); assert!(browser("\"x.exe\"", u).is_none()); }
     #[test] fn what_curl_brings_back_is_taken_apart() { assert_eq!(split(b"[1,\n2]\n200".to_vec()), Some((200, b"[1,\n2]".to_vec()))); assert_eq!(split(b"".to_vec()), None); }
     #[test] fn joining_follows_without_repeating() { let mut b = Book::default(); let x = i(4, "Menu opens slowly"); b.join(&x, code(1), T); b.join(&x, code(2), T); assert_eq!((b.reports.len(), b.reports[0].number, b.reports[0].joined), (1, Some(4), true)); assert!(b.following(T)); }
+}
+
+/// No raw process names, device identifiers, or event strings leave the recorder.
+pub fn weekly(samples: &[Sample], now: u64, graphics: bool) -> String {
+    use std::collections::{BTreeMap, BTreeSet};
+    const KNOWN: &[&str] = &["Claude","Claude Code","ChatGPT","Codex","Gemini","Copilot","Cursor","Windsurf","Ollama","LM Studio","Amplifier","OpenCode","Qwen","Aider","Chrome","Google Chrome","Firefox","Microsoft Edge","Brave","Arc","Terminal","Visual Studio Code","Code","Docker","node","python","python3","Slack","Microsoft Teams","Zoom","TheGuard"];
+    let mut names = BTreeMap::new();
+    let mut days = BTreeSet::new();
+    let (mut n,mut lists) = (0u64,0u64);
+    let mut peaks = [0;3];
+    let mut sums = [0;3];
+    for s in samples.iter().filter(|s| s.t<=now && now-s.t<604800 && s.e.is_none()) {
+        n+=1;
+        days.insert((now-s.t)/86400);
+        for (i,v) in [s.m,s.c,s.g].into_iter().enumerate() {
+            peaks[i]=peaks[i].max(v.min(100));
+            sums[i]+=v.min(100);
+        }
+        if let Some(apps)=s.a.as_ref().filter(|a| !a.is_empty()) {
+            lists+=1;
+            for app in apps.keys().map(|name| KNOWN.iter().copied().find(|k| k.eq_ignore_ascii_case(name)).unwrap_or("Other")).collect::<BTreeSet<_>>() {
+                *names.entry(app).or_insert(0u64)+=1;
+            }
+        }
+    }
+    let mut out = format!("Last 7 days · {} days sampled · {n} readings\nCPU {}",days.len(),std::env::consts::ARCH);
+    #[cfg(any(target_os="linux",windows))]
+    {
+        #[cfg(target_os="linux")]
+        let (vendor,model,gpu,cpu)={
+            let read=|p| std::fs::read_to_string(p).unwrap_or_default();
+            let gpu=match read("/sys/class/drm/card0/device/vendor").trim() { "0x10de"=>"NVIDIA","0x1002"=>"AMD","0x8086"=>"Intel",_=>"unknown" };
+            let cpu=read("/proc/cpuinfo");
+            (read("/sys/class/dmi/id/sys_vendor"),read("/sys/class/dmi/id/product_name"),gpu,cpu)
+        };
+        #[cfg(windows)]
+        let (vendor,model,gpu,cpu)={
+            use winreg::{RegKey,enums::HKEY_LOCAL_MACHINE};
+            let read=|path:&str,key:&str| -> String {
+                RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey(path).and_then(|r| r.get_value(key)).unwrap_or_default()
+            };
+            let bios=r"HARDWARE\DESCRIPTION\System\BIOS";
+            let adapter=read(r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000","DriverDesc");
+            let gpu=["AMD","NVIDIA","Intel","Qualcomm"].into_iter().find(|v| adapter.starts_with(v)).unwrap_or("unknown");
+            (read(bios,"SystemManufacturer"),read(bios,"SystemProductName"),gpu,read(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0","VendorIdentifier"))
+        };
+        let chip=if cpu.contains("GenuineIntel") {"Intel"} else if cpu.contains("AuthenticAMD") {"AMD"} else {"unknown"};
+        let make=["Dell","Lenovo","HP","ASUS","Acer","Apple","Microsoft","Framework"].into_iter().find(|v| vendor.to_lowercase().starts_with(&v.to_lowercase())).unwrap_or("unknown");
+        let family=["ThinkPad","Latitude","XPS","Surface","MacBook","EliteBook","Framework Laptop"].into_iter().find(|v| model.starts_with(v)).unwrap_or("unknown");
+        out+=&format!(" {chip} · GPU {gpu} · Make {make} · Family {family}");
+    }
+    if n>0 {
+        for (i,label) in ["Memory","CPU","GPU"].iter().enumerate().take(if graphics {3} else {2}) {
+            out+=&format!("\n{label} avg {}% peak {}%",sums[i]/n,peaks[i]);
+        }
+    }
+    if lists>0 {
+        out+=&format!("\nShare of {lists} top-ten memory samples, not screen time\n");
+        out+=&names.iter().map(|(k,v)|format!("{k} {}%",v*100/lists)).collect::<Vec<_>>().join(", ");
+    }
+    out
 }

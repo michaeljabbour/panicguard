@@ -15,7 +15,7 @@ final class FeedbackTests: XCTestCase {
         XCTAssertEqual(u.absoluteString.filter { $0 == "&" }.count, 4); XCTAssertFalse(u.absoluteString.contains("labels=")); XCTAssertTrue(GitHub.mayOpen(u)); XCTAssertEqual(n.fitted, n)
     }
     func testLongTextFitsAndKeepsItsCode() {
-        for t in [String(repeating: "word ", count: 5_000), String(repeating: "日本語", count: 4_000)] {
+        for t in ["a" + String(repeating: "\u{301}", count: 4000), String(repeating: "word ", count: 5_000), String(repeating: "日本語", count: 4_000)] {
             var n = note(t); n.hour = String(repeating: "9 ", count: 9_000); let u = n.address
             XCTAssertLessThanOrEqual(u.absoluteString.utf8.count, FeedbackNote.longest); XCTAssertEqual(part(u, "code"), n.code); XCTAssertTrue(part(u, "what")!.hasSuffix("…")); XCTAssertTrue(part(u, "details")!.contains("macOS")); XCTAssertEqual(part(u, "what"), n.fitted.boxes.what)
         }

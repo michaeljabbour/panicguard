@@ -2,8 +2,8 @@
 use super::{finish::{clock, medium, regular, size}, lines::{self, Felt, Line}, *};
 use crate::rubric::{Rubric, Signal};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)] pub enum Sub { #[default] Turns, Signals, Rules }
-#[derive(Default)] pub struct State { pub sub: Sub, pub why: Option<u32>, pub cell: (usize, usize), pub draft: Option<Rubric>, pub trial: Option<(Rubric, Result<(crate::rubric::Trial, crate::rubric::Trial), Vec<String>>)>, judged: usize }
+#[derive(Clone, Copy, Debug, Default, PartialEq)] pub enum Sub { #[default] Health, Turns, Signals, Rules }
+#[derive(Default)] pub struct State { pub sub: Sub, pub why: Option<u32>, pub cell: (usize, usize), pub draft: Option<Rubric>, pub trial: Option<(Rubric, Result<(crate::rubric::Trial, crate::rubric::Trial), Vec<String>>)>, judged: usize, health: Option<(std::time::Instant, Vec<String>)> }
 fn mins(s: u64) -> String { let m = s.div_ceil(60).max(1); if m == 1 { "about a minute".into() } else { format!("about {m} minutes") } }
 fn limit(s: &Signal, k: usize) -> f64 { [s.note, s.less, s.hold][k] }
 fn set_limit(s: &mut Signal, k: usize, v: f64) { *[&mut s.note, &mut s.less, &mut s.hold][k] = v }
@@ -13,15 +13,16 @@ const STEPS: [&str; 3] = ["write it down", "ask for less", "hold it"];
 
 impl Ui {
     pub fn agents_view(&mut self, ui: &mut Egui, r: Rect) {
-        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Turns", "Signals", "Rubric"]; let sub = self.agents.sub;
+        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Overview", "Turns", "Signals", "Rubric"]; let sub = self.agents.sub;
         let (title, note) = match sub {
+            Sub::Health => ("Agent health".into(), "Measured work and reported progress".into()),
             Sub::Turns if !a.sharing => ("Agents aren\u{2019}t sharing".into(), "Turn it on in Settings, and they take turns instead of running out of memory.".into()),
             Sub::Turns => (if a.room_mb < 1024 { "No room for more".into() } else { format!("Room for {} more", if a.room_mb >= 10_240 { format!("{} GB", a.room_mb / 1024) } else { size(a.room_mb) }) }, format!("{} is always kept free. No bid can touch it.", size(a.kept_free_mb))),
             Sub::Signals => (if a.signals.is_empty() { "Nothing to look at".into() } else { finish::count(a.signals.len(), "thing to look at", "things to look at") }, "TheGuard measured these itself. What an agent says never changes the result.".into()),
             Sub::Rules => ("What counts as trouble".into(), "Pick a limit and move it. TheGuard tries the change on your last seven days before using it.".to_string()) };
         self.heading(&p, r.min, &title, &note);
-        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Turns, Sub::Signals, Sub::Rules][i] }
-        let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Turns => self.turns(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
+        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Health, Sub::Turns, Sub::Signals, Sub::Rules][i] }
+        let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Health => self.health_view(ui, body, &a), Sub::Turns => self.turns(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
     }
     fn turns(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
         let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let n = a.turns.len(); if n == 0 { p.text(r.min + vec2(40.0, 40.0), Align2::LEFT_CENTER, if a.sharing { "No agent is doing heavy work right now." } else { "" }, regular(14.0), c.ink); }
@@ -77,5 +78,35 @@ impl Ui {
         let right = pos2(r.right() - 40.0, y + 16.0);
         if same { let s = format!("Version {}", now.version); let w = width(&p, &s, medium(13.0)) + 32.0; let b = Rect::from_min_size(right - vec2(w, 0.0), vec2(w, 34.0)); p.rect_filled(b, 9.0, c.wash); p.text(b.center(), Align2::CENTER_CENTER, s, medium(13.0), c.quiet); }
         else { let b = self.sized(ui, right, true, 34.0, if no { "Undo" } else { "Use it" }, if no { Look::Edge } else { Look::Full }); if b.clicked() { if !no { if let Err(e) = self.act.propose(draft) { self.said = Some((e.join(" "), self.now)) } } self.agents.draft = None; self.agents.trial = None; ui.ctx().request_repaint() } if !no && self.sized(ui, pos2(b.rect.left() - 6.0, right.y), true, 34.0, "Undo", Look::Plain).clicked() { self.agents.draft = None } }
+    }
+}
+
+impl Ui {
+    fn health_view(&mut self, ui: &mut Egui, body: Rect, a: &AgentsState) {
+        if self.agents.health.as_ref().is_none_or(|(t,_)| t.elapsed().as_secs() >= 5) {
+            self.agents.health = Some((std::time::Instant::now(), crate::health::read().unwrap_or_default()));
+        }
+        let rows = &self.agents.health.as_ref().unwrap().1;
+        ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(vec2(40., 8.))), |ui| {
+            egui::ScrollArea::vertical().id_salt("health").show(ui, |ui| {
+                ui.heading(format!("{} available for new work", size(a.room_mb)));
+                ui.label(format!("{} turns · {} signals · {} decisions", a.turns.len(), a.signals.len(), a.decisions.len()));
+                ui.add_space(14.);
+                ui.heading("AI apps running now");
+                let mut apps: Vec<_> = self.v.apps.iter().filter(|app| app.kind == Kind::Ai).collect();
+                apps.sort_by_key(|app| std::cmp::Reverse(app.memory_mb));
+                if apps.is_empty() { ui.label("No recognized AI apps in the current sample."); }
+                for app in apps {
+                    ui.label(format!("{}    {}    {}% CPU    {}% GPU", app.name, size(app.memory_mb), app.cpu_percent, app.gpu_percent));
+                }
+                ui.add_space(16.);
+                ui.heading("Process families and session reports");
+                if rows.is_empty() { ui.label(egui::RichText::new("Connect a harness or the Ollama collector. See docs/HEALTH.md.").color(self.c.quiet)); }
+                for text in a.families.iter().chain(rows) {
+                    ui.label(egui::RichText::new(text).size(15.).color(self.c.ink));
+                    ui.add_space(12.);
+                }
+            });
+        });
     }
 }

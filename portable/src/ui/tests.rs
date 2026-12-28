@@ -73,7 +73,7 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     assert_eq!(w.u().lines.iter().filter(|l| (1..=256).contains(&l.id)).count(), 256);
 }
 #[test] fn an_agents_turn() {
-    let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, N); w.click("Gemini"); assert_eq!(w.u().agents.why, Some(4)); assert!(w.did().is_empty()); w.tab("Copilot"); w.key(Key::Enter); assert_eq!(w.u().agents.why, Some(5));
+    let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u,_|u.agents.sub=agents::Sub::Turns); w.click("Gemini"); assert_eq!(w.u().agents.why, Some(4)); assert!(w.did().is_empty()); w.tab("Copilot"); w.key(Key::Enter); assert_eq!(w.u().agents.why, Some(5));
     let all = names(&w.right("Gemini")).iter().map(|s| s.to_string()).collect::<Vec<_>>(); assert_eq!(all.len(), 4, "{all:?}"); w.key(Key::Escape);
     for (n, d) in all.iter().zip(["First 4", "Less 4", "Hold 4", "NeverBid 4"]) { w.right("Gemini"); w.click(n); assert_eq!(w.did().last().unwrap(), d) } let v = w.u().v.clone(); let t = v.agents.turns.iter().find(|t| t.id == 4).unwrap(); assert!(t.first && t.state == Turn::Held && !t.may_bid);      // at once
 }

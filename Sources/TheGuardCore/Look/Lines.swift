@@ -4,7 +4,7 @@ import Foundation
 /// The curve of each wave is worked out once, so a line costs three cosines a frame. Only touched lines run the physics, and they fall asleep by themselves.
 public final class Lines {
     public static let points = 33                  // 32 segments; the ends never move
-    static let step: Float = 0.004, tension: Float = 34_000, drag: Float = 2.4, stiff: Float = 10      // stable while step * sqrt(tension) < 1; here it is 0.74
+    static let step: Float = 0.004, tension: Float = 23_000, drag: Float = 2.6, stiff: Float = 15      // stable while step * sqrt(tension) < 1; here it is 0.61
     // `stiff` rubs on the bend, so the small quick waves die first and the long one rings on, as in a real string. Without it a line jitters.
     private static let shape: [[Float]] = (1...3).map { (k: Int) -> [Float] in
         let turn = Float(k) * Float.pi / Float(points - 1)
@@ -12,6 +12,7 @@ public final class Lines {
         row[0] = 0; row[points - 1] = 0
         return row
     }
+    private var remainder: Float = 0
     private var held: [Int: (at: Float, pull: Float)] = [:]
     private var u: [Float], v: [Float], seed: [Float], awake: [Int] = [], isAwake: [Bool]
     public let count: Int
@@ -40,7 +41,10 @@ public final class Lines {
     /// Moves touched lines on by `dt` seconds, and lets the quiet ones sleep. Costs nothing when none are awake.
     public func step(_ dt: Float) {
         guard !awake.isEmpty else { return }
-        let n = min(10, max(1, Int((dt / Self.step).rounded()))), last = Self.points - 1
+        remainder += min(0.08, max(0, dt))
+        let n = Int(remainder / Self.step), last = Self.points - 1
+        guard n > 0 else { return }
+        remainder -= Float(n) * Self.step
         u.withUnsafeMutableBufferPointer { u in v.withUnsafeMutableBufferPointer { v in
             awake.removeAll { i in
                 let o = i * Self.points

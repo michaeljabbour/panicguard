@@ -138,7 +138,7 @@ impl Guard {
     fn once(&self, crash: Option<&crate::state::Report>, version: Option<&str>) {
         static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); let f = state_file().with_file_name("told.json"); let was: Option<(u64, String)> = fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()); let first = was.is_none(); let was = was.unwrap_or_default(); let mut is = was.clone();
         if let Some(r) = crash.filter(|r| r.latest > was.0) { is.0 = r.latest; if !first { notices::show(Notice::new(Sort::Crash, "crash", "Your computer crashed and restarted", r.explanation.clone()).buttons(&[("see", "See what happened"), ("ok", "OK")], "ok", "ok"), |a| if a == "see" { crate::ui::wire::open(crate::ui::Which::Console(crate::ui::Tab::Reports), None); }) } }
-        if let Some(v) = version.filter(|v| **v != was.1) { is.1 = v.into(); notices::show(Notice::new(Sort::Update, "update", format!("Version {v} is available"), concat!("You have ", env!("CARGO_PKG_VERSION"), ". TheGuard never installs anything by itself.")).buttons(&[("later", "Not now"), ("see", "See what\u{2019}s new")], "see", "later"), |a| if a == "see" { updates::open() }) }
+        if let Some(v) = version.filter(|v| **v != was.1) { is.1 = v.into(); let wanted = v.to_owned(); notices::show(Notice::new(Sort::Update, "update", format!("Version {v} is available"), concat!("You have ", env!("CARGO_PKG_VERSION"), ". TheGuard never installs anything by itself.")).buttons(&[("later", "Not now"), ("see", "Install and restart")], "see", "later"), move |a| if a == "see" { updates::install(wanted.clone()) }) }
         if first || is != was { keep::whole(&f, &serde_json::to_vec(&is).unwrap_or_default()); }
     }
 
@@ -167,7 +167,7 @@ impl Guard {
                 let looking = now().saturating_sub(self.looked.load(SeqCst)) <= 3;
                 if old(&took, if looking { 1.0 } else if m.pressure != "normal" { 4.0 } else if cfg!(windows) { 60.0 } else { 30.0 }) { let (r, a) = reading(); took = Some(Instant::now()); self.took(r, a); }
                 if old(&filed, 600.0) { filed = Some(Instant::now()); self.later(|g| { reports::keep(&mut g.disk()); let v = Arc::new(reports::views(&reports::recent(7))); g.once(v.iter().filter(|r| r.system).max_by_key(|r| r.latest), None); g.core().reports = v; crate::feedback::daily(now()); g.fresh.store(true, SeqCst) }); }
-                if self.core().set.updates && t > 300 && old(&asked, 86_400.0) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::check())); }
+                if self.core().set.updates && old(&asked, 43200.0) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::scheduled(crate::state_file().with_file_name("update-check.json"), crate::now()))); }
                 if let Ok(v) = vr.try_recv() { if let Some(v) = v.clone() { self.later(move |g| g.once(None, Some(&v))) } self.core().version = v; self.fresh.store(true, SeqCst) }
                 if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
             }
@@ -324,7 +324,11 @@ impl Guard {
 
     fn publish(&self) {
         let mut c = self.core(); let c = &mut *c; for d in c.book.news() { c.rec.note(Entry { t: d.t, say: Some(d.text), ..Default::default() }) } let t = now(); let (signals, more) = c.book.signals(c.rules.show_at_most); let (_, words, lev) = level(c.now.pressure);
-        let agents = AgentsState { sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
+        let families = c.book.agents.values().map(|a| {
+            let how = if a.gone { "helpers after exit" } else { "measured work" };
+            format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
+        }).collect();
+        let agents = AgentsState { families, sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
         let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
@@ -437,7 +441,7 @@ impl Act for Guard {
     fn report_text(&self, f: &str) -> Option<String> { reports::text(f) }
     fn helpers(&self) -> Vec<&'static str> { self.helpers.clone() }
     fn ask_helper(&self, name: &str) { ask_helper(name) }
-    fn open_new_version(&self) { updates::open() }
+    fn open_new_version(&self) { if let Some(v) = self.core().version.clone() { updates::install(v) } }
     fn outside(&self, keep: bool) -> Done {
         let r = { let mut disk = self.disk(); let (files, mut rules, mut now_set, settled) = { let c = self.core(); (c.outside.clone(), c.rules.clone(), c.set.clone(), c.settled.clone()) }; if files.is_empty() { return did(true, "Nothing needs putting back.") } let mut why = None;
             let set = keep.then(|| read::<Settings>(&disk, "settings.json")).flatten().filter(|_| files.iter().any(|f| f == "settings.json")); let new = keep.then(|| read::<Rubric>(&disk, "rubric.json")).flatten().filter(|_| files.iter().any(|f| f == "rubric.json"));
@@ -468,10 +472,10 @@ pub fn run(only_for: Option<u64>) {
         let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }
         while let Ok(a) = rx.try_recv() { use desk::Act::*; match a {
             Toggle(n) => { let r = if crate::held().values().any(|v| v.1 == n) { g.resume(&n) } else { g.pause(&n) }; if !r.ok { desk::tell(&format!("{n} wasn't changed"), &r.message) } }
-            Look => Act::look(&*g), Monitor => desk::monitor(), Ask(n) => ask_helper(n), Open(w) => { crate::ui::wire::open(w, None); } Update => updates::open(), Updates => { let mut s = g.settings(); s.updates = !s.updates; if !s.updates { g.core().version = None } g.set(s); g.fresh.store(true, SeqCst) },
+            Look => Act::look(&*g), Monitor => desk::monitor(), Ask(n) => ask_helper(n), Open(w) => { crate::ui::wire::open(w, None); } Update => g.open_new_version(), Updates => { let mut s = g.settings(); s.updates = !s.updates; if !s.updates { g.core().version = None } g.set(s); g.fresh.store(true, SeqCst) },
             Outside(k) => { let r = Act::outside(&*g, k); if !r.ok { desk::tell("The change wasn't used", &r.message) } }
             // With something held, it asks once and says what will start again. Otherwise it just goes.
-            Notice => notices::go(), Earlier => notices::open_earlier(), Feedback => crate::feedback::show(""),
+            Notice => notices::go(), Earlier => notices::open_earlier(), Feedback => { crate::ui::wire::open_page(crate::ui::Which::Panel, None, "feedback "); },
             Quit => { let h = Act::held(&*g); if h.is_empty() || leaving.is_some() { STOP.store(true, SeqCst) } else { let (t, r) = channel(); leaving = Some(r); thread::spawn(move || { t.send(notices::ask(notices::Notice::new(Sort::Leaving, "leaving", "Quit TheGuard?", format!("{} will start running again. After that, nothing holds an app back if memory runs out.", list(&h))).buttons(&[("quit", "Quit"), ("stay", "Stay")], "stay", "stay"), 60).as_deref() != Some("stay")).ok(); }); } }
         } }
         if let Some(q) = leaving.as_ref().and_then(|r| r.try_recv().ok()) { leaving = None; if q { STOP.store(true, SeqCst) } }
@@ -481,7 +485,7 @@ pub fn run(only_for: Option<u64>) {
         if only_for.is_some_and(|n| begin.elapsed().as_secs() >= n) { let n = begin.elapsed().as_secs(); let me = sysinfo::Pid::from_u32(std::process::id()); let mut y = sysinfo::System::new(); y.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&[me]), true, sysinfo::ProcessRefreshKind::nothing().with_cpu().with_memory());
             let (ms, mb) = y.process(me).map_or((0, 0), |x| (x.accumulated_cpu_time(), x.memory() >> 20)); println!("watched for {n} seconds, tray: {}, used {:.2}% of a core and {mb} MB", tray.is_some(), ms as f64 / 10.0 / n.max(1) as f64); break }
     }
-    release(); crate::ui::wire::close_all(); g.stop(); DONE.store(true, SeqCst);
+    release(); crate::ui::wire::close_all(); g.stop(); DONE.store(true, SeqCst); let _ = g._lock.unlock(); updates::restart();
 }
 /// `--forget`: deletes everything it kept, and stops opening at login. For whoever removes the app.
 pub fn forget() {

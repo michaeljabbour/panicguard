@@ -37,7 +37,10 @@ public struct ReportNote: Codable, Equatable, Sendable {
 public struct AgentServer {
     let b: AgentBackend, sharing: () -> Bool
     /// `sharing` is asked each time, because the person can change their mind while an agent is connected. When it's off, agents see what they saw before there were turns.
-    public init(_ b: AgentBackend, sharing: @escaping () -> Bool = { false }) { self.b = b; self.sharing = sharing }
+    let resourcesOnly: Bool
+    public init(_ b: AgentBackend, sharing: @escaping () -> Bool = { false }, resourcesOnly: Bool = false) {
+        self.b = b; self.sharing = sharing; self.resourcesOnly = resourcesOnly
+    }
 
     static func tool(_ n: String, _ d: String, _ p: [String: [String: Any]] = [:], need: [String] = [], reads: Bool = true) -> [String: Any] {
         ["name": n, "description": d, "inputSchema": ["type": "object", "properties": p, "required": need, "additionalProperties": false] as [String: Any],
@@ -81,12 +84,18 @@ public struct AgentServer {
         switch method {
         case "initialize":
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": "0.4.0"]]
-            if sharing() { hello["instructions"] = AgentPrompt.text; _ = b.turn(.init(verb: "hello")) }
+            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.1"]]
+            if sharing() {
+                hello["instructions"] = resourcesOnly ? AgentPrompt.resources : AgentPrompt.text
+                if !resourcesOnly { _ = b.turn(.init(verb: "hello")) }
+            }
             return ok(hello)
         case "ping": return ok([String: Any]())
-        case "tools/list": return ok(["tools": Self.tools + (sharing() ? Self.turnTools : [])])
+        case "tools/list": return ok(["tools": (resourcesOnly ? [] : Self.tools) + (sharing() ? Self.turnTools : [])])
         case "tools/call":
+            if resourcesOnly && !["claim", "renew", "release"].contains(p["name"] as? String ?? "") {
+                return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "No such resource tool."]])
+            }
             let a = p["arguments"] as? [String: Any] ?? [:]
             func number(_ k: String, _ d: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, (a[k] as? NSNumber)?.doubleValue ?? d)) }
             func say<T: Encodable>(_ t: T, error: Bool = false) -> String? { ok(["content": [["type": "text", "text": Self.json(t)]], "isError": error]) }

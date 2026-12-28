@@ -61,7 +61,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             v.push(MenuItem::Separator);
             if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent (sends app names and readings)".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
             if self.m.outside { v.push(say("TheGuard's rules were changed from outside")); v.push(act("Put Them Back".into(), Act::Outside(false))); v.push(act("Keep the Change".into(), Act::Outside(true))) }
-            if let Some(n) = &self.m.version { v.push(act(format!("Version {n} is available"), Act::Update)) }
+            if let Some(n) = &self.m.version { v.push(act(format!("Install {n} and restart"), Act::Update)) }
             v.push(act(format!("{}Look for New Versions", if self.m.updates { "\u{2713} " } else { "" }), Act::Updates));
             v.extend(talk(&self.m).into_iter().map(|(l, a)| act(l.into(), a))); v.push(act("Open System Monitor".into(), Act::Monitor)); v.push(act("Quit TheGuard".into(), Act::Quit)); v
         }
@@ -120,7 +120,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             menu.append(&Sep::separator()).ok();
             if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent (sends app names and readings)", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
             if m.outside { menu.append(&say("TheGuard's rules were changed from outside")).ok(); menu.append(&act("Put Them Back", Act::Outside(false))).ok(); menu.append(&act("Keep the Change", Act::Outside(true))).ok(); }
-            if let Some(n) = &m.version { menu.append(&act(&format!("Version {n} is available"), Act::Update)).ok(); }
+            if let Some(n) = &m.version { menu.append(&act(&format!("Install {n} and restart"), Act::Update)).ok(); }
             menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok();
             for (l, a) in talk(&m) { menu.append(&act(l, a)).ok(); } menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
             self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(format!("TheGuard: {}", m.summary))).ok(); self.acts = acts;

@@ -1,0 +1,279 @@
+"""Opt-in local telemetry. No transcript reads, command arguments, paths or response text."""
+import hashlib
+import http.client
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+
+ROOT = Path.home() / ".theguard-health"
+EVENTS = {
+    "SessionStart": "ready", "UserPromptSubmit": "working", "PreToolUse": "tool",
+    "PostToolUse": "progress", "PostToolUseFailure": "failure", "PermissionRequest": "approval",
+    "PermissionDenied": "denied", "PostCompact": "compact", "Stop": "done", "SessionEnd": "closed",
+    "session:start": "ready", "session:end": "closed", "prompt:submit": "working",
+    "prompt:complete": "done", "tool:pre": "tool", "tool:post": "progress",
+    "tool:error": "failure", "provider:retry": "retry", "provider:throttle": "limited",
+    "provider:error": "failure", "provider:response": "progress", "approval:required": "approval",
+    "approval:granted": "working", "approval:denied": "denied", "context:post_compact": "compact",
+    "turn/started": "working", "turn/completed": "done", "thread/closed": "closed",
+    "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
+}
+SOURCES = ("Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp")
+METRICS = ("window", "used", "percent", "quota", "tokens", "cached", "cost", "vram",
+           "bytes", "expiry", "tps", "first_ms", "queue", "requests", "kv", "load_ms")
+
+
+def number(x):
+    return type(x) in (int, float) and 0 <= x <= 10**16 and math.isfinite(x)
+
+
+def decode(source, data):
+    sid = data.get("session_id")
+    event = EVENTS.get(data.get("hook_event_name", data.get("event")))
+    metrics = {}
+    if source == "Codex" and "hook_event_name" in data:
+        if data.get("agent_id"):
+            sid = str(sid) + "/" + str(data["agent_id"])
+        if data["hook_event_name"] == "PostModelRequest":
+            event = {"completed": "progress", "failed": "failure", "cancelled": "done"}.get(data.get("status"))
+            usage = data.get("token_usage") or {}
+            metrics = dict(used=usage.get("input_tokens"), cached=usage.get("cached_input_tokens"))
+    elif source == "Claude":
+        c = data.get("context_window") or {}
+        if c:
+            event = "usage"
+            usage = c.get("current_usage") or {}
+            metrics = dict(window=c.get("context_window_size"), percent=c.get("used_percentage"),
+                           quota=((data.get("rate_limits") or {}).get("five_hour") or {}).get("used_percentage"),
+                           tokens=c.get("total_input_tokens"), cached=usage.get("cache_read_input_tokens"),
+                           cost=(data.get("cost") or {}).get("total_cost_usd"))
+            if usage:
+                metrics["used"] = sum(usage.get(k) or 0 for k in
+                                      ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+    elif source == "Codex":
+        p, method = data.get("params") or {}, data.get("method", "")
+        sid, event = p.get("threadId"), EVENTS.get(method)
+        if method.endswith("/requestApproval") or method.endswith("/requestUserInput"):
+            event = "approval"
+        if method in ("item/started", "item/completed"):
+            item = p.get("item") or {}
+            if method == "item/started":
+                event = "tool" if item.get("type") == "commandExecution" else "working"
+            elif item.get("type") == "contextCompaction":
+                event = "compact"
+            elif item.get("status") == "failed" or item.get("exitCode") not in (None, 0):
+                event = "failure"
+            else:
+                event = "progress"
+        if method == "turn/completed" and (p.get("turn") or {}).get("status") == "failed":
+            event = "failure"
+        u = p.get("tokenUsage") or {}
+        last = u.get("last") or {}
+        metrics = dict(window=u.get("modelContextWindow"), used=last.get("inputTokens"),
+                       tokens=(u.get("total") or {}).get("totalTokens"), cached=last.get("cachedInputTokens"))
+    elif source in ("Generic", "Amplifier"):
+        metrics = data
+        if source == "Generic":
+            event = data.get("event")
+    if isinstance(sid, str) and sid and event in set(EVENTS.values()) | {"heartbeat"}:
+        record(source, sid, event, metrics)
+
+
+def reduce_event(row, event, metrics, now):
+    if event == "ready":
+        row.clear()
+    row["seen"] = now
+    row.setdefault("progress", now)
+    row.setdefault("state", "unknown")
+    if event in ("progress", "done", "compact", "ready"):
+        row.update(progress=now, failures=0)
+    if event in ("failure", "retry"):
+        row["failures"] = row.get("failures", 0) + 1
+    if event == "compact":
+        row["compact_times"] = (row.get("compact_times", []) + [now])[-128:]
+        row["compactions"] = row.get("compactions", 0) + 1
+        for k in ("percent", "used", "growth"):
+            row.pop(k, None)
+    if event not in ("usage", "heartbeat"):
+        row["state"] = "working" if event in ("progress", "compact") else event
+    if event == "tool" or (event == "working" and "started" not in row):
+        row["started"] = now
+    elif event not in ("usage", "heartbeat", "working"):
+        row.pop("started", None)
+    if event in ("progress", "done"):
+        row["baseline"] = metrics.get("tokens", row.get("tokens"))
+    if number(metrics.get("tokens")) and number(row.get("baseline")):
+        row["since_success"] = max(0, metrics["tokens"] - row["baseline"])
+    if number(metrics.get("used")) or number(metrics.get("percent")):
+        row["context_seen"] = now
+        if not number(metrics.get("percent")):
+            row.pop("percent", None)
+    if number(metrics.get("used")):
+        elapsed = now - row.get("sample", now)
+        if elapsed > 0 and "used" in row:
+            row["growth"] = round((metrics["used"] - row["used"]) * 60 / elapsed)
+        row["sample"] = now
+    row.update({k: metrics[k] for k in METRICS if number(metrics.get(k))})
+    return row
+
+
+def record(source, sid, event, metrics, model=None):
+    assert source in SOURCES
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    key = hashlib.sha256((source + ":" + sid).encode()).hexdigest()[:16]
+    now = int(time.time())
+    # Serialize concurrent hook writers. Native readers see only the atomic export.
+    db = sqlite3.connect(ROOT / "sessions.db", timeout=1)
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, seen INTEGER, data TEXT)")
+        db.execute("DELETE FROM sessions WHERE seen < ? OR seen > ?", (now - 86400, now + 60))
+        old = db.execute("SELECT data FROM sessions WHERE id=?", (key,)).fetchone()
+        row = reduce_event(json.loads(old[0]) if old else {}, event, metrics, now)
+        if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
+            row["reloads"] = row.get("reloads", 0) + 1
+        row.update(source=source, id=key)
+        if model:
+            row["model"] = re.sub("[^a-zA-Z0-9_.:/-]", "", model)[:64]
+        db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?)", (key, now, json.dumps(row)))
+        db.execute("DELETE FROM sessions WHERE id IN (SELECT id FROM sessions ORDER BY seen DESC LIMIT -1 OFFSET 128)")
+        rows = [json.loads(x[0]) for x in db.execute("SELECT data FROM sessions ORDER BY seen DESC")]
+        with tempfile.NamedTemporaryFile(mode="w", dir=ROOT, delete=False) as f:
+            json.dump(rows, f)
+        try:
+            os.replace(f.name, ROOT / "health.json")
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+        db.commit()
+    finally:
+        db.close()
+
+
+def ollama(previous):
+    conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=2)
+    try:
+        conn.request("GET", "/api/ps")
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise ValueError()
+        models = json.loads(resp.read(262144))["models"]
+    except (OSError, http.client.HTTPException, ValueError, KeyError):
+        record("Ollama", "runtime", "unavailable", {})
+        return previous
+    finally:
+        conn.close()
+    from datetime import datetime
+    loaded = set()
+    for m in models[:32]:
+        name = m["name"]
+        loaded.add(name)
+        expiry = m.get("expires_at")
+        metrics = dict(window=m.get("context_length"), bytes=m.get("size"), vram=m.get("size_vram"))
+        if expiry:
+            try:
+                metrics["expiry"] = int(datetime.fromisoformat(expiry.replace("Z", "+00:00")).timestamp())
+            except (ValueError, OverflowError, OSError):
+                pass
+        record("Ollama", name, "loaded", metrics, name)
+    for name in previous - loaded:
+        record("Ollama", name, "unloaded", {}, name)
+    record("Ollama", "runtime", "online" if loaded else "empty", {})
+    return loaded
+
+
+def llama():
+    conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=2)
+    fields = {"predicted_tokens_seconds": "tps", "requests_processing": "requests",
+              "requests_deferred": "queue", "kv_cache_usage_ratio": "kv"}
+    try:
+        conn.request("GET", "/metrics")
+        resp = conn.getresponse()
+        if resp.status != 200:
+            raise ValueError()
+        metrics = {}
+        for line in resp.read(262144).decode().splitlines():
+            pair = line.split()
+            if len(pair) == 2 and pair[0].startswith("llamacpp:"):
+                key = fields.get(pair[0].split(":")[1])
+                if key:
+                    metrics[key] = float(pair[1]) * (100 if key == "kv" else 1)
+        record("llama.cpp", "runtime", "serving" if metrics else "unavailable", metrics)
+    except (OSError, http.client.HTTPException, ValueError):
+        record("llama.cpp", "runtime", "unavailable", {})
+    finally:
+        conn.close()
+
+
+def hook_config(source):
+    import shlex
+    import subprocess
+    names = ["SessionStart", "SessionEnd", "UserPromptSubmit", "PreToolUse",
+             "PostToolUse", "PermissionRequest", "PostCompact", "Stop"]
+    names.extend(["PostToolUseFailure", "PermissionDenied"] if source == "Claude" else ["PostModelRequest"])
+    args = [sys.executable, str(Path(__file__).resolve()), source]
+    command = subprocess.list2cmdline(args) if os.name == "nt" else shlex.join(args)
+    return {"hooks": {k: [{"hooks": [{"type": "command", "command": command, "timeout": 3}]}] for k in names}}
+
+
+async def mount(coordinator, config=None):
+    """Amplifier hook module. Never change or interrupt the event."""
+    from amplifier_core import HookResult
+    import asyncio
+
+    async def receive(event, data):
+        try:
+            sid = data.get("session_id") or coordinator.session_id
+            usage = data.get("usage") or {}
+            metrics = {k: data[k] for k in METRICS if number(data.get(k))}
+            if isinstance(usage, dict) and number(usage.get("input_tokens")):
+                metrics["used"] = usage["input_tokens"]
+            await asyncio.to_thread(decode, "Amplifier", dict(session_id=sid, event=event, **metrics))
+        except Exception:
+            pass
+        return HookResult(action="continue")
+
+    undo = [coordinator.hooks.register(k, receive, name="theguard-health:" + k) for k in EVENTS if ":" in k]
+    def cleanup():
+        for remove in undo:
+            remove()
+    return cleanup
+
+
+if __name__ == "__main__":
+    source = sys.argv[1] if len(sys.argv) > 1 else ""
+    if source in ("Claude", "Codex") and "--config" in sys.argv:
+        print(json.dumps(hook_config(source), indent=2))
+    elif source in ("Ollama", "llama.cpp"):
+        previous = set()
+        while True:
+            if source == "Ollama":
+                previous = ollama(previous)
+            else:
+                llama()
+            if "--watch" not in sys.argv:
+                break
+            time.sleep(15)
+    elif source in SOURCES:
+        if source in ("Claude", "Codex") and "--stream" not in sys.argv:
+            try:
+                payload = json.load(sys.stdin)
+                decode(source, payload)
+                if source == "Claude" and "--status-line" in sys.argv:
+                    percent = (payload.get("context_window") or {}).get("used_percentage")
+                    print(f"Context {percent:.0f}%" if number(percent) else "Context pending")
+            except (ValueError, TypeError, AttributeError, OSError, sqlite3.Error):
+                pass
+        else:
+            for line in sys.stdin:
+                try:
+                    decode(source, json.loads(line))
+                except (ValueError, TypeError, AttributeError, OSError, sqlite3.Error):
+                    continue
+    else:
+        sys.exit("Choose Claude, Amplifier, Codex, Generic or Ollama [--watch]")

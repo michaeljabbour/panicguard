@@ -6,7 +6,7 @@
 <!-- The browser itself refuses anything that isn't part of this page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
 <title>TheGuard, a steady hand on a busy machine</title>
-<meta name="description" content="See what’s using your computer, and who’s watching or listening. TheGuard pauses a runaway app before your computer gives way. Free and open source, for Mac, Windows and Linux.">
+<meta name="description" content="See what’s using your computer, and who’s watching or listening. Coordinate AI agents and pause runaway apps before your computer gives way. Free and open source, for Mac, Windows and Linux.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1B1C1E">
 <meta property="og:type" content="website">
@@ -27,7 +27,7 @@
 
 <header>
   <a class="brand" href="#main"><svg viewBox="0 0 20 14" aria-hidden="true"><path d="M1 7c1.500-4.600 3-4.600 4.400 0s2.900 4.600 4.200.6M15.600 7H19"/><rect x="10.200" y="2.600" width="4" height="8.800" rx="1"/></svg>TheGuard</a>
-  <nav aria-label="Page"><a href="#install">Install</a><a href="https://github.com/michaeljabbour/theguard">GitHub</a></nav>
+  <nav aria-label="Page"><a href="#agents">AI agents</a><a href="#install">Install</a><a href="https://github.com/michaeljabbour/theguard">GitHub</a></nav>
 </header>
 
 <main id="main">
@@ -41,6 +41,7 @@
       <h1>A steady hand on a busy machine</h1>
       <p>See what’s using your computer, and who’s watching.</p>
       <a class="button" href="#install">Install</a>
+      <a class="road-link" href="#roadmap">What’s built and what’s next ↓</a>
     </div>
     <div class="try">
       <section id="menu" class="panel" data-finish="black" aria-label="The menu, live, on an invented computer">
@@ -68,13 +69,28 @@
     <div>
       <h2>It holds an app before your computer gives way</h2>
       <p>Its windows stay as they were. You decide what happens next.</p>
-      <p>AI agents can pause an app you aren’t using too. You’re told each time, and one click undoes it.</p>
+
     </div>
     <button id="flip" class="button live" type="button">Let go</button>
   </div>
   <div class="figure" aria-hidden="true">
     <svg class="still" viewBox="0 0 100 200" preserveAspectRatio="none"><path class="held" d="M0 100H100"/><rect class="felt" x="69" y="79" width="6" height="42"/></svg>
     <canvas id="hold"></canvas>
+  </div>
+</section>
+
+<section class="light install" id="agents">
+  <div>
+    <h2>Run several AI agents and keep room for yourself</h2>
+    <p>Connect your agents through MCP. Before heavy work, each can ask for memory or a turn with a shared tool.</p>
+  </div>
+  <div>
+    <h3>Two agents. One simulator.</h3>
+    <p>One agent is running tests. A second asks for the same simulator. TheGuard tells it to wait and shows who has it. When the first gives it back, the next can take its turn.</p>
+    <p>TheGuard also measures how much memory the work actually uses. It keeps a share of the memory budget for you, even when every agent wants to go first.</p>
+    <a class="button" href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect an agent</a>
+    <p class="quiet">In the <span data-preview>0.5.1 preview</span>, the Mac menu shows which AI apps are using memory, even when their CPU use is low. The optional session hooks show context usage, approvals and retries when the client reports them. Local collectors can also show which models Ollama has loaded.</p>
+    <button class="live" id="try-health" type="button">Try agent health below ↓</button>
   </div>
 </section>
 
@@ -90,11 +106,34 @@
   </div>
 </section>
 
+<section class="road" id="roadmap" aria-labelledby="road-title">
+  <div>
+    <h2 id="road-title">What’s built and what’s next</h2>
+    <div class="milestone">
+      <h3>Shipped through 0.5.0</h3>
+      <p>Pause a runaway app, replay a slowdown and see which apps used the camera or microphone. Agents can reserve memory and take turns with shared tools.</p>
+    </div>
+    <div class="milestone">
+      <h3 data-preview>0.5.1 preview</h3>
+      <p>On Mac, open system access to see who’s using what right now. Keep AI pressure beside the app list. Review a week of optional diagnostics before filing an issue.</p>
+    </div>
+    <div class="milestone">
+      <h3>Exploring</h3>
+      <p>One queue for approvals, warnings when agents edit the same files and a morning summary of overnight work.</p>
+    </div>
+    <a class="road-link" href="https://github.com/michaeljabbour/theguard/blob/main/docs/ROADMAP.md">See the full roadmap →</a>
+  </div>
+  <figure>
+    <img loading="lazy" src="access.png" alt="TheGuard showing two apps with live access, keyboard permission separately, and AI pressure beside CPU and memory readings.">
+    <figcaption>Side by side on Mac · Sample data · <span data-preview>0.5.1 preview</span></figcaption>
+  </figure>
+</section>
+
 <section class="light install" id="install">
   <div>
     <h2>Install</h2>
-    <p>Free and open source. No account. Nothing leaves your computer unless you send it.</p>
-    <p class="quiet">Once a day it asks GitHub for the newest version number, which you can turn off. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
+    <p>Free and open source. No account required. Your system history stays on your computer.</p>
+    <p class="quiet">You can turn off GitHub update checks. The <span data-preview>0.5.1 preview</span> checks at most once every 24 hours. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
   </div>
   <div id="systems">
     <!-- Once a release is published, scripts/build-site.py puts a download button above each .command. -->

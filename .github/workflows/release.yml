@@ -1,4 +1,4 @@
-# Push a tag such as v0.5.0 and this tests and builds everything, then leaves a DRAFT release to look over.
+# Push a tag such as v0.5.1 and this tests and builds everything, then leaves a DRAFT release to look over.
 # Nothing is public until a person presses Publish. If any part fails, there is no draft at all.
 # Without the Mac's keys here, the Mac download is made with scripts/release-mac.sh and added to the draft.
 # Without Azure's, the Windows download says "unsigned" in its name. Half a set of keys is a mistake, and stops it.
@@ -19,7 +19,7 @@ jobs:
         name: The tag, the crate and the app agree on the version
         run: |
           v="${GITHUB_REF_NAME#v}"
-          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag should look like v0.5.0, not $GITHUB_REF_NAME"; exit 1; }
+          [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag should look like v0.5.1, not $GITHUB_REF_NAME"; exit 1; }
           grep -qx "version = \"$v\"" portable/Cargo.toml || { echo "::error::portable/Cargo.toml isn't at $v"; exit 1; }
           grep -qF "VERSION:-$v}" scripts/build-app.sh || { echo "::error::scripts/build-app.sh isn't at $v"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
@@ -103,7 +103,7 @@ jobs:
       - run: cargo build --release --locked
         working-directory: portable
       - shell: pwsh
-        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64${{ needs.ready.outputs.windows == 'yes' && '' || '-unsigned' }}.exe
+        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64${{ needs.ready.outputs.windows != 'yes' && '-unsigned' || '' }}.exe
       - if: needs.ready.outputs.windows == 'yes'
         uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:

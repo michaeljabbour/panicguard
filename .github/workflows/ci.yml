@@ -6,6 +6,7 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
+      - run: python3 -B -m unittest discover -s integrations
       - run: swift test
       - run: ./scripts/build-app.sh
       - run: dist/TheGuard.app/Contents/MacOS/TheGuard --status

@@ -13,7 +13,7 @@ struct MenuPanel: View {
         self.watch = watch; self.openSettings = openSettings; self.close = close; _state = StateObject(wrappedValue: state ?? MenuState(watch))
     }
     var body: some View {
-        MenuBody(watch: watch, state: state).frame(width: Self.width).focusEffectDisabled()
+        MenuBody(watch: watch, state: state).frame(width: state.wide ? 645 : Self.width).focusEffectDisabled()
             .background(KeyCatcher { state.press($0, back: $1) })
             .background(Seen { on in watch.popoverOpen = on; if !on && !watch.demo { watch.open = nil; state.reset() } })
             .finished(critical: watch.level == .critical)
@@ -30,17 +30,62 @@ struct MenuBody: View {
     private var settle: Animation? { still ? nil : .timingCurve(0.2, 0.9, 0.25, 1, duration: 0.36) }
 
     var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            apps.frame(width: MenuPanel.width)
+            if state.wide {
+                Color.clear.frame(width: 329).frame(minHeight: 350, idealHeight: 350, maxHeight: .infinity).overlay {
+                    HStack(spacing: 0) {
+                        Divider()
+                        VStack(alignment: .leading, spacing: 0) {
+                            PressureMenu(watch: watch, wide: true).padding(.horizontal, 16)
+                            overview.padding(.bottom, 10)
+                        }
+                    }
+                }
+            }
+        }.background(Ground(color: NSColor(p.ground), dark: p.finish.isDark))
+    }
+
+    private var overview: some View {
+        button(.agents) { Label("Open Agents overview", systemImage: "arrow.up.right.square") }.padding(.horizontal, 8)
+    }
+
+    @ViewBuilder private var apps: some View {
         let rows = state.rows()
         VStack(alignment: .leading, spacing: 0) {
             header.padding(.leading, 16).padding(.trailing, 12).padding(.top, 14)
-            readings.padding(.horizontal, 8).padding(.top, 10).zIndex(3)
-            senses.padding(.leading, 11).padding(.trailing, 8).padding(.top, 7).zIndex(2)
-            keyRow.padding(.leading, 16).padding(.trailing, 8).padding(.top, 9)
-            if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
-            scrolling(rows).zIndex(1)
-            if let v = watch.newer { Button { NSWorkspace.shared.open(Updates.page) } label: { Label("Version \(v) is available", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
+            senses.padding(.horizontal, 10).padding(.top, 8).zIndex(3)
+            if !state.ai {
+                readings.padding(.horizontal, 8).padding(.top, 6).zIndex(2)
+            }
+            if !state.wide {
+                button(.ai) {
+                    HStack(spacing: 7) {
+                        Image(systemName: state.ai ? "chevron.left" : "waveform.path.ecg")
+                        Text(state.ai ? "Back to apps" : "AI pressure").fontWeight(.medium)
+                        Spacer()
+                        if !state.ai {
+                            let mb = watch.apps.filter { Privacy.isAI($0.name) }.reduce(0) { $0 + $1.memory_mb }
+                            Text(mb > 0 ? Words.size(UInt64(mb) << 20) : "Overview").foregroundStyle(p.quiet)
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                    }.padding(.vertical, 3).frame(maxWidth: .infinity)
+                }.offers({ [] }, made: { state.anchor(.ai, $0) }).padding(.horizontal, 8).padding(.top, 6)
+            }
+            if state.ai {
+                PressureMenu(watch: watch).padding(.horizontal, 16)
+                overview
+            } else {
+                Divider().padding(.horizontal, 16).padding(.top, 6)
+                keyRow.padding(.leading, 16).padding(.trailing, 8).padding(.top, 9)
+                if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
+                scrolling(rows).zIndex(1)
+            }
+            if let v = watch.newer { button(.update) { Label(watch.installing ? "Verifying update…" : "Install \(v) and restart", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
+            button(.feedback) { Text("Report an issue or suggest an idea") }
+                .buttonStyle(SoftButton()).font(.system(size: 12)).padding(.leading, 8)
             footer.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 9)
-        }.font(.system(size: 13)).background(Ground(color: NSColor(p.ground), dark: p.finish.isDark)).animation(settle, value: state.key).animation(settle, value: state.day)
+        }.font(.system(size: 13)).animation(settle, value: state.key).animation(settle, value: state.day)
     }
 
     // MARK: the top
@@ -98,29 +143,78 @@ struct MenuBody: View {
     static func sunk(_ f: Finish, _ g: Rag) -> Bool { f == .rust && g != .green }
 
     private var senses: some View {
-        let s = state.shown, now = state.users(s), last = watch.today.users(s).first
+        let s = state.shown, now = state.users(s)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 ForEach(MenuState.senses, id: \.self) { x in
                     // Filled means happening now. An app that may follow the keyboard can do so all day, so that one only turns bright.
-                    let using = !state.users(x).isEmpty, filled = using && x != .keyboard, spot = MenuState.Spot.sense(x)
+                    let using = state.can(x) && !state.users(x).isEmpty, filled = using && x != .keyboard, spot = MenuState.Spot.sense(x)
                     Button { state.click(spot) } label: {
-                        SenseMark(sense: x).stroke(filled ? p.ground : using || x == s ? p.ink : p.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)).frame(width: 15, height: 15).frame(width: 26, height: 26)
-                            .background(filled ? p.ink : x == s ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
+                        SenseMark(sense: x).stroke(filled ? p.ground : using || x == state.sense ? p.ink : p.quiet, style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)).frame(width: 15, height: 15).frame(width: 26, height: 26)
+                            .background(filled ? p.ink : x == state.sense ? p.wash : .clear, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle())
                     }.buttonStyle(.plain).overlay(ring(spot, 7).padding(-1)).onHover { state.point(at: $0 ? spot : nil) }
-                        .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == s ? .isSelected : []).offers({ state.offer(spot) }, facts: { state.facts(spot) }) { state.anchor(spot, $0) }
+                        .accessibilityLabel(state.says(spot)).accessibilityAddTraits(x == state.sense ? .isSelected : []).offers({ state.offer(spot) }, facts: { state.facts(spot) }) { state.anchor(spot, $0) }
                 }
                 Button { state.click(.who) } label: {
                     HStack(spacing: 4) {
-                        Text(state.sentence(s)).font(.system(size: 12.5)).lineLimit(1).truncationMode(.tail).minimumScaleFactor(0.88).layoutPriority(1); Spacer(minLength: 0)
-                        Text(now.isEmpty ? last.map { MenuState.clock($0.when) } ?? "" : s == .keyboard ? "" : "now").font(.system(size: 12)).foregroundStyle(p.quiet).monospacedDigit().fixedSize()
+                        if !state.active.isEmpty { Circle().fill(p.heavy).frame(width: 6, height: 6) }
+                        Text(state.accessTitle).font(.system(size: 12.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
+                        Spacer(minLength: 0)
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(p.quiet).rotationEffect(.degrees(state.day ? 90 : 0)).frame(width: 11)
                     }.frame(height: 26).contentShape(Rectangle())
-                }.buttonStyle(SoftButton(full: true, height: 26, inset: 5)).overlay(ring(.who, 7)).accessibilityLabel(state.says(.who)).accessibilityHint(state.day ? "Closes the list" : "Shows everyone who used it today")
-            }.frame(height: 32)
-            if state.day { today(s, now).padding(.horizontal, 10).padding(.vertical, 5).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.top, 4).padding(.bottom, 6).transition(.opacity) }
+                }.buttonStyle(SoftButton(full: true, height: 26, inset: 5)).overlay(ring(.who, 7)).accessibilityLabel(state.says(.who)).accessibilityHint(state.day ? "Closes the list" : "Shows active apps and recent access")
+            }.frame(height: 34).padding(.horizontal, 4).background(p.wash, in: RoundedRectangle(cornerRadius: 9))
+            if state.day {
+                if state.sense == nil { accessList }
+                else { today(s, now).padding(.horizontal, 10).padding(.vertical, 5) }
+            }
         }
     }
+    private var accessList: some View {
+        let live = state.active
+        let recent = watch.today.items.filter { $0.uses != .keyboard && !live.contains($0.app) }.sorted { $0.last > $1.last }
+        let allowed = Set(state.users(.keyboard).map(\.app)).sorted()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
+                if !watch.privacyWorks { Text("Live monitoring unavailable").foregroundStyle(p.quiet) }
+                else if live.isEmpty { Text("No active capture detected").foregroundStyle(p.quiet) }
+                ForEach(live, id: \.self) { name in
+                    let uses = watch.access.filter { $0.app == name && $0.uses != .keyboard }
+                    accessRow(name, uses.map { $0.uses.rawValue.capitalized }.sorted().joined(separator: " · "), uses.first?.uses ?? .screen, true)
+                }
+                if !allowed.isEmpty {
+                    Divider()
+                    Text("Keyboard and mouse · permission only").foregroundStyle(p.quiet)
+                    ForEach(allowed, id: \.self) { name in accessRow(name, "Allowed", .keyboard, false) }
+                }
+                if !recent.isEmpty {
+                    Divider()
+                    Text("Earlier today").foregroundStyle(p.quiet)
+                    ForEach(recent) { d in accessRow(d.app, d.uses.rawValue.capitalized + " · " + MenuState.clock(d.when), d.uses, false) }
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 10)
+        }.frame(height: min(206, CGFloat(48 * live.count + 48 * allowed.count + 48 * recent.count + 52)))
+         .font(.system(size: 12))
+    }
+
+    private func accessRow(_ name: String, _ detail: String, _ target: Sense, _ live: Bool) -> some View {
+        HStack(spacing: 9) {
+            AppPicture(path: state.path(name), size: 25)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    Text(name).lineLimit(1).fontWeight(.medium)
+                    if Privacy.isAI(name) { AITag() }
+                }
+                Text(detail).foregroundStyle(p.quiet).font(.system(size: 11.5))
+            }
+            Spacer(minLength: 0)
+            if live { Text("Now").foregroundStyle(p.heavy) }
+            Button { NSWorkspace.shared.open(target.settings) } label: {
+                Image(systemName: "gearshape").frame(width: 24, height: 24).background(p.wash, in: Circle())
+            }.buttonStyle(.plain).accessibilityLabel("Open " + target.rawValue + " settings for " + name)
+        }.accessibilityElement(children: .contain)
+    }
+
     /// Everyone who used it today, when someone opens it. Whoever is using it now comes first.
     private func today(_ s: Sense, _ now: [Access]) -> some View {
         let l = state.day(s), names = Set(now.map(\.app))
@@ -150,7 +244,7 @@ struct MenuBody: View {
     // MARK: the list
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = (NSScreen.main?.visibleFrame.height ?? 900) - 300
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0))
         if h > room { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: room).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }
     private func list(_ rows: [MenuState.Row], _ h: Double) -> some View {

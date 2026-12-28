@@ -1,8 +1,11 @@
 # Documentation
 
+[Shipped and planned](ROADMAP.md) · [Release notes](../CHANGELOG.md)
+
 **Using it**
 - [Guide](GUIDE.md): the menu, notices, console, sounds, settings and the terminal
 - [Privacy](PRIVACY.md): what it keeps, where, and the only times it uses the internet
+- [Session reporting and local models](HEALTH.md)
 - [For AI agents](AGENTS.md): connecting one, taking turns, and who decides
 
 **Changing it**

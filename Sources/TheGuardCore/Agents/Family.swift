@@ -74,6 +74,32 @@ public struct Family: Equatable, Sendable {
 /// Programs of another user can be counted but not measured. All of it still counts as memory in use, so it can never be given away twice.
 public final class Families: @unchecked Sendable {
     private let lock = NSLock()
+    // Surviving helpers are observations only. Never put them back in roots or grant control.
+    public struct Survivor: Identifiable, Sendable, Equatable {
+        public var id: UInt64 { process.id }
+        public let agent: String, since: Int
+        public var process: Kin
+        public var cpu: Double?
+        fileprivate var ticks: UInt64, at: UInt64
+    }
+    private var survivors: [UInt64: Survivor] = [:]
+    public var remaining: [Survivor] {
+        lock.lock(); defer { lock.unlock() }
+        return survivors.values.sorted { $0.process.bytes > $1.process.bytes }
+    }
+    private func refreshSurvivors() {
+        let now = mach_absolute_time()
+        for (id, var row) in survivors {
+            let k = row.process
+            guard let u = Self.unique(k.pid), u.id == id, let b = Self.short(k.pid), b.pbsi_uid == getuid(),
+                  Processes.startTime(k.pid) == k.start else { survivors[id] = nil; continue }
+            let cost = Self.cost(k.pid)
+            guard Self.number(k.pid) == id else { survivors[id] = nil; continue }
+            row.process.bytes = cost.bytes
+            row.cpu = now > row.at && cost.time >= row.ticks && cost.bytes > 0 ? Double(cost.time - row.ticks) * 100 / Double(now - row.at) : nil
+            row.at = now; row.ticks = cost.time; survivors[id] = row
+        }
+    }
     private var roots: [UInt64: AgentID] = [:], owner: [UInt64: UInt64] = [:], missed: [UInt64: Int] = [:], paths: [UInt64: (Int32, String)] = [:], line: Set<UInt64> = []
     private var busy: [UInt64: UInt64] = [:], timed: UInt64 = 0
     private var watching: Set<UInt64> = [], queue: Int32 = -1
@@ -125,8 +151,14 @@ public final class Families: @unchecked Sendable {
         } else if asking == .looks { return AgentID(id: chain[i].id, pid: chain[i].pid, name: Self.name(chain[i], app: app), isApp: app) }
         let k = chain[i], n = bare ? Self.typed : Self.name(k, app: app), twins = roots.values.filter { $0.name == n || $0.name.hasPrefix(n + " (") }
         let a = AgentID(id: k.id, pid: k.pid, name: n + (twins.isEmpty ? "" : " (\(k.pid))"), isApp: app)
-        roots[a.id] = a; for x in chain[...i] { owner[x.id] = a.id }; if connects { line.formUnion(chain[..<i].map(\.id)) }
-        follow([(k.pid, k.id)]); return a
+        remember(a, chain: chain[...i]); if connects { line.formUnion(chain[..<i].map(\.id)) }
+        return a
+    }
+    // Called with the family lock held. Also lets tests register a synthetic parent directly.
+    func remember(_ a: AgentID, chain: ArraySlice<Kin>) {
+        roots[a.id] = a; owner[a.id] = a.id
+        for x in chain { owner[x.id] = a.id }
+        follow([(a.pid, a.id)])
     }
     static let typed = "A terminal command"
     /// Who a process belongs to, by itself or by what really started it.
@@ -187,6 +219,7 @@ public final class Families: @unchecked Sendable {
     /// Every agent still running, and all it started. Only asks the system: no files, no other programs.
     public func sample() -> [UInt64: Family] {
         lock.lock(); defer { lock.unlock() }
+        if !survivors.isEmpty { refreshSurvivors() }
         guard !roots.isEmpty else { return [:] }
         var pids = [Int32](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 128)
         let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size))
@@ -214,7 +247,12 @@ public final class Families: @unchecked Sendable {
         for id in owner.keys where !live.contains(id) { missed[id, default: 0] += 1; if missed[id]! > 2 { owner[id] = nil; missed[id] = nil; line.remove(id) } }
         paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
         // An agent that has closed answers for nothing any more, even if something it started is still here, and frozen. A launcher that only stepped aside still has its line to us.
-        for (id, a) in roots where !live.contains(id) && out[id]?.contains(where: \.kept) != true && Self.unique(a.pid)?.id != id { roots[id] = nil; owner = owner.filter { $0.value != id } }
+        for (id, a) in roots where !live.contains(id) && out[id]?.contains(where: \.kept) != true && Self.unique(a.pid)?.id != id {
+            for k in out[id] ?? [] where !k.own && !k.kept && k.uid == getuid() && k.start > 0 && survivors.count < 256 {
+                survivors[k.id] = Survivor(agent: a.name, since: Desk.uptime(), process: k, ticks: spent[k.id] ?? 0, at: mach_absolute_time())
+            }
+            roots[id] = nil; owner = owner.filter { $0.value != id }
+        }
         follow(fresh)
         // Work done since the last look. Two looks at almost the same moment would say nothing, so the older one is kept.
         let at = mach_absolute_time(), span = Double(at - timed), old = busy, known = timed > 0; var loads: [UInt64: Double] = [:]

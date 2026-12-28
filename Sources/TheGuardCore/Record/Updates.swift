@@ -4,6 +4,10 @@ import Foundation
 public enum Updates {
     public static let page = URL(string: "https://github.com/michaeljabbour/theguard/releases/latest")!, home = URL(string: "https://github.com/michaeljabbour/theguard")!
     static let source = URL(string: "https://api.github.com/repos/michaeljabbour/theguard/releases/latest")!
+    /// Reserve the interval before going online, including failed attempts.
+    public static func due(last: Double, now: Double) -> Bool {
+        last <= 0 || last > now || now - last >= 86_400
+    }
     public static func isNewer(_ a: String, than b: String) -> Bool {
         func n(_ s: String) -> [Int]? { let p = s.drop { $0 == "v" }.split(separator: ".").map { Int($0) }; return p.isEmpty || p.contains(nil) ? nil : p.map { $0! } }
         guard let x = n(a), let y = n(b) else { return false }

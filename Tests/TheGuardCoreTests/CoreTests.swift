@@ -501,6 +501,26 @@ final class WordsAndTonesTests: XCTestCase {
         XCTAssertEqual(r.process, "Example"); XCTAssertEqual(r.summary, "Kernel tag check fault")
         XCTAssertNil(PanicReport.parse("{}", file: "f", date: Date()))
     }
+    func testRapidSweepsHaveHeadroomAndNoLongQueue() {
+        var sweep = StringSweep()
+        let notes = PluckedString.notes.map { PluckedString.samples(hz: $0) }
+        var mix = [Float](repeating: 0, count: Int(5 * PluckedString.rate))
+        var hits = 0
+        for frame in 0..<120 {
+            let t = Double(frame) / 60
+            for j in notes.indices {
+                let i = frame % 2 == 0 ? j : notes.count - j - 1
+                guard let strike = sweep.strike(note: i, force: 1, now: t) else { continue }
+                XCTAssertLessThan(strike.delay, 0.101)
+                let start = Int((t + strike.delay) * PluckedString.rate)
+                for k in notes[i].indices { mix[start+k] += Float(strike.gain) * notes[i][k] }
+                hits += 1
+            }
+        }
+        XCTAssertTrue((60...72).contains(hits))
+        XCTAssertLessThan(mix.map(abs).max()!, 0.55)
+        XCTAssertEqual(sweep.strike(note: 0, force: 1, now: 6)!.gain, 0.26, accuracy: 0.001)
+    }
     /// Starts and ends at nothing, never clips, falls away steadily, and is within five cents of its note.
     func testAPluckedStringIsCleanInTuneAndDiesAway() {
         for hz in PluckedString.notes { for take in 0..<2 {

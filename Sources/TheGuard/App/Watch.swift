@@ -17,8 +17,34 @@ import TheGuardCore
     private var met: Set<String> = [], told: [String: Date] = [:]
     var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
     @Published var today = DayLog()
+    @Published var remaining: [Families.Survivor] = []
+    @Published var families: [Family] = []
+    var expectedHelpers = Set<UInt64>()
     @Published var agents = AgentsState()
     var turns: TurnTaking?                          // set in start(), so demos have none
+    @Published var installing = false
+    var restart: () -> Void = {}
+    func installUpdate() {
+        guard !demo, !installing, let version = newer else { return }
+        installing = true
+        Task {
+            do {
+                let app = Bundle.main.bundleURL
+                let candidate = try await MacRelease.prepare(version: version, mine: Self.version, app: app)
+                try MacRelease.replace(app, with: candidate)
+                restart()
+            } catch {
+                installing = false
+                let alert = NSAlert()
+                alert.messageText = "Couldn’t install TheGuard " + version
+                alert.informativeText = error.localizedDescription
+                alert.addButton(withTitle: "Close")
+                alert.addButton(withTitle: "View release")
+                NSApp.activate(ignoringOtherApps: true)
+                if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(Updates.page) }
+            }
+        }
+    }
     @Published var newer: String?                   // a version that can be downloaded
     static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
     private var updates: NSBackgroundActivityScheduler?
@@ -45,6 +71,7 @@ import TheGuardCore
 
     let demo: Bool
     let folder: URL
+    var openAgents: () -> Void = {}
     var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
     var policy = Policy()
@@ -84,7 +111,16 @@ import TheGuardCore
         let s = sensors, eyes = eyes, kin = turns!.desk.families, look: @Sendable () -> Void = { [weak self] in
             let r = s.read(who: eyes.open), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
             let f = kin.sample(), used = Families.usedMB()      // free when no agent is known
-            Task { @MainActor in self?.gpuShare = share; self?.take(r, gpuPid: g); self?.measured(r, f, used) }
+            let remaining = kin.remaining
+            Task { @MainActor in
+                if let self {
+                    let visible = Prefs.agentsShare ? remaining : []
+                    if self.remaining != visible { self.remaining = visible }
+                    self.expectedHelpers.formIntersection(remaining.map(\.id))
+                    let live = Prefs.agentsShare ? f.values.sorted { $0.agent.id < $1.agent.id } : []
+                    if self.families != live { self.families = live }
+                }
+                self?.gpuShare = share; self?.take(r, gpuPid: g); self?.measured(r, f, used) }
         }
         let t = DispatchSource.makeTimerSource(queue: lane)
         t.setEventHandler(handler: look); timer = t; pace(); t.resume()
@@ -123,11 +159,25 @@ import TheGuardCore
         }, stuck: { [weak self] in Task { @MainActor in if Prefs.captureCheck { self?.show(.capture, Words.captureStuck) } } }, working: { [weak self] ok in Task { @MainActor in self?.privacyWorks = ok; if !ok { self?.using = []; self?.display() }; self?.saveAccess(); self?.saveToday() } })
         privacy?.start()
         reportLastCrash()
-        // Once a day, whenever macOS finds it convenient. The answer only ever appears as a line in the menu.
-        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 86_400; u.tolerance = 21_600; u.qualityOfService = .background
-        u.schedule { done in Task { @MainActor in if Prefs.updates { _ = await self.checkForUpdates() }; await self.feedback.daily(); done(.finished) } }; updates = u
+        if Prefs.updates {
+            if let version = Prefs.d.string(forKey: "availableVersion"), Updates.isNewer(version, than: Self.version) { newer = version }
+            Task { await self.checkIfDue() }
+        }
+        var nextFeedback = Date().addingTimeInterval(86400)
+        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 12 * 3600; u.tolerance = 300; u.qualityOfService = .background
+        u.schedule { done in Task { @MainActor in await self.checkIfDue(); if Date() >= nextFeedback { nextFeedback = Date().addingTimeInterval(86400); await self.feedback.daily() }; done(.finished) } }; updates = u
     }
-    func checkForUpdates() async -> Updates.Answer { let a = await Updates.check(Self.version); if case .newer(let v) = a { newer = v } else if a == .current { newer = nil }; return a }
+    private func checkIfDue() async {
+        guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
+        _ = await checkForUpdates()
+    }
+    func checkForUpdates() async -> Updates.Answer {
+        Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastVersionCheck")
+        let answer = await Updates.check(Self.version)
+        if case .newer(let v) = answer { newer = v } else if answer == .current { newer = nil }
+        Prefs.d.set(newer, forKey: "availableVersion")
+        return answer
+    }
     /// For the fire drill: the real emergency path, but only ever allowed to touch one throwaway program.
     private var only: Int32?
     func forgetRefusals() { said = [:] }

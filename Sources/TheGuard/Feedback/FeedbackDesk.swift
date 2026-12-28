@@ -7,11 +7,35 @@ import TheGuardCore
     enum Tab: Hashable { case new, yours }
     enum Looking { case idle, asking, unreachable }
     @Published var showing = false
+    @Published var atMenu = false
+    var presentAtMenu: (() -> Void)?
+    var dismissMenu: (() -> Void)?
+    func beginAtMenu() {
+        guard let presentAtMenu else { begin(); return }
+        browserFailed = false; tab = .new; preview = false
+        atMenu = true; showing = true; presentAtMenu(); look()
+    }
     @Published var tab = Tab.new
     @Published var kind = FeedbackKind.problem
     @Published var text = "" { didSet { if text != oldValue { same = Feedback.alike(text, issues).first } } }
     @Published var system = true
     /// Read once, when it's switched on, so what was shown is still what goes a few minutes later.
+    @Published private(set) var weekly: String?
+    private var weekTask: Task<Void, Never>?
+    @Published var week = false {
+        didSet {
+            weekTask?.cancel(); weekly = nil
+            guard week else { return }
+            let recorder = watch?.recorder
+            weekTask = Task { [weak self] in
+                let summary = await Task.detached(priority: .utility) {
+                    Weekly.summary(recorder?.samples(since: Date().addingTimeInterval(-604800)) ?? [])
+                }.value
+                if !Task.isCancelled { self?.weekly = summary }
+            }
+        }
+    }
+    var preparing: Bool { week && weekly == nil }
     @Published var hour = false { didSet { if hour != oldValue { past = hour ? Feedback.hour(watch?.recorder?.samples(since: Date().addingTimeInterval(-3600)) ?? []) : nil } } }
     @Published var preview = false                       // showing word for word what goes
     @Published private(set) var reading: String?         // the code of an agent's report being read
@@ -19,40 +43,54 @@ import TheGuardCore
     @Published private(set) var book = FeedbackBook()
     @Published private(set) var looking = Looking.idle
 
+    @Published var browserFailed = false
     private weak var watch: Watch?
-    private let demo: Bool, file: URL?, github: GitHub, open: (URL) -> Void
+    private let demo: Bool, file: URL?, github: GitHub, launch: (URL) -> Bool
     private let disk = DispatchQueue(label: "theguard.feedback", qos: .utility)
     private var issues: [GitHubIssue] = [], asked = Date.distantPast, code = Feedback.code(), mine: (FeedbackKind, String)?, past: String?
 
     /// `github` and `open` are replaced in tests, so nothing there can reach GitHub.
-    init(_ w: Watch, github: GitHub = GitHub(), open: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }) {
+    init(_ w: Watch, github: GitHub = GitHub(), open: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         watch = w; demo = w.demo; file = w.demo ? nil : w.folder.appendingPathComponent("feedback.json")
-        self.github = w.demo ? GitHub { _ in nil } : github; self.open = w.demo ? { _ in } : open
+        self.github = w.demo ? GitHub { _ in nil } : github; self.launch = w.demo ? { _ in true } : open
         if let file, let d = try? Data(contentsOf: file), let b = try? JSONDecoder().decode(FeedbackBook.self, from: d) { book = b }
     }
 
     // MARK: writing
 
     var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var systemLine: String { demo ? "TheGuard 0.5.0, macOS 15.2, 16 GB" : Feedback.system(version: Watch.version) }
+    var systemLine: String { demo ? "TheGuard 0.5.1, macOS 15.2, 16 GB" : Feedback.system(version: Watch.version) }
     /// Exactly what goes, as it fits. The page is made from this and so is the preview.
     var note: FeedbackNote {
-        FeedbackNote(kind: kind, text: text, system: system ? systemLine : nil, hour: past, agent: reading.flatMap { book[$0]?.note.agent }, code: reading ?? code).fitted
+        let details = [system ? systemLine : nil, weekly].compactMap { $0 }.joined(separator: "\n\n")
+        return FeedbackNote(kind: kind, text: text, system: details.isEmpty ? nil : details, hour: past, agent: reading.flatMap { book[$0]?.note.agent }, code: reading ?? code).fitted
     }
     func begin(about a: AlertItem? = nil) {
         if let a, empty { text = a.plainly + ": " }
-        tab = .new; preview = false; appear()
+        browserFailed = false; tab = .new; preview = false; appear()
     }
     func showYours() { tab = .yours; appear() }
     private func appear() { watch?.openFeedback(); showing = true; look() }
-    func close() { showing = false; preview = false; if reading != nil { putBack() } }
+    func close() {
+        let dismiss = atMenu
+        week = false; atMenu = false; showing = false; preview = false
+        if reading != nil { putBack() }
+        if dismiss { dismissMenu?() }
+    }
 
     /// Opens GitHub with everything filled in. The person sends it there.
+    @discardableResult private func open(_ url: URL) -> Bool {
+        browserFailed = !GitHub.mayOpen(url) || !launch(url)
+        return !browserFailed
+    }
     func send() {
-        guard !empty else { return }; let n = note
-        book.add(FeedbackReport(n)); save(); open(n.address)
+        guard !empty, !preparing else { return }
+        if week && !preview { preview = true; return }
+        let n = note
+        guard open(n.address) else { return }
+        book.add(FeedbackReport(n)); save()
         if reading != nil { putBack() } else { text = ""; kind = .problem; code = Feedback.code() }
-        hour = false; preview = false; tab = .yours; asked = .distantPast        // so coming back asks at once
+        week = false; hour = false; preview = false; tab = .yours; asked = .distantPast        // so coming back asks at once
     }
     func again(_ r: FeedbackReport) { open(r.note.address); asked = .distantPast }
     func see(_ r: FeedbackReport) { if let n = r.number { open(GitHub.page(n)) } }
@@ -75,7 +113,7 @@ import TheGuardCore
     func read(_ code: String) {
         guard let r = book[code] else { return }
         if reading == nil { mine = (kind, text) }
-        reading = code; kind = r.note.kind; text = r.note.text; system = true; hour = false; begin()
+        week = false; reading = code; kind = r.note.kind; text = r.note.text; system = true; hour = false; begin()
     }
     func decline(_ code: String) { book.decline(code); save(); watch?.note("You chose not to send a report"); if reading == code { putBack(); tab = .yours } }
     private func putBack() { reading = nil; (kind, text) = mine ?? (.problem, ""); mine = nil }

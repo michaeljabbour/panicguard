@@ -121,6 +121,42 @@ import XCTest
         let v = RightClick.V(); v.offer = { m.offer(.app("Music")) }; m.anchor(.app("Music"), v); var shown: [String] = []; RightClick.V.instead = { shown = $0.items.compactMap { $0.representedObject as? String } }
         m.cursor = .app("Music"); XCTAssertTrue(m.press(.more)); XCTAssertEqual(shown, ActionTable[.line].more.map(\.rawValue))
     }
+    func testHeatClickOpensDetails() {
+        let (_, m) = menu(.calm)
+        let view = RightClick.V()
+        view.offer = { m.offer(.heat) }
+        view.facts = { m.facts(.heat) }
+        m.anchor(.heat, view)
+        var titles = [String]()
+        RightClick.V.instead = { titles.append($0.items.first?.title ?? "") }
+        m.click(.heat)
+        m.cursor = .heat
+        XCTAssertTrue(m.press(.enter))
+        XCTAssertEqual(titles.count, 2)
+        XCTAssertTrue(titles.allSatisfy { $0.contains("thermal state") })
+    }
+    func testReportFitsBesideMenusOnEitherDisplayEdge() {
+        let screen = NSRect(x: -1440, y: 40, width: 1440, height: 820)
+        for x in [screen.minX, screen.maxX - 330] {
+            for y in [screen.minY, screen.maxY - 460] {
+                let anchor = NSRect(x: x, y: y, width: 330, height: 460)
+                let frame = AppDelegate.reportRect(beside: anchor, on: screen)
+                XCTAssertTrue(screen.contains(frame))
+                XCTAssertFalse(frame.intersects(anchor))
+            }
+        }
+    }
+    func testPressureAndReportStayInMenu() {
+        let (w, m) = menu(.calm)
+        var console = false, shown = false, closed = false
+        w.openFeedback = { console = true }
+        w.feedback.presentAtMenu = { shown = true }
+        w.feedback.dismissMenu = { closed = true }
+        m.click(.ai); XCTAssertTrue(m.ai); XCTAssertTrue(m.spots().contains(.agents))
+        _ = m.press(.escape); XCTAssertFalse(m.ai)
+        m.click(.feedback); XCTAssertTrue(shown); XCTAssertFalse(console)
+        w.feedback.close(); XCTAssertTrue(closed)
+    }
     func testEscapeLowersFirstThenCloses() { let (w, m) = menu(.strain); var closed = 0; m.close = { closed += 1 }; m.key = true; w.open = "Music"; _ = m.press(.escape); XCTAssertFalse(m.key); XCTAssertNil(w.open); XCTAssertEqual(closed, 0); _ = m.press(.escape); XCTAssertEqual(closed, 1) }
 }
 

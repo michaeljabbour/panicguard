@@ -4,14 +4,14 @@ use crate::state::Act;
 use eframe::egui::{IconData, Theme, ViewportBuilder, ViewportCommand as Cmd};
 use std::{sync::{Mutex, OnceLock}, time::Duration};
 
-struct Window { ui: Ui, which: Which, at: Option<[i32; 4]>, /** Someone asked for it, so it may have the keyboard. */ wants: bool, tall: f32, frames: u32, held: bool, linked: bool, raw: Option<Arc<winit::window::Window>>, spot: Option<Spot>, page: Arc<Mutex<Option<String>>>, close: Arc<Mutex<bool>>, asked: Option<std::sync::mpsc::Receiver<(Option<bool>, bool)>> }
+struct Window { expanded: bool, ui: Ui, which: Which, at: Option<[i32; 4]>, /** Someone asked for it, so it may have the keyboard. */ wants: bool, tall: f32, frames: u32, held: bool, linked: bool, raw: Option<Arc<winit::window::Window>>, spot: Option<Spot>, page: Arc<Mutex<Option<String>>>, close: Arc<Mutex<bool>>, asked: Option<std::sync::mpsc::Receiver<(Option<bool>, bool)>> }
 /// Where the panel hangs from: beside the icon, above it when that is near the bottom of the screen.
-#[derive(Clone, Copy, Debug, PartialEq)] pub struct Spot { right: i32, edge: i32, rises: bool, pub limit: f32 }
+#[derive(Clone, Copy, Debug, PartialEq)] pub struct Spot { left: i32, right: i32, edge: i32, rises: bool, pub limit: f32 }
 /// `screen` is left, top, width, height in the screen's own pixels, and so is the icon.
 pub fn spot(icon: Option<[i32; 4]>, screen: [i32; 4], scale: f64, os: Os) -> Spot {
     let px = |x: f64| (x * scale) as i32; let [l, t, w, h] = screen; let gap = px(12.0); let icon = icon.filter(|i| i[0] >= l && i[0] < l + w && i[1] >= t && i[1] < t + h && (i[0], i[1]) != (l, t));
     let rises = icon.map_or(os == Os::Windows, |i| i[1] + i[3] / 2 > t + h / 2); let edge = match icon { Some(i) if rises => i[1] - gap, Some(i) => i[1] + i[3].max(px(20.0)) + gap, None if rises => t + h - px(60.0), None => t + px(42.0) };
-    let half = px(158.0); let right = icon.map_or(l + w - gap, |i| i[0] + i[2] / 2 + half).clamp(l + 2 * half + gap, (l + w - gap).max(l + 2 * half + gap)); Spot { right, edge, rises, limit: ((if rises { edge - t } else { t + h - edge } - gap) as f64 / scale) as f32 }
+    let half = px(158.0); let right = icon.map_or(l + w - gap, |i| i[0] + i[2] / 2 + half).clamp(l + 2 * half + gap, (l + w - gap).max(l + 2 * half + gap)); Spot { left: l + gap, right, edge, rises, limit: ((if rises { edge - t } else { t + h - edge } - gap) as f64 / scale) as f32 }
 }
 impl Spot { pub fn corner(&self, wide: i32, tall: i32) -> (i32, i32) { (self.right - wide, if self.rises { self.edge - tall } else { self.edge }) } }
 
@@ -21,8 +21,8 @@ impl Window {
     fn place(&mut self, ctx: &egui::Context) {
         let Some(w) = self.raw.clone() else { return }; let spot = *self.spot.get_or_insert_with(|| {
             let of = |m: &winit::monitor::MonitorHandle| { let (p, s) = (m.position(), m.size()); [p.x, p.y, s.width as i32, s.height as i32] }; let all: Vec<_> = w.available_monitors().collect();
-            let mut s = { let m = self.at.and_then(|a| all.iter().find(|m| { let s = of(m); a[0] >= s[0] && a[0] < s[0] + s[2] && a[1] >= s[1] && a[1] < s[1] + s[3] }).cloned()).or(w.primary_monitor()).or(all.first().cloned()); m.map_or(Spot { right: 1200, edge: 60, rises: false, limit: 700.0 }, |m| spot(self.at, of(&m), m.scale_factor(), Os::HERE)) }; if self.which == Which::Notices { s.right += (4.0 * w.scale_factor()) as i32 } s });      // its cards stand a little inside it
-        self.ui.limit = spot.limit; let k = ctx.pixels_per_point(); let (wide, tall) = ((room(self.which).0 * k).round() as i32, (self.tall * k).round() as i32); let (x, y) = spot.corner(wide, tall); if spot.rises { w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); } ctx.send_viewport_cmd(Cmd::InnerSize(vec2(room(self.which).0, self.tall))); if !spot.rises { w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); }
+            let mut s = { let m = self.at.and_then(|a| all.iter().find(|m| { let s = of(m); a[0] >= s[0] && a[0] < s[0] + s[2] && a[1] >= s[1] && a[1] < s[1] + s[3] }).cloned()).or(w.primary_monitor()).or(all.first().cloned()); m.map_or(Spot { left: 0, right: 1200, edge: 60, rises: false, limit: 700.0 }, |m| spot(self.at, of(&m), m.scale_factor(), Os::HERE)) }; if self.which == Which::Notices { s.right += (4.0 * w.scale_factor()) as i32 } s });      // its cards stand a little inside it
+        let width = if self.which == Which::Panel && self.ui.feedback.open { 746. } else { room(self.which).0 }; self.ui.limit = spot.limit; let k = ctx.pixels_per_point(); let (wide, tall) = ((width * k).round() as i32, (self.tall * k).round() as i32); let (x, y) = spot.corner(wide, tall); let x = if self.ui.feedback.open { x.max(spot.left) } else { x }; if spot.rises { w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); } ctx.send_viewport_cmd(Cmd::InnerSize(vec2(width, self.tall))); if !spot.rises { w.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); }
     }
 }
 impl eframe::App for Window {
@@ -32,10 +32,10 @@ impl eframe::App for Window {
         if let Some(p) = self.page.lock().unwrap().take() { if self.which == Which::Notices { self.ui.notices.earlier = p == "earlier"; self.ui.notices.focus = true } else if let Some(w) = p.strip_prefix("feedback ") { self.ui.open_feedback(w) } else { self.ui.console.tab = match wire::which("console", &p) { Which::Console(t) => Some(t), _ => None } } ctx.send_viewport_cmd(Cmd::Minimized(false)); ctx.send_viewport_cmd(Cmd::Focus); self.wants = true }
         self.ui.frame(ui, self.which);
         let focus = ctx.input(|i| i.viewport().focused);
-        if focus == Some(true) && !self.held { self.held = true; self.wishes(&ctx); self.ui.look_again() } else if focus == Some(false) && self.held { self.held = false; self.ui.notices.earlier = false; if self.which == Which::Panel && self.ui.next.is_none() && std::env::var_os("THEGUARD_STAY").is_none() { self.ui.close = true } }
+        if focus == Some(true) && !self.held { self.held = true; self.wishes(&ctx); self.ui.look_again() } else if focus == Some(false) && self.held { self.held = false; self.ui.notices.earlier = false; if self.which == Which::Panel && !self.ui.feedback.open && self.ui.next.is_none() && std::env::var_os("THEGUARD_STAY").is_none() { self.ui.close = true } }
         if let Some((d, s)) = self.asked.as_ref().and_then(|r| r.try_recv().ok()) { self.asked = None; if self.ui.dark != d || self.ui.still != s { self.ui.dark = d; self.ui.still = s; ctx.request_repaint() } }
         let theme = if self.ui.finish == Finish::Stone { Theme::Light } else { Theme::Dark }; if ctx.theme() != theme { ctx.set_theme(theme) }
-        if self.hangs() && (self.ui.height - self.tall).abs() > 0.5 { self.tall = self.ui.height; self.place(&ctx); ctx.request_repaint() }
+        if self.hangs() && ((self.ui.height - self.tall).abs() > 0.5 || (self.which == Which::Panel && self.ui.feedback.open != self.expanded)) { self.expanded = self.ui.feedback.open; self.tall = self.ui.height; self.place(&ctx); ctx.request_repaint() }
         if self.frames == 2 { if self.hangs() { self.place(&ctx) } ctx.send_viewport_cmd(Cmd::Visible(true)); if std::env::var_os("THEGUARD_STAY").is_none() && (self.which != Which::Notices || self.wants) { ctx.send_viewport_cmd(Cmd::Focus) } if self.linked      // a notice never takes the keyboard by itself
             { wire::say(&serde_json::json!({"shown": true})) } } else if self.frames < 2 { ctx.request_repaint() }
         if let Some(w) = self.ui.next.take() { if self.linked { wire::say_open(w); if self.which == Which::Notices {} else if self.which != Which::Panel || w != Which::Panel { self.ui.close = !matches!(self.which, Which::Console(_)) } } else { self.which = w; let (a, b) = room(w); ctx.send_viewport_cmd(Cmd::InnerSize(vec2(a, b))) } }
@@ -69,7 +69,7 @@ fn show(act: Arc<dyn Act>, which: Which, at: Option<[i32; 4]>, linked: bool, pag
     #[cfg(target_os = "linux")] if matches!(which, Which::Panel | Which::Notices) && std::env::var_os("DISPLAY").is_some_and(|d| !d.is_empty()) { o.event_loop_builder = Some(Box::new(|b| { use winit::platform::x11::EventLoopBuilderExtX11; b.with_x11(); })); }
     #[cfg(target_os = "macos")] { o.event_loop_builder = Some(Box::new(|b| { use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS}; b.with_activation_policy(ActivationPolicy::Accessory); })); }
     let r = eframe::run_native("TheGuard", o, Box::new(move |cc| { cc.egui_ctx.set_fonts(fonts); style(&cc.egui_ctx); ready(&cc.egui_ctx); let mut ui = Ui::new(act, Os::HERE); (ui.dark, ui.still) = (finish::dark(), finish::still()); if let Which::Console(t) = which { ui.console.tab = Some(t) }
-        Ok(Box::new(Window { ui, which, at, wants: false, tall: size.1, frames: 0, held: false, linked, raw: cc.winit_window().cloned(), spot: None, page, close, asked: None })) }));
+        Ok(Box::new(Window { expanded: false, ui, which, at, wants: false, tall: size.1, frames: 0, held: false, linked, raw: cc.winit_window().cloned(), spot: None, page, close, asked: None })) }));
     if let Err(e) = &r { eprintln!("No window here ({e}).") } r.is_ok()
 }
 pub fn style(ctx: &egui::Context) { ctx.options_mut(|o| { o.zoom_with_keyboard = false; o.input_options.max_double_click_delay = 0.35; }); ctx.global_style_mut(|s| { s.interaction.selectable_labels = false; s.spacing.scroll = egui::style::ScrollStyle::floating(); s.spacing.item_spacing = vec2(0.0, 0.0); }); }

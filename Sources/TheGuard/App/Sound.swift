@@ -55,35 +55,62 @@ import TheGuardCore
 
 /// A line can sound when it's touched. Off unless someone turns it on, and nothing is made until then.
 @MainActor enum LineSound {
-    private struct Voice { let player: AVAudioPlayer; var since = Date.distantPast }
-    private static var strings: [Int: [Voice]] = [:], making = false, played: [Int: Date] = [:]
-    static var on: Bool { Prefs.d.bool(forKey: "lineSound") }
-    /// Three takes of each note, made away from the main thread. With three, a note can ring on while it's played again.
-    static func prepare() {
-        guard on, strings.isEmpty, !making else { return }; making = true
-        Task.detached(priority: .userInitiated) {
-            let made = PluckedString.notes.map { hz in (0..<3).map { PluckedString.wav(PluckedString.samples(hz: hz, take: $0)) } }
-            await MainActor.run {
-                for (i, takes) in made.enumerated() { strings[i] = takes.compactMap { d in (try? AVAudioPlayer(data: d)).map { $0.prepareToPlay(); return Voice(player: $0) } } }
-                making = false; if on { hello() } else { rest() }
+    // All player creation, seeking and scheduling stays off the UI thread.
+    private final class Voices: @unchecked Sendable {
+        private let lane = DispatchQueue(label: "theguard.strings", qos: .userInitiated)
+        private var players = [[AVAudioPlayer]]()
+        private var index = Array(repeating: 0, count: PluckedString.notes.count)
+        func prepare() {
+            lane.async { [weak self] in
+                guard let self else { return }
+                for hz in PluckedString.notes {
+                    let samples = (0..<3).map { PluckedString.wav(PluckedString.samples(hz: hz, take: $0)) }
+                    let voices = (samples + samples).compactMap { try? AVAudioPlayer(data: $0) }
+                    voices.first?.prepareToPlay()
+                    self.players.append(voices)
+                }
+                Task { @MainActor [weak self] in
+                    if let self, strings === self, on { hello() }
+                }
+            }
+        }
+        func sound(_ note: Int, volume: Float, pan: Float, at time: Double) {
+            lane.async { [weak self] in
+                guard let self, !self.players[note].isEmpty else { return }
+                let delay = time - ProcessInfo.processInfo.systemUptime
+                guard delay > -0.09 else { return }
+                let voices = self.players[note], i = self.index[note]
+                let player = voices[i]
+                self.index[note] = (i + 1) % voices.count
+                player.volume = volume
+                player.pan = pan
+                if player.currentTime > 0 { player.currentTime = 0 }
+                if delay <= 0 { player.play() }
+                else { player.play(atTime: player.deviceCurrentTime + delay) }
             }
         }
     }
-    /// Nobody is looking at a line, so none can be touched. The next look makes them again.
-    static func rest() { strings = [:]; played = [:] }
+    private static var strings: Voices?, sweep = StringSweep()
+    static var on: Bool { Prefs.d.bool(forKey: "lineSound") }
+    static func prepare() {
+        guard on else { rest(); return }
+        guard strings == nil else { return }
+        strings = Voices()
+        strings?.prepare()
+    }
+    static func rest() { strings = nil; sweep = StringSweep(); greet = false }
     /// Switched on, it plays one note, so it's clear what was switched on.
-    static func turn(_ o: Bool) { Prefs.d.set(o, forKey: "lineSound"); if o { greet = true; if strings.isEmpty { prepare() } else { hello() } } else { rest() } }
+    static func turn(_ o: Bool) { Prefs.d.set(o, forKey: "lineSound"); if o { greet = true; if strings == nil { prepare() } else { hello() } } else { rest() } }
     private static var greet = false
     private static func hello() { guard greet else { return }; greet = false; strum([.init(id: "", at: 0.5, force: 0.8, width: 2.5)]) }
     /// A quick sweep is a strum: one string after another, the way a hand crosses them. The harder the pull, the louder.
     static func strum(_ slips: [LineModel.Slip]) {
-        guard on, !slips.isEmpty else { return }; guard !strings.isEmpty else { return prepare() }
-        let now = Date()
-        for (k, s) in slips.prefix(6).enumerated() {
-            let n = PluckedString.note(width: s.width); guard now.timeIntervalSince(played[n] ?? .distantPast) > 0.07, var v = strings[n], let i = v.indices.min(by: { v[$0].since < v[$1].since }) else { continue }
-            played[n] = now; v[i].since = now; strings[n] = v; let p = v[i].player
-            p.volume = Float(Prefs.volume * 0.5 * s.force); p.pan = Float((s.at - 0.5) * 0.6); p.currentTime = 0
-            if k == 0 { p.play() } else { p.play(atTime: p.deviceCurrentTime + Double(k) * 0.022) }
+        guard !slips.isEmpty, on else { return }; guard let strings else { return prepare() }
+        let now = ProcessInfo.processInfo.systemUptime
+        for s in slips {
+            let n = PluckedString.note(width: s.width)
+            guard let strike = sweep.strike(note: n, force: s.force, now: now) else { continue }
+            strings.sound(n, volume: Float(Prefs.volume * strike.gain), pan: Float((s.at - 0.5) * 0.32), at: now + strike.delay)
         }
     }
 }

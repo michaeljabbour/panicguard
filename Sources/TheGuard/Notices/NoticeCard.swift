@@ -119,7 +119,7 @@ struct AlertCard: View {
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .update = item.kind {
             Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).keyboardShortcut(.cancelAction)
-            Button("See what’s new") { NSWorkspace.shared.open(Updates.page); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
+            Button("Install and restart") { watch.installUpdate(); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
         } else if case .warning = item.kind {
             Button("Snooze for an hour") { watch.snooze(true); watch.dismiss(item.id) }.buttonStyle(PlainButton())
             ok

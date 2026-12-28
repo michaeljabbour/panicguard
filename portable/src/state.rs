@@ -69,6 +69,7 @@ pub struct SignalNote {
 }
 #[derive(Clone, Debug, Default)]
 pub struct AgentsState {
+    pub families: Vec<String>,
     pub sharing: bool, pub room_mb: u64, pub kept_free_mb: u64,
     /* decisions: newest first */ pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
     pub more: usize, pub settled: usize,                 // `more`: signals not shown. `settled`: small ones today

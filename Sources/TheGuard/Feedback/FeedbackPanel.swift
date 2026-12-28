@@ -1,7 +1,7 @@
 import SwiftUI
 import TheGuardCore
 
-/// Write it here, send it on GitHub, and see here what came of it. It opens over the console, under its button.
+/// Write it here, send it on GitHub, and see here what came of it. Presented at the menu bar or over the console.
 struct FeedbackPanel: View {
     @ObservedObject var desk: FeedbackDesk
     @Environment(\.palette) private var p
@@ -11,12 +11,25 @@ struct FeedbackPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
                 tab("New", .new); tab("Yours", .yours); Spacer()
+                if desk.tab == .yours {
+                    Button("Refresh") { Task { await desk.ask() } }.buttonStyle(QuietButton(quiet: true)).disabled(desk.looking == .asking)
+                } else {
+                    Button("Copy report") {
+                        let b = desk.note.boxes
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString([b.what, b.details, b.code].joined(separator: "\n\n"), forType: .string)
+                    }.buttonStyle(QuietButton(quiet: true)).disabled(desk.empty || desk.preparing)
+                }
                 Button(action: desk.close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }.buttonStyle(QuietButton(quiet: true)).tabbed(desk.close).keyboardShortcut(.cancelAction).accessibilityLabel("Close feedback")
             }.padding(.leading, -10).padding(.trailing, -8)
             if desk.tab == .yours { FeedbackYours(desk: desk) } else if desk.preview { FeedbackPreview(desk: desk) } else { FeedbackWriting(desk: desk) }
         }
         .padding(.horizontal, 20).padding(.vertical, 18).frame(width: Self.size.width, height: Self.size.height, alignment: .top)
         .font(.system(size: 14)).background(RoundedRectangle(cornerRadius: 14).fill(p.ground).shadow(color: .black.opacity(0.24), radius: 20, y: 10)).overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(p.edge, lineWidth: 1))
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if desk.showing && desk.tab == .yours { desk.look() }
+        }
+        .alert("Couldn’t open GitHub", isPresented: $desk.browserFailed) { Button("OK") {} } message: { Text("Your report is still here. Check your default browser and try again.") }
         .accessibilityElement(children: .contain).accessibilityLabel("Feedback").accessibilityIdentifier("feedback")
     }
     private func tab(_ name: String, _ t: FeedbackDesk.Tab) -> some View {
@@ -47,10 +60,11 @@ private struct FeedbackWriting: View {
         VStack(alignment: .leading, spacing: 0) {
             kinds.padding(.top, 14)
             box.padding(.top, 12)
-            ZStack(alignment: .leading) { Color.clear; under }.frame(height: 62)
+            ZStack(alignment: .leading) { Color.clear; under }.frame(height: 48)
             FeedbackSwitch(name: "Version and system", note: desk.systemLine, on: $desk.system)
             FeedbackSwitch(name: "The last hour", note: "Memory and work, without app names", on: $desk.hour)
-            Button("See exactly what goes") { desk.preview = true }.buttonStyle(QuietButton(quiet: true)).tabbed { desk.preview = true }.disabled(desk.empty).opacity(desk.empty ? 0.5 : 1).padding(.leading, -10).padding(.top, 2)
+            FeedbackSwitch(name: "Include 7-day summary", note: desk.preparing ? "Preparing local summary…" : "Recognized apps, usage and hardware", on: $desk.week)
+            Button("See exactly what goes") { desk.preview = true }.buttonStyle(QuietButton(quiet: true)).tabbed { desk.preview = true }.disabled(desk.empty || desk.preparing).opacity(desk.empty ? 0.5 : 1).padding(.leading, -10).padding(.top, 2)
             Spacer(minLength: 0)
             Text("GitHub opens with this filled in. You send it with your own account, and anyone can read it.").font(.system(size: 13)).lineSpacing(1).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true).padding(.bottom, 12)
             SendButton(desk: desk)
@@ -64,7 +78,7 @@ private struct FeedbackWriting: View {
         } }.padding(3).background(p.deep, in: RoundedRectangle(cornerRadius: 10)).accessibilityElement(children: .contain).accessibilityLabel("What it is")
     }
     private var box: some View {
-        TextEditor(text: $desk.text).font(.system(size: 14)).scrollContentBackground(.hidden).focused($typing).padding(.horizontal, 9).padding(.vertical, 12).frame(height: 104)
+        TextEditor(text: $desk.text).font(.system(size: 14)).scrollContentBackground(.hidden).focused($typing).padding(.horizontal, 9).padding(.vertical, 12).frame(height: 84)
             .background(p.card, in: RoundedRectangle(cornerRadius: 10))
             .overlay(alignment: .topLeading) { if desk.text.isEmpty { Text(desk.kind.asks).foregroundStyle(p.quiet).padding(.horizontal, 14).padding(.vertical, 12).allowsHitTesting(false).accessibilityHidden(true) } }
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.ink.opacity(0.5), lineWidth: typing ? 1 : 0)).accessibilityLabel(desk.kind.asks)
@@ -91,9 +105,9 @@ private struct SendButton: View {
     @Environment(\.isFocused) private var focused
     var body: some View {
         Button(action: desk.send) {
-            Text("Continue on GitHub").font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 38)
+            Text(desk.week && !desk.preview ? "Review public report" : "Continue on GitHub").font(.system(size: 14, weight: .semibold)).frame(maxWidth: .infinity).frame(height: 38)
                 .foregroundStyle(desk.empty ? p.quiet : p.ground).background(desk.empty ? p.wash : p.ink, in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(desk.empty).tabbed(desk.send).keyboardShortcut(.return, modifiers: .command)
+        }.buttonStyle(.plain).disabled(desk.empty || desk.preparing).tabbed(desk.send).keyboardShortcut(.return, modifiers: .command)
     }
 }
 
@@ -110,7 +124,7 @@ private struct FeedbackPreview: View {
                     if n.text.trimmingCharacters(in: .whitespacesAndNewlines) != desk.text.trimmingCharacters(in: .whitespacesAndNewlines) { Text("GitHub takes only so much this way, so the end is cut. You can add the rest there.").font(.system(size: 13)).foregroundStyle(p.quiet) }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
             }.background(p.deep, in: RoundedRectangle(cornerRadius: 10)).padding(.top, 14).padding(.bottom, 12)
-            Text("Nothing else is added. The code is how TheGuard finds it again.").font(.system(size: 13)).foregroundStyle(p.quiet).padding(.bottom, 12)
+            Text(desk.week ? "Public on GitHub under your account. Check the app list and remove personal details from your text." : "Nothing else is added. The code is how TheGuard finds it again.").font(.system(size: 13)).foregroundStyle(p.quiet).padding(.bottom, 12)
             HStack(spacing: 8) { Button("Back") { desk.preview = false }.buttonStyle(PlainButton()).tabbed { desk.preview = false }; SendButton(desk: desk) }
         }
     }

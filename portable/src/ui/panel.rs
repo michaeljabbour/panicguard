@@ -40,8 +40,16 @@ impl Ui {
     }
 
     pub fn panel(&mut self, ui: &mut Egui) {
+        if !self.feedback.open { return self.app_list(ui); }
+        let all = ui.max_rect();
+        let list = Rect::from_min_size(all.min, vec2(W, all.height()));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(list).disabled(), |ui| self.app_list(ui));
+        self.height = self.height.max(624.);
+        if all.width() >= W + 420. { self.feedback_panel(ui, all); }
+    }
+    fn app_list(&mut self, ui: &mut Egui) {
         let (c, all) = (self.c, ui.max_rect()); let o = all.min; let ctx = ui.ctx().clone(); let p = ui.painter().clone(); let at = |x: f32, y: f32| o + vec2(x, y);
-        self.panel_keys(&ctx);
+        if !self.feedback.open { self.panel_keys(&ctx); }
         let mut y = 16.0; let (title, note) = if self.panel.leaving { ("Quit TheGuard?".into(), None) } else { (self.v.headline.clone(), self.v.notice.clone().or_else(|| (self.v.level == Level::Critical).then(|| "Save your work and quit the app at the top of the list.".to_string()))) };
         if self.helper().is_some() && !self.panel.leaving { let b = self.sized(ui, at(W - 12.0, y), true, 28.0, "Ask", Look::Edge); if b.clicked() { self.run(&ctx, Do::Ask) } self.right(&b, |s| s.ask_items()); }
         y += 2.0 + para(&p, at(16.0, y + 1.0), &title, medium(17.5), c.ink, W - 90.0); let mut hy = y + 8.0;
@@ -63,10 +71,16 @@ impl Ui {
             let r = Rect::from_min_size(at(8.0 + i as f32 * 74.0, y), vec2(78.0, 51.0)); let on = by == Some(self.panel.by); let hot = i == 0 && self.v.level != Level::Fine || i == 3 && matches!(n.heat, "hot" | "critical"); if on { p.rect_filled(r, 8.0, c.wash); }
             let x = self.hit(ui, r, ("gauge", i), &format!("{name}, {tip}"), Role::Button, Some(on), !on); let ink = if hot { c.heavy } else if on { c.ink } else { c.quiet };
             p.text(r.min + vec2(8.0, 17.5), Align2::LEFT_CENTER, word, light(if heat.len() > 5 && i == 3 { 17.0 } else { 22.0 }), ink); let w = p.text(r.min + vec2(8.0, 38.5), Align2::LEFT_CENTER, name, regular(11.5), ink); if hot { mark(&p, pos2(w.right() + 8.0, w.center().y), false, ink); }
-            if x.clicked() { if let Some(b) = by { self.run(&ctx, Do::Rank(b)) } } self.right(&x, |s| s.gauge_items(by));
-            self.explain(&x, 100 + i as u64, r, |_| Tip { near: r, title: None, lines: vec![(if i == 0 { TipLine::Thick(5.0) } else { TipLine::Plain }, tip)], act: if by.is_some() { "Click to rank apps by it. Right-click for more." } else { "Right-click for more." } });
+            if x.clicked() { if let Some(b) = by { self.run(&ctx, Do::Rank(b)) } else { self.run(&ctx, Do::Open(Which::Console(Tab::Now))) } } self.right(&x, |s| s.gauge_items(by));
+            self.explain(&x, 100 + i as u64, r, |_| Tip { near: r, title: None, lines: vec![(if i == 0 { TipLine::Thick(5.0) } else { TipLine::Plain }, tip)], act: if by.is_some() { "Click to rank apps by it. Right-click for more." } else { "Click for live readings. Right-click for more." } });
         }
         y += 58.0;
+        let mb: u64 = self.v.apps.iter().filter(|a| a.kind == Kind::Ai).map(|a| a.memory_mb).sum();
+        let pressure = format!("AI pressure   {} · {} turns", size(mb), self.v.agents.turns.len());
+        if self.sized(ui, at(8., y), false, 28., &pressure, Look::Plain).clicked() {
+            self.run(&ctx, Do::Open(Which::Console(Tab::Agents)))
+        }
+        y += 30.;
 
         // who is listening or watching
         let using = |s: Sense4| self.v.privacy.iter().flatten().find(|u| s.is(&u.uses)).map(|u| u.app.clone()); let last = |s: Sense4| self.v.today.iter().filter(|u| s.is(&u.uses)).max_by_key(|u| u.last).cloned();
@@ -89,7 +103,9 @@ impl Ui {
 
         y = self.list(ui, y, &ctx);
 
-        if let Some(v) = self.v.new_version.clone() { let b = self.sized(ui, at(8.0, y + 4.0), false, 28.0, &format!("Version {v} is available"), Look::Plain); if b.clicked() { self.run(&ctx, Do::Version) } y += 30.0 }
+        if self.sized(ui, at(8.0, y), false, 28.0, "Report an issue or suggest an idea", Look::Plain).clicked() { self.open_feedback("") }
+        y += 30.0;
+        if let Some(v) = self.v.new_version.clone() { let b = self.sized(ui, at(8.0, y + 4.0), false, 28.0, &format!("Install {v} and restart"), Look::Plain); if b.clicked() { self.run(&ctx, Do::Version) } y += 30.0 }
         y += 8.0; let b = self.sized(ui, at(8.0, y), false, 28.0, "Console", Look::Plain); if b.clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Now))) }
         let z = self.sized(ui, pos2(b.rect.right() + 2.0, o.y + y), false, 28.0, if self.v.snoozed_until > self.v.time { "Unsnooze" } else { "Snooze" }, Look::Plain); if z.clicked() { self.run(&ctx, Do::Snooze) } self.explain(&z, 120, z.rect, |_| Tip { near: Rect::NOTHING, title: None, lines: vec![(TipLine::Plain, "No warnings for an hour. Emergencies still act.".into())], act: "" });
         let q = self.sized(ui, at(W - 8.0, y), true, 28.0, "Quit", Look::Plain); if q.clicked() { self.run(&ctx, Do::Quit) } self.explain(&q, 121, q.rect, |_| Tip { near: Rect::NOTHING, title: None, lines: vec![(TipLine::Plain, "Resumes anything that is paused".into())], act: "" });
@@ -110,7 +126,7 @@ impl Ui {
         let thick = |a: &AppView| lines::width(gb(a.memory_mb), gb(total)); let tall = |s: &Self, r: &Row| match r { Row::App(a, _) => 36.0 + (thick(a) - 7.0).max(0.0) + if s.panel.app.as_ref() == Some(&a.name) { 128.0 } else { 0.0 }, Row::Cord(..) => 36.0, Row::More(_) => 32.0 };
         let inside = |i: usize| matches!(rows.get(i), Some(Row::App(_, Some(_)))); let begins = |i: usize| matches!(rows[i], Row::Cord(..)) && inside(i + 1); let ends = |i: usize| inside(i) && !inside(i + 1);
         let lead = |i: usize| if !begins(i) || i > 0 && ends(i - 1) { 0.0 } else if i == 0 { LEAD / 2.0 } else { LEAD }; let after = |i: usize| if ends(i) { AFTER } else { 0.0 };
-        let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 50.0).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
+        let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 80.0 - if self.v.new_version.is_some() { 30.0 } else { 0.0 }).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r)); inner.set_clip_rect(r.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical().max_height(view).auto_shrink([false, false]).scroll_bar_visibility(if full > view + 1.0 { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden }).show(&mut inner, |ui| {
             let (space, _) = ui.allocate_exact_size(vec2(W, full), Sense::hover()); let mut top = 4.0; let mut order: Vec<Id> = vec![]; let mut cord = None; let shown = self.shown;

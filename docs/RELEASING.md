@@ -2,15 +2,17 @@
 
 Push a tag. Everything is tested and built, and a **draft** release waits for you to look it over. If any part fails, there is no draft.
 
-The keys below are optional. Without the Mac's, make that download on your own Mac and add it to the draft. Without Azure's, the Windows download has "unsigned" in its name, and the homepage tells people what Windows will say about it.
+The keys below are optional. Without the Mac's, make that download on your own Mac and add it to the draft. Without Azure's, the Windows download has "unsigned" in its name, and the homepage keeps it off the download list.
 
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
 # Date it in CHANGELOG.md, commit, then:
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.5.1 && git push origin v0.5.1
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
+
+Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages and unsigned Windows files out of the public release.
 
 ## Before the first one
 
@@ -42,7 +44,15 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 `scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
 
 ```sh
-gh release upload v0.5.0 dist/TheGuard-0.5.0.dmg
+gh release upload v0.5.1 dist/TheGuard-0.5.1.dmg
 ```
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
+
+## In-app updates
+
+Only publishing a stable release tagged `vX.Y.Z` makes it eligible. A push to main, a draft or a prerelease will not trigger an install. A running app checks at most once every 24 hours. Allow for operating system scheduling and offline time. No update replaces the running version until the person clicks.
+
+Keep the exact filenames from release.yml and check GitHub supplies a SHA-256 digest for each. Mac requires the same signing team (the project's Team ID for an ad-hoc install), a valid app signature, the expected bundle identifier and version, and Gatekeeper acceptance. Windows requires the signed x64 filename and valid Authenticode signature. Linux uses the verified x64 tarball. All require a writable installation directory. A missing or unsigned asset requires a manual installation. Users of 0.5.0 need one manual upgrade to receive the installer.
+
+To smoke-test a published Mac download without touching an installed app, run `TG_TEST_RELEASE=0.5.1 swift test --filter InstallTests` with the current latest version instead of 0.5.1. Test the actual restart on disposable installations of each supported OS before publishing.

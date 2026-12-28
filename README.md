@@ -11,6 +11,12 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 - **It makes AI agents take turns.** They claim memory before heavy work instead of all starting at once.
 - **It keeps to itself.** No account, no permissions on a Mac, and nothing about you leaves the computer unless you send it. [What it keeps and what it asks the internet](docs/PRIVACY.md).
 
+## Release status
+
+**[0.5.1 downloads](https://github.com/michaeljabbour/theguard/releases/tag/v0.5.1)** are available for Mac and Linux. Windows builds from source while signing is pending. The [roadmap](docs/ROADMAP.md) separates shipped features from future work.
+
+**0.5.1** adds a live access count, a side-by-side AI panel and a separate issue form on Mac. [Session reporting](docs/HEALTH.md) can show how much context a session has used, which tools are waiting for approval and which local models occupy memory. [Review the changes](CHANGELOG.md).
+
 ## Install
 
 Downloads are on [the homepage](https://michaeljabbour.github.io/theguard/#install) as each version comes out. To build it from source:
@@ -22,7 +28,7 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 ./scripts/install.sh
 ```
 
-Four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes everything.
+Four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes the Mac app and its records. [Remove optional adapters separately](docs/HEALTH.md#privacy-and-removal).
 
 **Windows and Linux.** Needs Rust.
 
@@ -67,11 +73,17 @@ The most important one is open, and the rest wait under it as lines: emergencies
 
 ![Feedback](docs/pictures/feedback.png)
 
-Press **Feedback** in the console, or right-click any notice. You see exactly what goes, then send it yourself on GitHub, where anyone can read it. TheGuard finds your report again by a short code and shows what came of it, including replies.
+Choose **Report an issue or suggest an idea** from the menu, press **Feedback** in the console, or right-click any notice. You see exactly what goes, then send it yourself on GitHub, where anyone can read it. TheGuard finds your report again by a short code and shows what came of it, including replies.
+
+## Updates
+
+In the source build, choose **Install and restart** when a new stable GitHub release appears. TheGuard checks at most once every 24 hours when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
 
 ## For AI agents
 
-![Agents taking turns](docs/pictures/agents.png)
+Open **Agents → Overview** to see measured work and helpers left after an agent exits. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
+
+![Agents overview with sample memory use, context pressure and approvals](docs/pictures/agents-overview.png)
 
 An agent says how much memory its work needs, and starts when there's room. If several want it, the highest bid goes first, and nobody waits forever. A share is always kept free for you, and no bid can buy it. TheGuard measures what each agent really uses, whatever it says. When memory runs short, agents give way before your apps do.
 

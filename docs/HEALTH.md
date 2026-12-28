@@ -1,0 +1,75 @@
+# Agent health
+
+Open **Console → Agents → Overview**. TheGuard measures participating process families through [agent sharing](AGENTS.md). Separate, optional adapters report what a session is doing. The two lists stay separate because several sessions can run in one app. A shared model can serve many sessions. Adding their memory figures together can count the same memory twice.
+
+On Mac, expand a surviving helper to inspect its PID, memory, processor use and elapsed time since the agent closed. **Expected until exit** hides it until the process exits or TheGuard restarts. **Hide for now** lasts for the current view. TheGuard remembers up to 256 observed helpers in memory and checks process identity on each sample. Windows and Linux show surviving work grouped by agent. Work started outside the observed tree, including jobs inside a container, may be missed.
+
+## Reading the signals
+
+- A claim renewal reserves resources. Only separate harness events provide evidence of progress. Completing a tool can count as progress even if its result was unhelpful.
+- A possible stall means at least ten minutes without reported progress during an open operation. It can also be a long build. Approvals and throttling have their own states. After 15 minutes without updates the session becomes stale. Model observations become stale after 45 seconds. Sleep and disconnected adapters can produce gaps.
+- Three reported failures or retries in a row flag a session for review. Success resets the counter. TheGuard does not inspect tool arguments to decide if calls are identical.
+- Context figures are estimates from the most recent usage report. Cumulative tokens measure traffic. The reported context budget may end at the harness's compaction threshold, before the full window. The growth rate uses the last two timed samples. Compaction clears the old estimate.
+- Health observations never trigger a pause, a termination, a bid or a model unload. The existing memory emergency and sharing rules still apply.
+
+## Mac setup
+
+Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Settings → AI agents → Session reporting**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
+
+Review new hooks in your clients, then start a session. Codex offers Settings → Hooks or `/hooks`. Its model events can report input counts without a context window. TheGuard shows the count without inferring a percentage. The desktop app and CLI may expose different events. Resource negotiation is configured separately.
+
+The context bar shows the highest recent session percentage. A reported percentage takes precedence over the estimate from last input and window size. Teal indicates below 75%, amber starts at 75% and red starts at 90%. Completed sessions and samples older than 15 minutes are excluded. These are display thresholds. An unavailable value never counts as zero.
+
+## Connecting a harness manually
+
+Use Python 3.10 or later from this checkout. The scripts use the standard library except when loaded as an Amplifier module. Paths in generated commands refer to this checkout. Keep it in place.
+
+### Claude Code and Codex
+
+Run the command for your harness to **print** a settings fragment. Merge its event arrays with existing hooks. Preserve other commands and review the new hooks in your harness.
+
+```sh
+python3 integrations/health.py Claude --config
+python3 integrations/health.py Codex --config
+```
+
+Claude Code reads [hooks](https://code.claude.com/docs/en/hooks) from its settings. For context and quota, also pass a copy of the [status line](https://code.claude.com/docs/en/statusline) JSON on standard input to `python3 /absolute/path/to/integrations/health.py Claude`. Keep your current status line renderer. The collector produces no display output.
+
+Codex reads [hooks](https://developers.openai.com/codex/hooks/) from `~/.codex/hooks.json` or the configured Codex home. For a custom [app-server client](https://developers.openai.com/codex/app-server/), another option is to pipe a copy of matching thread, turn and item notifications as JSON lines into `python3 integrations/health.py Codex --stream`. Use one source per session to avoid duplicate counts. Only clients that supply both last input and window size can show remaining tokens. Events and fields vary by harness version.
+
+### Amplifier
+
+Install the local package in the harness environment and enable the module in the bundle. The package provides the `hooks-theguard` entry point. For a local module source use the absolute directory containing `pyproject.toml`.
+
+```yaml
+hooks:
+  - module: hooks-theguard
+    source: file:///absolute/path/to/theguard/integrations
+```
+
+The hook listens for session, tool, provider, approval and compaction events emitted by the orchestrator. It always returns continue. Run `python3 -B -m unittest discover -s integrations` in an environment with amplifier-core to exercise the hook registry.
+
+### Local inference
+
+```sh
+python3 integrations/health.py Ollama --watch
+python3 integrations/health.py llama.cpp --watch
+```
+
+Run only the collectors you need. Omit `--watch` for one sample or press Control-C to end polling. Every 15 seconds they read [Ollama's running models](https://docs.ollama.com/api/ps) at 127.0.0.1:11434 or [llama.cpp server metrics](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md) at 127.0.0.1:8080 with metrics enabled. No model is loaded by the check. Ollama reports residency, context configuration, GPU bytes and expiry. A model in memory may still be serving requests. llama.cpp can report throughput, active requests, queue depth and cache use when exported.
+
+### Other clients
+
+Send a line per event to `python3 integrations/health.py Generic`. This works with any harness that can forward structured events, including custom MCP clients. Connecting the regular TheGuard MCP tools alone does not enable session telemetry.
+
+```json
+{"session_id":"build-1","event":"tool"}
+{"session_id":"build-1","event":"usage","used":32000,"window":128000,"tokens":64000}
+{"session_id":"build-1","event":"progress","tps":41,"first_ms":270,"load_ms":130,"requests":1,"queue":0,"kv":25}
+```
+
+Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown.
+
+## Privacy and removal
+
+The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks, stop polling and delete that dedicated folder to clear the data.

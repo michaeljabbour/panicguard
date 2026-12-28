@@ -10,6 +10,7 @@ struct SettingsView: View {
     @ObservedObject var model: ConsoleModel
     let total: UInt64
     @AppStorage("finish") private var finish = "system"
+    @AppStorage("widePressure") private var widePressure = false
     @AppStorage("updates") private var updates = true
     @AppStorage("autoPause") private var autoPause = true
     @AppStorage("captureCheck") private var captureCheck = true
@@ -23,6 +24,7 @@ struct SettingsView: View {
     @AppStorage("voice") private var voice = "marshall"
     @AppStorage("lineSound") private var lineSound = false
     @AppStorage("movement") private var movement = true
+    @ObservedObject private var sessions = SessionSetup.shared
     @State private var may = Prefs.agentsPause
     @State private var protected = Prefs.protected
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -65,8 +67,12 @@ struct SettingsView: View {
                 catch { problem = "macOS didn't allow that. Try System Settings > General > Login Items."; login = SMAppService.mainApp.status == .enabled }
             }
             row("Finish") { choose("Finish", $finish, [("system", "Match system"), ("black", "Black"), ("navy", "Navy"), ("rust", "Rust"), ("stone", "Stone")]) { v in Chip(finish: Finish(rawValue: v)) } }
-            row("Look for new versions", "Asks GitHub once a day. It sends nothing about you and installs nothing.") { flip("Look for new versions", $updates) }
+            row("AI pressure in the menu", "Side by side keeps apps and AI activity visible together.") {
+                choose("AI pressure in the menu", $widePressure, [(false, "Compact"), (true, "Side by side")])
+            }
+            row("Look for new versions", "Checks GitHub at most once every 24 hours. You choose when to install.") { flip("Look for new versions", $updates) }
             row("Version \(Watch.version)", answer) { HStack(spacing: 6) {
+                UpdateButton(watch: AppDelegate.watch)
                 Button("View on GitHub") { NSWorkspace.shared.open(Updates.home) }.buttonStyle(PillButton())
                 Button("Check now") { answer = "Checking…"; Task { switch await AppDelegate.watch.checkForUpdates() { case .newer(let v): answer = "Version \(v) is available."; case .current: answer = "You have the latest."; case .unknown: answer = "Couldn't reach GitHub." } } }.buttonStyle(PillButton())
             } }
@@ -81,6 +87,7 @@ struct SettingsView: View {
         case .watching:
             row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("never", "Never")]) }
         case .agents:
+            row("Session reporting", sessions.message.isEmpty ? "Add local hooks for Claude Code and Codex. Review new hooks in each client." : sessions.message) { SessionControls() }
             row("Let agents share this computer", "They see what's busy, claim room and bid for a turn.") { flip("Let agents share this computer", $share) }
             row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
@@ -88,7 +95,7 @@ struct SettingsView: View {
             row("Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.") { Button(copied ? "Copied" : "Copy the prompt") { copyText(AgentPrompt.text); copied = true }.buttonStyle(PillButton()) }
         case .sound:
             row("Play sounds") { flip("Play sounds", $sounds) }
-            row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak)
+            row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)
             row("Listen") { HStack(spacing: 6) { ForEach([("Question", Sound.Clip.question, 1.4), ("Emergency", .emergency, 5), ("All clear", .allClear, 2.6)], id: \.0) { n, c, k in Button(n) { LineField.touch(lines, "a", at: 0.4, pull: k * 2.5); Sound.shared.play(c, force: true) }.buttonStyle(PillButton()) } } }
             row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }
             // Choosing the one already chosen plays it again.
@@ -160,5 +167,15 @@ struct LineSwitch: ToggleStyle {
     func makeBody(configuration c: Configuration) -> some View {
         Button { withAnimation(still ? nil : .easeInOut(duration: 0.2)) { c.isOn.toggle() } } label: { Capsule().fill(c.isOn ? p.ink : p.line).frame(width: 44, height: 26).overlay(alignment: c.isOn ? .trailing : .leading) { Circle().fill(p.ground).frame(width: 20, height: 20).padding(3) }.contentShape(Capsule()) }
             .buttonStyle(.plain).accessibilityElement(children: .ignore).accessibilityRepresentation { Toggle(isOn: c.$isOn) { c.label } }
+    }
+}
+
+private struct UpdateButton: View {
+    @ObservedObject var watch: Watch
+    var body: some View {
+        if watch.newer != nil {
+            Button(watch.installing ? "Verifying…" : "Install and restart", action: watch.installUpdate)
+                .buttonStyle(PillButton()).disabled(watch.installing)
+        }
     }
 }

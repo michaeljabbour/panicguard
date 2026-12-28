@@ -50,7 +50,11 @@ final class LineLayers: NSView {
     private func run() {
         link?.invalidate(); link = nil
         guard let pace, window != nil else { return }
-        let l = displayLink(target: Beat(self), selector: #selector(Beat.tick)); l.preferredFrameRateRange = CAFrameRateRange(minimum: Float(pace * 0.8), maximum: Float(pace), preferred: Float(pace)); l.add(to: .main, forMode: .common); link = l
+        let fps = Float(min(pace, Double(window?.screen?.maximumFramesPerSecond ?? 60)))
+        let l = displayLink(target: Beat(self), selector: #selector(Beat.tick))
+        l.preferredFrameRateRange = CAFrameRateRange(minimum: min(48, fps), maximum: fps, preferred: fps)
+        l.add(to: .main, forMode: .common)
+        link = l
     }
     /// A display link keeps its target, so it gets one that lets go.
     private final class Beat: NSObject {
