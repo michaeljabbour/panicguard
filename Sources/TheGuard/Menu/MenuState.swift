@@ -251,9 +251,21 @@ struct Facts: Equatable {
     func spots() -> [Spot] {
         var s: [Spot] = Offers.agent == nil ? [] : [.ask]
         if watch.alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) { s += [.deny, .allow] }
-        if ai { return s + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + [.ai, .agents] + (watch.newer == nil ? [] : [.update]) + [.feedback, .console, .snooze, .sound, .settings, .quit] }
-        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] + Self.senses.map { .sense($0) } + [.who] + (day ? [.access] : []) + (wide ? [] : [.ai]) + [.key, .kinds]
-        return s + rows().map(\.spot) + (wide ? [.agents] : []) + (watch.newer == nil ? [] : [.update]) + [.feedback, .console, .snooze, .sound, .settings, .quit]
+        if !ai { s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] }
+        for sense in Self.senses { s.append(.sense(sense)) }
+        s.append(.who)
+        if day { s.append(.access) }
+        if ai {
+            s += [.ai, .agents]
+        } else {
+            if !wide { s.append(.ai) }
+            s += [.key, .kinds]
+            s += rows().map(\.spot)
+            if wide { s.append(.agents) }
+        }
+        if watch.newer != nil { s.append(.update) }
+        s += [.feedback, .console, .snooze, .sound, .settings, .quit]
+        return s
     }
     /// True if the key meant something here.
     func press(_ k: Press, back: Bool = false) -> Bool {
