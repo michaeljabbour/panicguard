@@ -81,11 +81,27 @@ header a { padding: 6px 0 }
 .gauges > * { margin: 0 -8px; padding: 4px 0 5px 8px; border-radius: 8px; color: var(--dim); font-size: 11.5px; line-height: 15px }
 .gauges [aria-pressed=true] { color: var(--ink) }
 .gauges b { display: block; font-size: 22px; line-height: 27px; font-weight: 380; letter-spacing: -.025em; white-space: nowrap }
-.senses { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 14px 0 11px; font-size: 12.5px }
-.senses button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: var(--dim) }
-.senses [aria-pressed=true] { color: var(--ink); background: var(--wash) }
-.senses .on, .sense.on .tile { color: var(--g); background: var(--ink) }
-.senses .who { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .senses .when { font-size: 12px; color: var(--dim) }
+.access-toggle, .ai-toggle { display:flex; width:calc(100% - 20px); align-items:center; margin:6px 10px 0; gap:7px; padding:6px; min-height:34px; font-size:12px; background:var(--wash) }
+.access-toggle::after, .ai-toggle::after { content:""; width:6px; height:6px; border-right:1.5px solid; border-bottom:1.5px solid; transform:rotate(-45deg); margin-right:5px }
+.panel [aria-expanded=true]::after { transform:rotate(45deg) }
+.access-toggle b { margin-left:auto }
+.access-toggle .glyph { width:21px; height:21px; padding:3px; border-radius:5px; color:var(--dim) }
+.access-toggle .on, .sense.on .tile { color:var(--g); background:var(--ink) }
+.ai-toggle { margin-top:0; margin-bottom:6px }
+.ai-toggle b { margin-right:auto }
+.ai-toggle span:last-child, .context { color:var(--hot) }
+.readout { margin:0 16px; padding:6px 0; font-size:12px; line-height:1.5; color:var(--dim) }
+.readout button { font-weight:550; padding:8px 0; color:var(--ink) }
+.use { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; padding:3px 0 }
+.use b, .detected tbody { font-weight:500; color:var(--ink) }
+.detected { width:100%; border-collapse:collapse; font-size:inherit; text-align:right; font-variant-numeric:tabular-nums }
+.detected th { font-weight:500 }
+.detected :is(th,td) { padding:.32em 0 }
+.detected th:first-child { text-align:left }
+.detected thead { color:var(--dim); border-bottom:1px solid var(--edge) }
+.detail .detected { margin:8px 0 }
+.overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,22em),1fr)); gap:1.5em 4em; margin:1.6em 0 2.2em }
+.overview .context { align-self:center }
 .glyph { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
 .solid { width: 10px; height: 10px; fill: currentColor }
 .keyline { display: flex; align-items: center; padding: 10px 8px 0 16px; font-size: 12px; color: var(--dim) }
@@ -124,7 +140,7 @@ main > .hold { padding: 112px 0 120px }
 .hold .figure { height: 200px; margin-top: 40px }
 
 /* The console. Everything inside is in em, so it grows with the room it has. */
-main > .record { padding-top: 0; padding-bottom: 120px } .record h2 { margin-bottom: 40px }
+main > .record { padding-bottom: 120px } .record h2 { margin-bottom: 40px }
 .console { container-type: inline-size; border-radius: 12px; box-shadow: 0 0 0 1px var(--edge); background: var(--g) }
 .console > .plain { padding: 32px; display: grid; gap: 12px } .plain .big { font-size: 72px; line-height: 1; font-weight: 300; letter-spacing: -.045em }
 .con { position: relative; overflow: hidden; border-radius: 12px; font-size: 13px; font-size: clamp(13px, 1.204cqw, 15.7px); line-height: 1.385; -webkit-user-select: none; user-select: none }
@@ -193,18 +209,18 @@ main > .record { padding-top: 0; padding-bottom: 120px } .record h2 { margin-bot
 .command pre { min-height: 104px; padding: 24px 100px 24px 24px; font: 15px/28px Menlo, Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
 code { font: inherit } .source { margin: 32px 0 10px; font-size: 17px; font-weight: 540 }
 .copy { position: absolute; right: 14px; top: 14px; height: 36px; padding: 0 14px; border-radius: 9px; background: #353638; font-size: 14px; font-weight: 520 } .copy:hover { background: #45464A }
-@media (max-width: 560px) { main > section { padding-top: 80px; padding-bottom: 80px } main > .hold { padding: 88px 0 72px } main > .record { padding-top: 0 } .opening { padding-top: 12px } .words { flex-basis: 100%; padding-top: 24px } .try { margin: 0 auto } .command pre { padding: 62px 18px 20px; font-size: 14px; line-height: 25px } }
+@media (max-width: 560px) { main > section { padding-top: 80px; padding-bottom: 80px } main > .hold { padding: 88px 0 72px } .opening { padding-top: 12px } .words { flex-basis: 100%; padding-top: 24px } .try { margin: 0 auto } .command pre { padding: 62px 18px 20px; font-size: 14px; line-height: 25px } }
 
 footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; padding: 30px var(--side); font-size: 15px; color: var(--dim) } footer nav { display: flex; flex-wrap: wrap; gap: 0 28px } footer a { padding: 6px 0 }
 
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, *::before, *::after { transition: none !important; animation: none !important } }
-@media (forced-colors: active) { .app, .felt, .pad, .senses .on, .finishes span, .switch::after { forced-color-adjust: none } .outlined, .button, .choices button, .switch { border: 1px solid } [aria-pressed=true] { outline: 1px solid } }
+@media (forced-colors: active) { .app, .felt, .pad, .access-toggle .on, .finishes span, .switch::after { forced-color-adjust: none } .outlined, .button, .choices button, .switch { border: 1px solid } [aria-pressed=true] { outline: 1px solid } }
 .k-ink { stroke: var(--ink) } .k-hot { stroke: var(--hot) } .k-vhot { stroke: var(--vhot) } .k-dim { stroke: var(--dim) } .k-felt { fill: var(--felt); stroke: none } .k-bead { fill: var(--ink); stroke: none }
-#agents p + p, #agents .button { margin-top: 22px }
+#agents p + p { margin-top: 22px }
 #agents h3 { margin-bottom: 14px }
-@media(max-width:560px){ header nav { gap: 12px } header { font-size:14px } .brand { gap:6px } main > .record { padding-top: 72px } }
-#agents .button + p { margin-top: 28px }
-#try-health { text-decoration: underline; text-underline-offset: 4px; margin-top: 16px }
+@media(max-width:560px){ header nav { gap: 12px } header { font-size:14px } .brand { gap:6px } }
+#agents button + h3 { margin-top: 32px }
+#try-health, #agents a { display:block; text-decoration: underline; text-underline-offset: 4px; margin-top: 16px }
 .agent-pages { display: flex; gap: .5em; margin-bottom: 1.4em }
 .agent-pages button { padding: .5em 1em }
 .health > div { display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 1em; padding: 1.5em 0; border-bottom: 1px solid var(--edge) }
@@ -221,6 +237,7 @@ footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16
 .road figure { margin: 0; max-width: 640px }
 .road img { display: block; width: 100%; border-radius: 18px }
 .road figcaption { margin-top: 12px }
-.health .context { display: block; margin-top: 1.3em; font-weight: 500 }
-.health progress { display: block; width: 100%; height: 7px; margin-top: .5em; accent-color: var(--hot) }
+.context { display: block; font-weight: 500 }
+.context progress { display: block; width: 100%; height: 7px; margin-top: .5em; accent-color: var(--hot) }
 @media(max-width: 850px) { .road { grid-template-columns: minmax(0, 1fr) } }
+.demo-label { margin-top:18px; font-size:13px; color:var(--dim); text-align:center; line-height:1.3 } .try .finishes { margin-top:5px }
