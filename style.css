@@ -1,0 +1,202 @@
+/* The finishes. The page itself is black, with stone for the light bands. */
+:root, [data-finish=black] { --g: #1B1C1E; --deep: #141516; --card: #2D2F32; --ink: #EDEDEB; --dim: #A4A6A9; --line: #6C6F73; --strong: #C9CBCD; --hot: #D9B270; --vhot: #E0907A; --felt: #93B5A3; --wash: rgba(237,237,235,.08); --edge: rgba(237,237,235,.15) }
+.light, [data-finish=stone] { --g: #EDEEEC; --deep: #E2E3E1; --card: #FBFBFA; --ink: #1B1C1E; --dim: #585B5F; --line: #9DA0A3; --strong: #44474B; --hot: #80590B; --vhot: #A9432A; --felt: #5F8C78; --wash: rgba(27,28,30,.06); --edge: rgba(27,28,30,.17) }
+[data-finish=navy] { --g: #222F4B; --deep: #1B263E; --card: #33425F; --ink: #EEF0F4; --dim: #AAB5CA; --line: #6E7E9E; --strong: #CDD5E3; --hot: #DDB877; --vhot: #EA9C86; --felt: #9CC0AE; --wash: rgba(238,240,244,.09); --edge: rgba(238,240,244,.17) }
+[data-finish=rust] { --g: #994826; --deep: #863D1F; --card: #7C381C; --ink: #FFF6F1; --dim: #F6D8CA; --line: #D08C6E; --strong: #FBE3D8; --hot: #FFD48A; --vhot: #FFF; --felt: #C4DDD0; --wash: rgba(255,246,241,.11); --edge: rgba(255,246,241,.24) }
+/* The two colors of the page: two lines, one line of the key, one bead. Nowhere else. */
+:root { --rust-line: #B4603A; --navy-line: #405687; --key-navy: #222F4B; --bead-rust: #994826; --side: 5vw; --ease: cubic-bezier(.2,.9,.25,1) }
+
+* { box-sizing: border-box }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
+body { margin: 0; background: var(--g); color: var(--ink); font: 18px/28px -apple-system, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased }
+h1, h2, h3, p, ul, dl, dd, pre { margin: 0; padding: 0 }
+ul { list-style: none }
+h1 { font-size: clamp(46px, 6.9vw, 108px); line-height: 1.02; font-weight: 300; letter-spacing: -.045em; text-wrap: balance }
+h2 { font-size: clamp(34px, 4vw, 56px); line-height: 1.08; font-weight: 340; letter-spacing: -.032em; text-wrap: balance }
+a { color: inherit; text-decoration: none }
+a:hover { text-decoration: underline; text-underline-offset: 4px }
+p { text-wrap: pretty }
+p a { text-decoration: underline; text-underline-offset: 3px } p .button { text-decoration: none }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; text-align: left }
+canvas { display: block; width: 100%; height: 100% }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; border-radius: 6px }
+.button { display: inline-block; flex: none; padding: 13px 24px; border-radius: 12px; background: var(--ink); color: var(--g); font-size: 17px; line-height: 24px; font-weight: 540 }
+.button:hover { text-decoration: none; opacity: .88 }
+.unseen, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.skip { position: absolute; z-index: 9; left: 12px; top: 12px; padding: 8px 14px; border-radius: 8px; background: var(--ink); color: var(--g) }
+.soft { border-radius: 7px }
+.soft:hover, .soft[aria-pressed=true] { background: var(--wash) }
+[hidden] { display: none !important }
+main > section { padding: 104px var(--side) }
+.light { background: var(--g); color: var(--ink) }
+.quiet { color: var(--dim) }
+
+/* Drawings that don't move, for when there is no JavaScript. */
+.figure { position: relative; height: 130px }
+.figure canvas { position: absolute; inset: 0; touch-action: pan-y }
+.still { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: var(--strong); stroke-width: 2 }
+.still path { vector-effect: non-scaling-stroke }
+.still .rust { stroke: var(--rust-line); stroke-width: 2.6 } .still .navy { stroke: var(--navy-line); stroke-width: 6 }
+.still .navy.thick { stroke: var(--key-navy); stroke-width: 13 }
+.still .bead { stroke: var(--bead-rust); stroke-width: 14; stroke-linecap: round }
+.still .held { stroke: var(--line); stroke-width: 13 } .still .felt { fill: var(--felt); stroke: none }
+.js .still { display: none }
+html:not(.js) .opening { padding-bottom: 280px !important }
+html:not(.js) .live, html:not(.js) .finishes { display: none }
+
+/* The opening */
+.hero { position: relative; padding: 0 var(--side) }
+header { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; height: 72px; padding: 0 var(--side); font-size: 16px; font-weight: 480 }
+header nav { display: flex; gap: 28px }
+header a { padding: 6px 0 }
+.brand { display: flex; align-items: center; gap: 12px }
+.brand svg { width: 30px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round }
+.brand rect { fill: var(--felt); stroke: none }
+.lines { position: absolute; left: 0; right: 0; bottom: 0; height: 260px }
+.lines .still { opacity: .7 }
+.opening { position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 48px 64px; padding: 44px 0 90px; pointer-events: none }
+.opening a, .try > * { pointer-events: auto }
+.words { flex: 1 1 300px; min-width: 0; padding-top: 56px }
+.words p { margin: 28px 0 32px; font-size: 21px; line-height: 31px; color: var(--strong) }
+.try { flex: none; width: min(316px, 100%) }
+.finishes { display: flex; justify-content: center; gap: 4px; margin-top: 18px }
+.finishes button { display: grid; place-items: center; width: 44px; height: 44px }
+.finishes span { width: 20px; height: 20px; border-radius: 10px; box-shadow: 0 0 0 2px var(--page), 0 0 0 3px var(--line); --page: #1B1C1E }
+.finishes [aria-pressed=true] span { box-shadow: 0 0 0 2px var(--page), 0 0 0 4px var(--ink) }
+.finishes [value=black] span { background: #1B1C1E } .finishes [value=navy] span { background: #2D3F66 } .finishes [value=rust] span { background: #994826 } .finishes [value=stone] span { background: #EDEEEC }
+
+/* The menu */
+.panel { position: relative; overflow: hidden; border-radius: 14px; background: var(--g); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 30px 70px rgba(0,0,0,.5); font-size: 13px; line-height: 18px; transition: background-color .5s; -webkit-user-select: none; user-select: none }
+.panel :focus-visible { outline-offset: -2px }
+.panel > canvas { position: absolute; inset: 0; pointer-events: none; z-index: 2 }
+.panel .title { padding: 2px 0 0; font-size: 18px; line-height: 23px; font-weight: 520; letter-spacing: -.012em }
+.panel > .title { padding: 18px 16px 6px }
+.panel .plain { padding: 0 16px 14px } .panel .plain li { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 2px solid var(--line) } .panel .plain span { color: var(--dim) }
+.panel .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 12px 0 16px }
+.outlined { flex: none; height: 28px; padding: 0 12px; border-radius: 8px; font-weight: 520; font-size: 12.5px; box-shadow: inset 0 0 0 1px var(--edge) }
+.filled { background: var(--ink); color: var(--g); height: 32px; padding: 0 14px; border-radius: 8px; font-weight: 560 }
+.panel .note { margin: 8px 16px 2px; color: var(--dim); line-height: 19px }
+.leave { display: flex; gap: 8px; padding: 14px 16px 18px } .leave button { flex: 1; height: 32px; text-align: center }
+.gauges { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 10px 16px 7px }
+.gauges > * { margin: 0 -8px; padding: 4px 0 5px 8px; border-radius: 8px; color: var(--dim); font-size: 11.5px; line-height: 15px }
+.gauges [aria-pressed=true] { color: var(--ink) }
+.gauges b { display: block; font-size: 22px; line-height: 27px; font-weight: 380; letter-spacing: -.025em; white-space: nowrap }
+.senses { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 14px 0 11px; font-size: 12.5px }
+.senses button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; color: var(--dim) }
+.senses [aria-pressed=true] { color: var(--ink); background: var(--wash) }
+.senses .on, .sense.on .tile { color: var(--g); background: var(--ink) }
+.senses .who { flex: 1; min-width: 0; padding-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .senses .when { font-size: 12px; color: var(--dim) }
+.glyph { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round }
+.solid { width: 10px; height: 10px; fill: currentColor }
+.keyline { display: flex; align-items: center; padding: 10px 8px 0 16px; font-size: 12px; color: var(--dim) }
+.keyline svg { width: 22px; height: 10px; margin-right: 6px; fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round } .keyline span { display: flex; align-items: center; margin-right: 14px } .keyline span + span { flex: 1; margin-right: 0 }
+.keyline button { height: 24px; padding: 0 8px; font-weight: 500; color: var(--ink) }
+.keyline .fat { stroke-width: 4 } .keyline .thin { stroke-width: 1 }
+.key { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 9px 14px; align-items: center; margin: 6px 16px 10px; font-size: 12.5px; line-height: 17px }
+.key dt { height: 16px } .key svg { width: 58px; height: 16px; fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-linecap: round }
+.rows { position: relative; transition: height .36s var(--ease) }
+.row { position: absolute; left: 0; right: 0; transition: top .36s var(--ease) }
+.row .bar { display: flex; align-items: center; height: 31px; padding: 2px 8px 0 16px }
+.row .open { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 9px }
+.row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 460 } .row.group .name { font-weight: 560 } .row.more .name { font-weight: 500 }
+.row .amount { flex: 1; text-align: right; font-size: 12.5px; color: var(--dim); white-space: nowrap }
+.row .pause, .row .gap { flex: none; display: grid; place-items: center; width: 28px; height: 26px; margin-left: 4px }
+.row.group svg.turn { flex: none; width: 9px; height: 9px; margin: 0 9px 0 5px; color: var(--dim); stroke-width: 1.6; transition: transform .25s } .row [aria-expanded=true] svg.turn { transform: rotate(90deg) }
+.app { flex: none; width: 17px; height: 17px; padding: 2.5px; border-radius: 4.5px; background: var(--strong); fill: none; stroke: var(--g); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+.paused .app { background: none; stroke: var(--dim); box-shadow: inset 0 0 0 1px var(--line) }
+.stack { display: flex; padding-left: 4px } .stack .app { width: 15px; height: 15px; margin-left: -4px; box-shadow: 0 0 0 1.5px var(--g) }
+.detail { position: absolute; left: 16px; right: 16px; top: 92px; font-size: 12px; line-height: 17px }
+.detail p + p { padding-top: 6px } .detail .do { display: flex; gap: 6px; margin: 9px 0 0 -8px; font-weight: 520 } .detail button { height: 26px; padding: 0 8px }
+.foot { display: flex; gap: 2px; padding: 8px 8px 9px; font-size: 12.5px; font-weight: 500 } .foot button { height: 28px; padding: 0 8px } .foot .push { margin-left: auto }
+.tip { position: absolute; z-index: 3; left: 16px; right: 16px; padding: 9px 12px 10px; border-radius: 10px; background: var(--card); box-shadow: 0 8px 24px rgba(10,14,20,.28); pointer-events: none; font-size: 12.5px; line-height: 20px }
+.panel .tip p:last-child { font-size: 12px }
+.away { opacity: .35; transition: opacity .5s }
+
+/* How to read a line */
+.light h2 { margin-bottom: 48px }
+.three { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 48px }
+.three p { margin-top: 20px; font-size: 21px; line-height: 29px }
+
+/* Holding an app */
+main > .hold { padding: 112px 0 120px }
+.hold .head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 28px; padding: 0 var(--side) } .hold .head > div { flex: 1 1 520px; min-width: 0 }
+.hold p { max-width: 760px; color: var(--dim) } .hold h2 + p { margin-top: 16px }
+.hold .figure { height: 200px; margin-top: 40px }
+
+/* The console. Everything inside is in em, so it grows with the room it has. */
+main > .record { padding-top: 0; padding-bottom: 120px } .record h2 { margin-bottom: 40px }
+.console { container-type: inline-size; border-radius: 12px; box-shadow: 0 0 0 1px var(--edge); background: var(--g) }
+.console > .plain { padding: 32px; display: grid; gap: 12px } .plain .big { font-size: 72px; line-height: 1; font-weight: 300; letter-spacing: -.045em }
+.con { position: relative; overflow: hidden; border-radius: 12px; font-size: 13px; font-size: clamp(13px, 1.204cqw, 15.7px); line-height: 1.385; -webkit-user-select: none; user-select: none }
+.con .chrome { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; height: 4.3em; padding: 0 1.54em; gap: .8em }
+.con .chrome > :first-child { display: flex; align-items: center; min-width: 0 }
+.dots { flex: none; width: 4em; height: .92em; margin-right: 1.7em; fill: var(--line) }
+.con .title { font-size: 1.154em; font-weight: 520; white-space: nowrap }
+.con button { min-height: 24px }
+.back { height: 2.15em; margin-left: .6em; padding: 0 .77em; color: var(--dim); white-space: nowrap }
+.views { display: flex; gap: .15em } .views button { height: 2.3em; padding: 0 1.08em; border-radius: .62em; font-weight: 500; color: var(--dim) } .con button[aria-pressed=true] { color: var(--ink); background: var(--wash) }
+.con .outlined { height: 2.3em; padding: 0 .92em; border-radius: .62em; font-size: 1em; font-weight: 500 } .con .chrome .outlined { justify-self: end }
+.con .note { padding: 0 1.54em 1em; max-width: 60em; color: var(--dim) }
+.now { position: relative } .harp { position: relative; height: 31.4em } .harp canvas { position: absolute; inset: 0; height: 30.5em; touch-action: pan-y }
+.lab { position: absolute; display: flex; align-items: center; height: 1.85em; white-space: nowrap; transition: top .4s var(--ease), left .4s var(--ease) }
+.lab > button:first-child { font-weight: 500; padding: 0 .3em; margin-left: -.3em } .lab .amount { padding-left: .3em; color: var(--dim) } .lab .pause { display: grid; place-items: center; width: 2em; height: 1.85em; min-width: 24px; margin-left: .3em }
+.pad { position: absolute; height: 1em; border-radius: 3px; background: var(--felt); opacity: 0; transform: translateX(18px); transition: transform .22s cubic-bezier(.3,0,.2,1), opacity .15s } .pad.on { opacity: 1; transform: none }
+.free { position: absolute; left: 46.3%; top: 12.8em; pointer-events: none } .free b { display: block; margin-left: -.05em; font-size: 8em; line-height: 1; font-weight: 300; letter-spacing: -.05em; white-space: nowrap } .free p { padding-top: .4em; font-size: 1.115em; color: var(--dim) }
+.watchers { position: absolute; left: 46.3%; right: 1.85em; top: 26.3em; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .77em }
+.sense { display: flex; align-items: center; gap: .7em; min-width: 0; font-size: .96em; line-height: 1.3 } .sense b { display: block; font-weight: 500 } .sense span span { display: block; color: var(--dim) } .sense > span:last-child { white-space: nowrap }
+.tile { flex: none; display: grid; place-items: center; width: 2.24em; height: 2.24em; border-radius: .64em; background: var(--wash) } .tile .glyph { width: 1.28em; height: 1.28em; stroke-width: 1.4 }
+.time { background: var(--deep); padding-bottom: .3em }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .15em; min-height: 3.85em; padding: 0 1.85em 0 1.08em }
+.controls button { display: flex; align-items: center; gap: .54em; height: 2.15em; padding: 0 .77em; font-weight: 500 } .controls .period { color: var(--dim) } .controls .replay { margin-left: .6em }
+.reading { display: flex; white-space: nowrap; gap: 1.4em; margin-left: auto; font-variant-numeric: tabular-nums } .reading b { font-weight: 540 }
+.tracks { position: relative; margin: 0 1.85em 0 7.4em; height: 15.85em } .tracks canvas { position: absolute; inset: 0 }
+.tracks .names { position: absolute; right: calc(100% + .4em); width: 5.1em; top: 0; font-size: .96em; color: var(--dim) } .names span { position: absolute; left: 0; line-height: 1 }
+.tracks input { position: absolute; left: 0; top: 0; width: 100%; height: 14.2em; margin: 0; background: none; -webkit-appearance: none; appearance: none; cursor: ew-resize; touch-action: pan-y }
+.tracks input::-webkit-slider-runnable-track { height: 100% } .tracks input::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 100%; background: none } .tracks input::-moz-range-thumb { width: 2px; height: 100%; border: 0; background: none } .tracks input::-moz-range-track { background: none }
+.crash { position: absolute; top: -.1em; width: 2.3em; height: 2em; margin-left: -1.15em; display: grid; place-items: center; border-radius: .54em; background: var(--vhot); color: var(--deep) } .crash svg { width: 1.4em; height: .92em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round }
+.con .tip { right: auto; width: 20.6em; font-size: .96em; line-height: 1.6 } .con .tip b { font-weight: 540 }
+.view { padding: 2em 3em 2.4em; min-height: 51em }
+.view h3 { font-size: 2.3em; line-height: 1.2; font-weight: 380; letter-spacing: -.025em } .view h3 + p { margin-top: .3em; font-size: 1.08em; color: var(--dim) }
+.agent { display: grid; grid-template-columns: minmax(0, 23em) 6em minmax(0, 1fr) 5em; align-items: center; width: calc(100% + 2em); margin: 0 -1em; padding: .8em 1em; border-radius: .77em; line-height: 1.5 } .view h3 + p + .agent { margin-top: 1.7em }
+.agent b { display: block; font-size: 1.15em; font-weight: 520 } .agent span span { display: block; color: var(--dim) } .agent > :nth-child(2), .agent > :last-child { text-align: right; font-size: 1.08em; white-space: nowrap } .agent .lane { display: block; height: 3em; margin: 0 1.5em }
+.agent .lane canvas { width: 100%; height: 100% }
+.why { min-height: 11em; padding-top: 1.3em; font-size: 1.08em; line-height: 1.75 } .why div { display: flex; gap: 1.2em } .why div span:first-child { flex: none; width: 5em; color: var(--dim) } .actions { display: flex; flex-wrap: wrap; gap: .5em; padding-top: 1em }
+.week { height: 9em; margin: .8em -3em 0 } .days { display: grid; grid-template-columns: repeat(7, 1fr); margin: 0 -3em; text-align: center; color: var(--dim) } .days .crashed { color: var(--ink); font-weight: 540 }
+.reports { display: grid; grid-template-columns: 25em minmax(0, 1fr); gap: 2em 4.3em; padding-top: 2.4em } .reports > div:first-child { display: grid; align-content: start; gap: .15em; margin-left: -.9em } .report { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: 0 .9em } .con .report { min-height: 3em } .report b { font-size: 1.08em; font-weight: 480 } .report span { color: var(--dim) }
+.reports h4 { margin: 0; font-size: 1.6em; line-height: 1.3; font-weight: 480; letter-spacing: -.015em } .reports h4 + p { margin: .5em 0 0; font-size: 1.115em; line-height: 1.5 } .reports pre { margin-top: 1.2em; padding: 1em 1.2em; border-radius: .77em; background: var(--deep); font: .9em/1.5 Menlo, Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+.option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6em 2.4em; max-width: 56em; min-height: 4.8em; padding: .6em 0 } .view h3 + .option { margin-top: 1.5em } .option > div:first-child { flex: 1 1 19em } .option:has(.switch) { flex-wrap: nowrap } .option b { font-size: 1.115em; font-weight: 480 } .option p { color: var(--dim) }
+.switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 13px; background: var(--line) } .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 10px; background: var(--g); transition: left .2s } .switch[aria-checked=true] { background: var(--ink) } .switch[aria-checked=true]::after { left: 21px }
+.choices { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--deep) } .choices button { height: 2.15em; padding: 0 .85em; border-radius: 7px; color: var(--dim) } .con .choices [aria-pressed=true] { background: var(--card) }
+
+@container (max-width: 1000px) {
+  .watchers { position: static; padding: 0 1.54em 1.5em }
+  .free b { font-size: 6.6em }
+}
+@container (max-width: 700px) {
+  .con .chrome { grid-template-columns: minmax(0, 1fr) auto; height: auto; padding: .9em 1.1em .7em } .dots, .wide { display: none } .views { grid-column: 1 / -1; grid-row: 2; margin-left: -.6em } .views button { padding: 0 .77em }
+  .free { position: static; padding: .8em 1.23em 1.5em } .free b { font-size: 5.6em }
+  .con .note { padding: 0 1.1em 1em } .watchers { grid-template-columns: 1fr 1fr; gap: 1em; padding: 0 1.1em 1.5em }
+  .controls { padding: .5em .6em } .reading { width: 100%; margin: .3em 0 .5em; padding: 0 .6em; justify-content: space-between; gap: .5em }
+  .tracks { margin: 0 1.1em 0 5.2em } .tracks .names { width: 4.1em }
+  .view { padding: 1.4em 1.23em 1.8em; min-height: 0 } .view h3 { font-size: 1.9em }
+  .agent { grid-template-columns: minmax(0, 1fr) auto 5em; column-gap: .6em } .agent .lane { grid-column: 1 / -1; grid-row: 2; height: 2.2em; margin: .3em 0 0 } .agent > :first-child { grid-area: 1 / 1 } .agent > :nth-child(2) { grid-area: 1 / 2 } .agent > :last-child { grid-area: 1 / 3 }
+  .why div:not(.actions) { display: block } .why div + div { padding-top: .6em } .why div span { display: block }
+  .week, .days { margin-left: -1.23em; margin-right: -1.23em } .week { height: 7em } .reports { grid-template-columns: minmax(0, 1fr) }
+}
+
+/* Installing it */
+.install { display: flex; flex-wrap: wrap; gap: 48px 80px } .install h2 { margin-bottom: 18px } .install > div { flex: 1 1 300px; min-width: 0; max-width: 100% } .install > div:first-child p { max-width: 420px } .install > #systems { flex: 2 1 min(460px, 100%) }
+.install .quiet { margin-top: 14px; font-size: 16px; line-height: 24px }
+.pick { display: flex; gap: 4px; margin: 0 0 14px -14px } .pick button { height: 44px; padding: 0 14px; border-radius: 10px; font-size: 17px; font-weight: 500; color: var(--dim) } .pick [aria-pressed=true] { color: var(--ink); background: rgba(27,28,30,.08) }
+.system + .system { margin-top: 32px } .system h3 { margin-bottom: 10px; font-size: 17px; font-weight: 540 } .js .system { margin: 0 } .js .system h3 { display: none }
+.command { position: relative; border-radius: 14px; background: #1B1C1E; color: #EDEDEB } .command :focus-visible { outline-color: #EDEDEB; outline-offset: -4px; border-radius: 12px }
+.command pre { min-height: 104px; padding: 24px 100px 24px 24px; font: 15px/28px Menlo, Consolas, ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere }
+code { font: inherit } .source { margin: 32px 0 10px; font-size: 17px; font-weight: 540 }
+.copy { position: absolute; right: 14px; top: 14px; height: 36px; padding: 0 14px; border-radius: 9px; background: #353638; font-size: 14px; font-weight: 520 } .copy:hover { background: #45464A }
+@media (max-width: 560px) { main > section { padding-top: 80px; padding-bottom: 80px } main > .hold { padding: 88px 0 72px } main > .record { padding-top: 0 } .opening { padding-top: 12px } .words { flex-basis: 100%; padding-top: 24px } .try { margin: 0 auto } .command pre { padding: 62px 18px 20px; font-size: 14px; line-height: 25px } }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 32px; padding: 30px var(--side); font-size: 15px; color: var(--dim) } footer nav { display: flex; flex-wrap: wrap; gap: 0 28px } footer a { padding: 6px 0 }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto } *, *::before, *::after { transition: none !important; animation: none !important } }
+@media (forced-colors: active) { .app, .felt, .pad, .senses .on, .finishes span, .switch::after { forced-color-adjust: none } .outlined, .button, .choices button, .switch { border: 1px solid } [aria-pressed=true] { outline: 1px solid } }
+.k-ink { stroke: var(--ink) } .k-hot { stroke: var(--hot) } .k-vhot { stroke: var(--vhot) } .k-dim { stroke: var(--dim) } .k-felt { fill: var(--felt); stroke: none } .k-bead { fill: var(--ink); stroke: none }
