@@ -19,4 +19,4 @@ Then open <http://localhost:8000>. Opening `index.html` straight from the folder
 
 ## Where it is
 
-<https://michaeljabbour.github.io/theguard/>. `.github/workflows/pages.yml` publishes it when this folder changes on `main`, and when a release is published.
+<https://michaeljabbour.github.io/theguard/>. `.github/workflows/pages.yml` publishes it when this folder changes on `main`, and when a release is published, by putting the finished page on the `gh-pages` branch.
