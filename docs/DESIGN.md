@@ -1,8 +1,57 @@
-# Design
+# Designing TheGuard
 
-The person reading an alert is in the middle of something else, on a Mac that has gone slow. Everything follows from that.
+A developer starts a build, leaves two agents running and joins a call. The Mac slows down. They need three answers before they can get back to the call. **What changed? What is TheGuard doing? What needs my attention?**
 
-## Rules
+[Try the interactive menu](https://michaeljabbour.github.io/theguard/#menu) · [Explore the console](https://michaeljabbour.github.io/theguard/#console) · [Privacy](PRIVACY.md) · [Implementation](ARCHITECTURE.md)
+
+## From the menu to the console
+
+![Mac menu with live access expanded and AI pressure beside the application list](../site/access.png)
+
+*Mac 0.5.1 with sample data. The two active apps are separate from the keyboard permission below them.*
+
+| Question | Start here | What to look for |
+| --- | --- | --- |
+| Who can see or hear me right now? | Mac menu → System access | The count covers distinct apps with detected live access. Expand it for the source and time. Permission alone does not establish current use. |
+| Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. Click the heat reading to see the thermal state. |
+| Is an agent waiting for me? | AI pressure → Agents → Overview | Check the latest reported approval, retry or progress time. |
+| Can I start another build? | Agents → Turns | Check memory reservations and the queue for a shared tool. |
+| What happened while I was away? | Console → Now | Scrub back through readings and compare the apps running at that moment. |
+
+Keep the compact menu easy to scan. People who watch multiple sessions can choose the side-by-side AI panel in General settings. Both layouts should tell the same story. The console is where the reader can take time to compare sessions and investigate a change.
+
+## Designed for AI Maximalists
+
+![Agents overview with sample readings and session activity](pictures/agents-overview.png)
+
+### Read the three signals separately
+
+- **CPU and memory** come from the machine. A process can be idle while it holds several gigabytes. Show small CPU readings precisely and leave the memory figure visible.
+- **Context** comes from a recent session report. Show the highest reported percentage, with its source. Below 75% there is room left, at 75% it is filling, and at 90% it is near the limit. Use words alongside color. If a client supplies only a token count with no window size, leave the percentage unavailable.
+- **Progress** comes from events. Ten minutes of silence during an open command warrants a look. A slow build, a pending approval and a stuck tool call can all look quiet. Show the last evidence and let the person investigate.
+
+A loaded model can occupy memory between requests. The optional Ollama collector reports residency. Where available, llama.cpp counters add evidence of work. Keep model size separate from app totals because those readings can overlap.
+
+### Give agents room to cooperate
+
+Two agents need the same simulator. One has a turn, the other waits. Show who holds it and what the next agent needs. A reservation describes what an agent requested. Measured use describes what happened. Keep both visible when explaining a decision.
+
+[Session reporting](HEALTH.md) and [resource negotiation](AGENTS.md) are independent. Local hooks can report progress without granting app controls. Agents that only need to coordinate resources can use the resource-only MCP connection.
+
+## What stays local
+
+| Action | Data boundary |
+| --- | --- |
+| Explore the website | The examples run in the browser with invented readings and bundled assets. They do not inspect the visitor’s computer. |
+| Monitor apps | Readings and history stay on the computer. Programs running under the same user account can request readings through the local interface. |
+| Enable session hooks | The adapter extracts counters and state locally. Client approvals still apply. Disconnect in Settings → AI agents. |
+| Choose Ask | The selected agent receives diagnostic context. An online agent may send it to its provider. |
+| Check for updates | TheGuard contacts GitHub at most once a day automatically. Manual checks and requested downloads also use the network. |
+| Report a problem | Review the draft locally. Continuing opens a prefilled GitHub page. Posting there makes the issue public. Feedback can also check GitHub for existing issues and replies. |
+
+See [Privacy](PRIVACY.md) for file locations, retention and network controls. A local interface still needs to distinguish reading a measurement from taking an action.
+
+## Writing an alert
 
 1. **Name the app first.** "Blender is paused", not "Memory pressure critical". Work started by a background tool is credited to whoever started it.
 2. **Then what happened, what was done, what to do.** In that order, in everyday words. A test fails if jargon creeps in.
@@ -15,7 +64,16 @@ The person reading an alert is in the middle of something else, on a Mac that ha
 
 ## Lines
 
-Thickness is memory. Movement is work. Felt holds a line still, and is the only green. A bead is watching or listening. Two or more strands twisted together are a kind of app. An open group is a tray: a bar for its name, and a lighter field with its apps set in, so it's clear what belongs to it even when several are open. On the Mac, nothing pops up when you point. A right-click opens with the facts, then what you can do. Lists that open elsewhere in the menu use the same tray. Strain is amber with a triangle and danger is ember with a dot, so neither depends on color. There are four finishes: black, stone, navy and rust. When memory runs out, the whole menu turns ember, and that's the only time it does. With Reduce Motion every line is straight and still, and the numbers say who is working.
+| Visual cue | Meaning |
+| --- | --- |
+| Thickness | Memory held by the app |
+| Movement | Work in progress |
+| Felt across a still line | The app is paused |
+| Bead | Detected watching or listening |
+| Twisted strands | Apps grouped by kind |
+| Amber triangle or ember dot | Strain or danger |
+
+An expanded group keeps its apps on a lighter field under its name. On Mac, a right-click opens the facts first, followed by available actions. The four finishes are black, stone, navy and rust. Reserve a full ember menu for a memory emergency. With Reduce Motion, keep lines straight and use numbers to convey activity.
 
 ## Notices
 
@@ -25,7 +83,9 @@ A notice's line says what kind it is: held by felt, moving while something still
 
 ## Feedback
 
-The person sends it, and sees every word first. It is written in the app because that's where the problem is, and sent on GitHub because that's where the answer will be. An agent can write one but never send one, and the report says who wrote it. A person hears about it again only when there's a reply or an ending.
+On Mac, open the form beside the menu so the person can still see what went wrong. An agent may draft a report. Identify its author and leave submission to the person.
+
+Keep the seven-day summary off by default. Show the exact text before continuing. The summary groups unrecognized apps and excludes raw logs and session reports. Hardware and app combinations can still identify someone. Preserve the draft if the browser cannot open.
 
 ## Sound
 
@@ -42,7 +102,7 @@ Six recordings of plucked strings and felt, all in D, told apart by rhythm as we
 
 The voice is three recorded lines, in a choice of three voices: Marshall, Kimberly and Chris. It speaks only about running out of memory, and never names an app. The system's speech engine isn't used. The voice is off by default, and stays quiet when VoiceOver is on or the Mac isn't set to English. If a recording is missing, there's silence.
 
-A line catches on the pointer, stretches, slips off and rings. It can sound too, if you turn that on: that string is worked out in code, tuned to the recordings, and lower for thicker lines.
+A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
 
 ## Accessibility
 
@@ -57,10 +117,18 @@ Every alert is announced to VoiceOver. Meaning is never carried by colour, sound
 - Quitting lets go of everything first, before it waits for anything else.
 - Processes are identified by start time as well as number, so a recycled number is never signalled.
 
-## Costing nothing
+## Keeping monitoring lightweight
 
 A monitor that slows the Mac is part of the problem. It looks every five seconds when all is well and every second when it isn't, and macOS wakes it the moment memory gets tight. The menu only exists while it's open. Nothing moves behind the lock screen. A check opens and closes the real one and fails if anything is left running. [How it's built](ARCHITECTURE.md) has the rest.
 
-## Not yet known
+## Review a change
+
+1. Try the narrowest menu, the wide panel and a keyboard-only pass. Expand a row and check focus after closing it.
+2. Compare a session at 81% with a client that has never sent a report. Only the first should have a context meter.
+3. Pause and resume an app with sound off and Reduce Motion on. The state and next action should still be clear.
+4. Review a sample weekly report without posting it. Check the text and what happens if the browser fails to open.
+5. Test the [homepage](../site/README.md) at phone and desktop widths. Use sample readings, local assets and no analytics.
+
+## Open questions
 
 The thresholds are judgement, checked by tests and drills, not by a study of real emergencies. Nobody has watched people use this under stress. Both would be valuable contributions.

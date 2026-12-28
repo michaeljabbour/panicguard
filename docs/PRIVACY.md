@@ -1,6 +1,6 @@
 # Privacy
 
-TheGuard has no account, no analytics and no server. Nothing about you leaves the computer unless you send it.
+TheGuard has no account, no analytics and no server. Monitoring runs locally. GitHub checks, feedback and the agent you choose for Ask have separate data flows described below.
 
 ## When it uses the internet
 

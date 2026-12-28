@@ -187,10 +187,10 @@ const GLYPHS = {
 };
 const glyph = (name) => drawing('0 0 16 16', 'app', GLYPHS[name]);
 const SENSES = {
-  mic: ['Microphone', 'M8 1.800a2.100 2.100 0 0 1 2.100 2.100v3.600a2.100 2.100 0 0 1-4.200 0V3.900A2.100 2.100 0 0 1 8 1.800ZM3.600 7.300a4.400 4.400 0 0 0 8.800 0M8 11.700v2.500', 'ChatGPT is listening', 'now'],
+  mic: ['Microphone', 'M8 1.800a2.100 2.100 0 0 1 2.100 2.100v3.600a2.100 2.100 0 0 1-4.200 0V3.900A2.100 2.100 0 0 1 8 1.800ZM3.600 7.300a4.400 4.400 0 0 0 8.800 0M8 11.700v2.500', 'ChatGPT', 'now'],
   cam: ['Camera', 'M2.600 4.300h6.600a1 1 0 0 1 1 1v5.400a1 1 0 0 1-1 1H2.600a1 1 0 0 1-1-1V5.300a1 1 0 0 1 1-1ZM10.200 7.200l4-2.300v6.200l-4-2.300', 'Not used today', ''],
-  scr: ['Screen', 'M2.600 3h10.800a1 1 0 0 1 1 1v6.400a1 1 0 0 1-1 1H2.600a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM5.800 14h4.400', 'Claude', '8:39 AM'],
-  key: ['Keyboard and mouse', 'M2.400 4h11.200a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2.400a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM4.200 6.800h.1M6.800 6.800h.1M9.300 6.800h.1M11.800 6.800h.1M5.600 9.400h4.800', 'Nobody following', ''],
+  scr: ['Screen', 'M2.600 3h10.800a1 1 0 0 1 1 1v6.400a1 1 0 0 1-1 1H2.600a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM5.800 14h4.400', 'Claude', 'now'],
+  key: ['Keyboard and mouse', 'M2.400 4h11.200a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H2.400a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM4.200 6.800h.1M6.800 6.800h.1M9.300 6.800h.1M11.800 6.800h.1M5.600 9.400h4.800', 'Dictation · permission only', ''],
 };
 const PAUSE = 'M1.600 1h2.400v8H1.600ZM6 1h2.400v8H6Z', PLAY = 'M2 .8 9 5 2 9.200Z', STOP = 'M1.500 1.500h7v7h-7Z';
 const size = (gb) => gb >= 9.95 ? Math.round(gb) + ' GB' : gb >= 0.95 ? gb.toFixed(1) + ' GB' : Math.max(1, Math.round(gb * 1024)) + ' MB';
@@ -199,24 +199,46 @@ const swing = (load) => Math.min(4.6, 0.12 + 0.68 * Math.sqrt(load));
 const work = (a) => a.load < 1 ? 'idle' : `${a.load}% of the ${a.g > a.c ? 'graphics' : 'processor'}`;
 const title = (n) => n === 0 ? 'Your Mac is fine' : n === 1 ? 'One app is paused' : n + ' apps are paused';
 const ASK = 'In the app, this opens the AI tool you choose and hands it what TheGuard knows. This page sends nothing.';
+const aiApps = APPS.filter(a => a.kind === 'AI');
+const aiMemory = size(aiApps.reduce((total, a) => total + a.gb, 0));
+const contextMeter = () => el('label.context', {}, 'Claude Code · Context filling · 81%',
+  el('progress', { max: 100, value: 81, 'aria-label': 'Claude Code context used' }));
+const detected = () => el('table.detected', {},
+  el('thead', {}, el('tr', {}, ['Detected apps', 'CPU', 'Memory'].map(t => el('th', { scope: 'col' }, t)))),
+  el('tbody', {}, aiApps.map(a => el('tr', {}, el('th', { scope: 'row' }, a.name), el('td', {}, a.c + '%'), el('td', {}, size(a.gb))))));
 let openConsole = () => {};
 
 /* ---------- The menu ---------- */
 {
-  const root = find('#menu'), st = { by: 'gb', kinds: false, parted: new Set(['AI']), open: '', paused: new Set(), never: new Set(), sense: 'mic', more: false, key: false, snoozed: false, ask: false, leaving: false, hot: '' };
+  const root = find('#menu'), st = { by: 'gb', kinds: false, parted: new Set(['AI']), open: '', paused: new Set(), never: new Set(), detail: '', more: false, key: false, snoozed: false, ask: false, leaving: false, hot: '' };
   let paint = paints(root), rows = [], tipTimer = 0, want = '';
   const canvas = el('canvas', { 'aria-hidden': 'true' }), head = el('p.title'), note = el('p.note', { hidden: true }), leave = el('div.leave', { hidden: true }), body = el('div');
   const ask = el('button.soft.outlined', { onclick: () => { st.ask = !st.ask; render(); if (st.ask) say(ASK); } }, 'Ask');
-  const gauges = [['gb', 'Memory', NOW.m + '%'], ['c', 'CPU', NOW.c + '%'], ['g', 'GPU', NOW.g + '%'], ['', 'Heat', 'Cool']].map(([by, name, value]) => by ? el('button.soft', { onclick: () => { st.by = by; render(); }, title: 'Rank apps by it' }, el('b', {}, value), name) : el('div', {}, el('b', {}, value), name));
-  const senses = Object.entries(SENSES).map(([k, [name, d, , when]]) => el('button' + (when === 'now' ? '.on' : ''), { 'aria-label': name + (when === 'now' ? ', in use' : ''), title: name, onclick: () => { st.sense = k; render(); } }, drawing('0 0 16 16', 'glyph', d)));
-  const who = el('span.who', { role: 'status' }), when = el('span.when');
+  const gauges = [['gb', 'Memory', NOW.m + '%'], ['c', 'CPU', NOW.c + '%'], ['g', 'GPU', NOW.g + '%'], ['', 'Heat', 'Cool']].map(([by, name, value]) => by ? el('button.soft', { onclick: () => { st.by = by; render(); }, title: 'Rank apps by it' }, el('b', {}, value), name) : el('button.soft', { onclick: () => expand('heat') }, el('b', {}, value), name));
+  function expand(name) {
+    st.detail = st.detail === name ? '' : name;
+    render();
+  }
+  const accessButton = el('button.soft.access-toggle', { onclick: () => expand('access') },
+    Object.values(SENSES).map(([, d, , when]) => drawing('0 0 16 16', when === 'now' ? 'glyph on' : 'glyph', d)),
+    el('b', {}, '2 apps active'));
+  const access = el('div.readout', { id: 'demo-access' },
+    ...Object.values(SENSES).map(([name, , who, when]) => el('div.use', {}, el('span', {}, name), el('b', {}, when === 'now' ? who + ' · Now' : who))),
+    el('p', {}, 'Earlier today · Preview used the screen at 8:39 AM.'));
+  const heat = el('p.readout', { id: 'demo-heat' }, 'Cool · macOS reports normal thermal conditions.');
+  const aiButton = el('button.soft.ai-toggle', { onclick: () => expand('ai') },
+    el('b', {}, 'AI pressure'), el('span', {}, aiMemory), el('span', {}, '81% context'));
+  const pressure = el('div.readout', { id: 'demo-ai' }, contextMeter(), detected(),
+    el('p', {}, 'Claude Code needs approval. Codex has been quiet for 12 minutes.'),
+    el('button.soft', { onclick: () => openConsole('Agents') }, 'Open Agents overview →'));
+  const details = { access: [accessButton, access], ai: [aiButton, pressure], heat: [gauges[3], heat] };
   const keyButton = el('button.soft', { onclick: () => { st.key = !st.key; render(); } }), kindButton = el('button.soft', { onclick: () => { st.kinds = !st.kinds; st.open = ''; render(); } });
   const flat = 'M2 8H56', K = (words, ...shapes) => [el('dt', {}, drawing('0 0 58 16', '', ...shapes)), el('dd', {}, words)], P = (d, w, color = 'ink') => ['path', { d, 'stroke-width': w, class: 'k-' + color }];
   const key = el('dl.key', { id: 'key', hidden: true },
     K('Thicker holds more memory', P('M2 3H56', 1), P('M4 11H54', 6)), K('Moving is working', P('M2 8C8 0 12 0 18 8S28 16 34 8S46 1 56 8', 1.4)), K('Heavy', P(flat, 4, 'hot')), K('Very heavy', P(flat, 7, 'vhot')),
     K('Felt means paused', P(flat, 1.4, 'dim'), ['rect', { x: 24, y: 2.5, width: 10, height: 11, rx: 2.5, class: 'k-felt' }]), K('A bead is watching or listening', P(flat, 1.4), ['circle', { cx: 29, cy: 8, r: 4, class: 'k-bead' }]), K('A twist is several apps of one kind', P('M2 5C10 5 12 11 20 11S30 5 38 5S48 11 56 11', 1.4), P('M2 11C10 11 12 5 20 5S30 11 38 11S48 5 56 5', 1.4)));
   const list = el('ul.rows', { 'aria-label': 'Apps' }), tip = el('div.tip', { hidden: true, 'aria-hidden': 'true' }), snooze = el('button.soft', { title: 'No warnings for an hour. Emergencies still get through.', onclick: () => { st.snoozed = !st.snoozed; say(st.snoozed ? 'No warnings for an hour. Emergencies still get through.' : 'Warnings are back on.'); render(); } });
-  body.append(el('div.gauges', {}, gauges), el('div.senses', {}, senses, who, when), el('div.keyline', {}, el('span', {}, drawing('0 0 22 10', '', ['path', { d: 'M2 2.500h18', class: 'thin' }], ['path', { d: 'M3 7h16', class: 'fat' }]), 'Memory'), el('span', {}, drawing('0 0 22 10', '', 'M1 5c2.500-5.500 4.500-5.500 6.700 0s4.300 5.500 6.600 0S18.500-.5 21 5'), 'Work'), keyButton, kindButton), key, list,
+  body.append(accessButton, access, el('div.gauges', {}, gauges), heat, aiButton, pressure, el('div.keyline', {}, el('span', {}, drawing('0 0 22 10', '', ['path', { d: 'M2 2.500h18', class: 'thin' }], ['path', { d: 'M3 7h16', class: 'fat' }]), 'Memory'), el('span', {}, drawing('0 0 22 10', '', 'M1 5c2.500-5.500 4.500-5.500 6.700 0s4.300 5.500 6.600 0S18.500-.5 21 5'), 'Work'), keyButton, kindButton), key, list,
     el('div.foot', {}, el('button.soft', { onclick: () => openConsole('Now') }, 'Console'), snooze, el('button.soft.push', { onclick: () => openConsole('Settings') }, 'Settings'), el('button.soft', { onclick: () => { if (st.paused.size) { st.leaving = true; render(); leave.firstChild.focus(); } else quit(); } }, 'Quit')));
   const stay = () => { st.leaving = false; render(); body.querySelector('.foot button:last-child').focus(); };
   leave.append(el('button.filled', { onclick: stay }, 'Stay'), el('button.soft.outlined', { onclick: () => { st.leaving = false; st.paused.clear(); quit(); } }, 'Quit'));
@@ -259,8 +281,13 @@ let openConsole = () => {};
     const gone = root.classList.contains('gone'), { out, height } = layout(), focus = document.activeElement; rows = out;
     text(head, st.leaving ? 'Quit TheGuard?' : title(st.paused.size)); body.hidden = st.leaving; leave.hidden = !st.leaving; ask.hidden = st.leaving;
     note.hidden = !st.leaving && !st.ask; text(note, st.leaving ? [...st.paused].join(' and ') + ' will start running again. After that, nothing holds an app back if memory runs out.' : ASK); set(ask, 'aria-expanded', st.ask);
-    gauges.slice(0, 3).forEach((g, i) => set(g, 'aria-pressed', st.by === ['gb', 'c', 'g'][i])); Object.keys(SENSES).forEach((k, i) => set(senses[i], 'aria-pressed', st.sense === k));
-    text(who, SENSES[st.sense][2]); text(when, SENSES[st.sense][3]); key.hidden = !st.key; text(keyButton, st.key ? 'Hide key' : 'Key'); set(keyButton, 'aria-expanded', st.key); set(keyButton, 'aria-controls', 'key'); text(kindButton, st.kinds ? 'One list' : 'By kind'); text(snooze, st.snoozed ? 'Unsnooze' : 'Snooze');
+    gauges.slice(0, 3).forEach((g, i) => set(g, 'aria-pressed', st.by === ['gb', 'c', 'g'][i]));
+    for (const [name, [button, panel]] of Object.entries(details)) {
+      panel.hidden = st.detail !== name;
+      set(button, 'aria-controls', panel.id);
+      set(button, 'aria-expanded', !panel.hidden);
+    }
+    key.hidden = !st.key; text(keyButton, st.key ? 'Hide key' : 'Key'); set(keyButton, 'aria-expanded', st.key); set(keyButton, 'aria-controls', 'key'); text(kindButton, st.kinds ? 'One list' : 'By kind'); text(snooze, st.snoozed ? 'Unsnooze' : 'Snooze');
     out.forEach((r, i) => {
       const p = made.get(r.id) || make(r); if (list.children[i] !== p.li) list.insertBefore(p.li, list.children[i] || null);
       p.li.style.top = r.top + 'px'; p.li.style.height = r.h + 'px'; set(p.open, 'aria-expanded', r.open);
@@ -284,7 +311,7 @@ let openConsole = () => {};
     return rows.filter((r) => r.a || r.kind).map((r) => {
       const other = st.hot && st.hot !== r.id, y = top + r.line, base = { id: r.id, x0: 16, x1: W - 16, y0: y, y1: y };
       if (r.kind) { const n = Math.min(6, r.apps.length), a = Math.max(...r.apps.map((x) => swing(x.load))); return { ...base, w: 1, strands: n, twist: r.open || n < 2 ? 0 : 1, gap: r.open ? 2.4 : 1.2, a: still ? 0 : r.open ? 0.2 : a * 0.8, color: st.hot === r.id ? paint.ink : paint.strong, alpha: other ? 0.3 : r.open ? 0.4 : 0.9, bead: !r.open && r.kind === 'AI' ? { size: 3.5, color: paint.ink } : null }; }
-      const held = st.paused.has(r.id); return { ...base, from: r.from && top + r.from, w: thickness(r.a.gb), a: still ? 0 : swing(r.a.load), color: st.hot === r.id ? paint.ink : held || (r.a.gb < 1 && r.a.load < 5) ? paint.line : paint.strong, alpha: other ? 0.35 : 1, bead: r.id === 'ChatGPT' && !held ? { size: 3.5, color: paint.ink } : null, felt: held, felted: { at: (W - 54) / (W - 32), w: 28, h: 11, color: paint.felt }, chart: r.open ? trends[r.id] : null, rise: 42 };
+      const held = st.paused.has(r.id); return { ...base, from: r.from && top + r.from, w: thickness(r.a.gb), a: still ? 0 : swing(r.a.load), color: st.hot === r.id ? paint.ink : held || (r.a.gb < 1 && r.a.load < 5) ? paint.line : paint.strong, alpha: other ? 0.35 : 1, bead: ['ChatGPT', 'Claude'].includes(r.id) && !held ? { size: 3.5, color: paint.ink } : null, felt: held, felted: { at: (W - 54) / (W - 32), w: 28, h: 11, color: paint.felt }, chart: r.open ? trends[r.id] : null, rise: 42 };
     });
   }, { twang: 7 });
 
@@ -294,13 +321,13 @@ let openConsole = () => {};
   function explain() {
     const r = rows.find((x) => x.id === st.hot); tip.hidden = !r || r.id === 'more' || (r.a && r.open); if (tip.hidden) return;
     const n = r.apps?.length, lines = r.kind ? [n === 1 ? 'One line, for one app' : n + ' lines twisted together, one for each app', 'Together they hold ' + size(r.apps.reduce((s, a) => s + a.gb, 0)), r.open ? 'Click to close.' : 'Click to open.']
-      : ['Thickness: ' + size(r.a.gb) + ' of memory', st.paused.has(r.id) ? 'Felt: held still until you resume it' : r.a.load < 1 ? 'Movement: none, it is idle' : 'Movement: ' + work(r.a), r.id === 'ChatGPT' && 'Bead: using your microphone', 'Click for its last hour.'];
+      : ['Thickness: ' + size(r.a.gb) + ' of memory', st.paused.has(r.id) ? 'Felt: held still until you resume it' : r.a.load < 1 ? 'Movement: none, it is idle' : 'Movement: ' + work(r.a), r.id === 'ChatGPT' && 'Bead: using your microphone', r.id === 'Claude' && 'Bead: using your screen', 'Click for its last hour.'];
     tip.replaceChildren(...lines.filter(Boolean).map((w) => el('p', {}, w))); const below = list.offsetTop + r.line + 10, h = tip.offsetHeight; tip.style.top = (below + h > root.clientHeight - 8 ? list.offsetTop + r.top - h - 2 : below) + 'px';
   }
   root.addEventListener('pointermove', (e) => { const b = root.getBoundingClientRect(), y = e.clientY - b.top; stage.move(e.clientX - b.left, y); if (e.pointerType !== 'mouse') return; const ly = y - list.offsetTop, r = st.leaving ? null : rows.find((o) => ly >= o.top && ly < o.top + o.h); point(r ? r.id : '', r ? (st.hot ? 60 : 320) : 90); });
   root.addEventListener('pointerleave', () => { stage.leave(); point('', 90); });
   root.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { if (!tip.hidden) { hush(); stage.settle(); } else if (st.leaving) stay(); else { st.open = ''; st.key = st.ask = false; render(); } }
+    if (e.key === 'Escape') { if (!tip.hidden) { hush(); stage.settle(); } else if (st.leaving) stay(); else if (st.detail) { details[st.detail][0].focus(); expand(st.detail); } else { st.open = ''; st.key = st.ask = false; render(); } }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { const all = [...list.querySelectorAll('.open')], i = all.indexOf(document.activeElement), next = all[i + (e.key === 'ArrowDown' ? 1 : -1)]; if (i >= 0 && next) { e.preventDefault(); next.focus(); } }
   });
   const finishes = find('#finishes');
@@ -360,7 +387,7 @@ let openConsole = () => {};
 
   /* Now */
   const harp = el('canvas', { 'aria-hidden': 'true' }), labels = el('div'), pads = el('div', { 'aria-hidden': 'true' }), free = el('b'), tip = el('div.tip', { hidden: true, 'aria-hidden': 'true' }), box = el('div.harp', {}, harp, pads, labels, tip);
-  const watchers = [['mic', 'Nobody', 'listening'], ['scr', 'Claude', 'last at 8:39 AM'], ['cam', 'Not used', 'today'], ['key', 'Nobody', 'following it']].map(([k, who, when]) => { const icon = drawing('0 0 16 16', 'glyph', SENSES[k][1]); return el('div.sense', {}, el('span.tile', {}, icon, el('span.unseen', {}, SENSES[k][0] + ': ')), el('span', {}, el('b', {}, who), el('span', {}, when))); });
+  const watchers = [['mic', 'Nobody', 'listening'], ['scr', 'Claude', 'last at 8:39 AM'], ['cam', 'Not used', 'today'], ['key', 'Dictation', 'permission only']].map(([k, who, when]) => { const icon = drawing('0 0 16 16', 'glyph', SENSES[k][1]); return el('div.sense', {}, el('span.tile', {}, icon, el('span.unseen', {}, SENSES[k][0] + ': ')), el('span', {}, el('b', {}, who), el('span', {}, when))); });
   const periods = Object.keys(SPAN).map((p) => el('button.soft.period', { onclick: () => { stop(); st.per = p; st.at = 1000; st.peek = null; render(); } }, p)), playWord = document.createTextNode('Replay'), playIcon = drawing('0 0 10 10', 'solid', PLAY), replay = el('button.soft.replay', { onclick: () => st.play ? (stop(), render()) : play() }, playIcon, playWord);
   const when = el('b'), cpu = el('span'), gpu = el('span'), mem = el('span'), chart = el('canvas', { 'aria-hidden': 'true' });
   const slider = el('input', { type: 'range', min: 0, max: 1000, step: 4, 'aria-label': 'Moment to look at', oninput: () => { stop(); st.at = +slider.value; st.peek = null; render(); } });
@@ -427,10 +454,11 @@ let openConsole = () => {};
     lanes.push(new Stage(canvas, (W, H) => { const a = plan().all[i], still = a.held || a.at > 0, w = Math.max(1.4, a.gb * 0.85), x = W / 30, from = a.held ? 0 : a.at * x; return [{ id: name, x0: from + w / 2 + (still ? 4 : 0), x1: Math.min(W - 2, from + a.min * x) - w / 2, y0: H / 2, y1: H / 2, w, a: still ? 0 : Math.min(3, 1 + a.gb * 0.18), color: still ? paint.line : paint.strong, felt: still, felted: { at: 0.001, w: 9, h: w + 12, color: paint.felt } }]; }, { segments: 60 }));
     const row = el('button.soft.agent', { onclick: () => { st.agent = st.agent === name ? '' : name; render(); } }, el('span', {}, el('b', {}, name), what), gb, el('span.lane', {}, canvas), bid); return { row, what, gb, bid };
   });
+  const capacity = el('span');
   const health = el('div.health', { hidden: true }, el('h3', {}, 'AI pressure'),
-    el('p', {}, 'Sample data · 3.2 GB in AI apps · 21 GB available for new work'),
-    el('label.context', {}, 'Peak context · Claude Code · 81% used',
-      el('progress', { max: 100, value: 81, 'aria-label': 'Claude Code context used' })),
+    el('p', {}, 'Sample data · ' + aiMemory + ' in detected apps · ', capacity),
+    el('section.overview', {}, detected(), contextMeter()),
+    el('h3', {}, 'Session and model activity'),
     ...[
       ['Claude Code', 'Needs approval', 'Waiting for permission to run a command'],
       ['Codex', 'Possible stall', 'Command still open · no progress reported for 12 minutes'],
@@ -457,7 +485,7 @@ let openConsole = () => {};
   const history = [['8:38 AM', 'Codex went ahead of Gemini. It finishes first, so Gemini loses no time.'], ['8:36 AM', 'Claude Code won with 12 points and paid 8.'], ['8:31 AM', 'Memory ran short. Aider went from 6 GB to 3 GB when asked.'], ['8:22 AM', 'Codex paused Music for its tests, and let it go four minutes later. You were told both times.']].map(([t, s]) => el('div', {}, el('span', {}, t), el('span', {}, s)));
   const reason = el('p'), chosen = el('p'), stepIn = el('div.actions', {}, actions.map((a) => a.b)); why.append(...history, chosen, reason, stepIn);
   function renderAgents() {
-    const { all, room: left } = plan(); text(room, `Room for ${left} GB more`);
+    const { all, room: left } = plan(); text(capacity, left + " GB available for new work"); text(room, `Room for ${left} GB more`);
     all.forEach((a, i) => { const r = agentRows[i]; text(r.what, a.held ? 'Held by you' : a.at ? `Starts in ${minutes(a.at)}${a.after ? ', after ' + a.after : ''}` : a.what); text(r.gb, a.gb + ' GB'); text(r.bid, st.first === a.name ? 'First' : a.bid + ' points'); set(r.row, 'aria-pressed', st.agent === a.name); });
     const a = all.find((x) => x.name === st.agent); history.forEach((h) => { h.hidden = !!a; }); chosen.hidden = reason.hidden = stepIn.hidden = !a; if (!a) return;
     const rival = a.needs && all.find((o) => o !== a && o.needs === a.needs && !o.at && !o.held); text(chosen, `${a.name}: ${a.what[0].toLowerCase()}${a.what.slice(1)}.`);
@@ -498,6 +526,8 @@ let openConsole = () => {};
     });
     for (const [name, p] of made) if (!kept.has(p.li)) { p.li.remove(); p.pad.remove(); made.delete(name); }
     if (focus && focus !== document.activeElement && labels.contains(focus)) focus.focus({ preventScroll: true });
+    watchers[1].classList.toggle('on', !past());
+    text(watchers[1].lastChild.lastChild, past() ? 'last at 8:39 AM' : 'sharing now');
     const mic = !past() || MIC[st.per].some(([x, w]) => st.at / 1000 >= x - 0.002 && st.at / 1000 <= x + w); watchers[0].classList.toggle('on', mic); text(watchers[0].querySelector('b'), mic ? 'ChatGPT' : 'Nobody'); text(watchers[0].lastChild.lastChild, !mic ? 'listening' : past() ? 'listening' : 'listening now');
     periods.forEach((b) => set(b, 'aria-pressed', b.textContent === st.per)); playWord.data = st.play ? 'Stop' : 'Replay'; set(playIcon.firstChild, 'd', st.play ? STOP : PLAY); slider.value = st.at; set(slider, 'aria-valuetext', (past() ? clock(st.at, true) : 'Now') + `, ${left} GB free`);
     crash.hidden = st.per === 'Hour'; crash.style.left = (st.per === 'Day' ? 27.2 : 75.7) + '%'; reading(); paintRecord();
@@ -508,7 +538,7 @@ let openConsole = () => {};
   con.append(el('div.chrome', {}, el('div', {}, drawing('0 0 52 12', 'dots', ...[6, 26, 46].map((cx) => ['circle', { cx, cy: 6, r: 6 }])), head, back), group('Parts of the console', 'views', tabs), ask), note, now, agents, reports, settings);
   con.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hush(); st.ask = false; st.agent = ''; render(); } });
   root.replaceChildren(con); render();
-  openConsole = (v) => { show(v); root.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }); tabs.find((b) => b.textContent === v).focus({ preventScroll: true }); };
+  openConsole = (v) => { show(v); if (v === 'Agents') switchHealth(true); root.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }); tabs.find((b) => b.textContent === v).focus({ preventScroll: true }); };
 }
 
 /* ---------- Install ---------- */

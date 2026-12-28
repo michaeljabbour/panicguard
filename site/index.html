@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="TheGuard">
 <meta property="og:title" content="A steady hand on a busy machine">
-<meta property="og:description" content="See what’s using your computer, and who’s watching.">
+<meta property="og:description" content="See which apps are working, which are listening, and how much room your AI agents have left.">
 <!-- Social sites need a full address, so this one points at the repository. The page never loads it. -->
 <meta property="og:image" content="https://raw.githubusercontent.com/michaeljabbour/theguard/main/site/social.png">
 <meta property="og:image:width" content="1200">
@@ -39,17 +39,19 @@
   <div class="opening">
     <div class="words">
       <h1>A steady hand on a busy machine</h1>
-      <p>See what’s using your computer, and who’s watching.</p>
+      <p>See which apps are working, which are listening, and how much room your AI agents have left.</p>
       <a class="button" href="#install">Install</a>
+      <a class="road-link" href="#agents">Designed for AI Maximalists ↓</a>
       <a class="road-link" href="#roadmap">What’s built and what’s next ↓</a>
     </div>
     <div class="try">
       <section id="menu" class="panel" data-finish="black" aria-label="The menu, live, on an invented computer">
         <p class="title">Your Mac is fine</p>
-        <p class="plain">28% of 64 GB in use. ChatGPT is listening.</p>
+        <p class="plain">Sample data · 28% of 64 GB in use. ChatGPT is listening. Claude is using the screen.</p>
         <ul class="plain"><li>Xcode <span>4.2 GB</span></li><li>Preview <span>2.9 GB</span></li><li>Music <span>2.2 GB</span></li><li>Claude <span>1.8 GB</span></li><li>ChatGPT <span>1.4 GB</span></li><li>Microsoft Edge <span>1.3 GB</span></li><li>Spotlight <span>1.2 GB</span></li><li>Terminal <span>1.1 GB</span></li></ul>
         <noscript><p class="plain">This is a picture of the menu. Turn JavaScript on to try it.</p></noscript>
       </section>
+      <p class="demo-label">Interactive demo · Sample data</p>
       <div id="finishes" class="finishes" role="group" aria-label="Finish of the menu"></div>
     </div>
   </div>
@@ -81,21 +83,22 @@
 
 <section class="light install" id="agents">
   <div>
-    <h2>Run several AI agents and keep room for yourself</h2>
-    <p>Connect your agents through MCP. Before heavy work, each can ask for memory or a turn with a shared tool.</p>
+    <h2>Designed for AI Maximalists</h2>
+    <p>Claude Code is waiting for approval. Codex hasn’t reported progress in 12 minutes. Ollama has a model in memory. Open Agents to see which task needs you first.</p>
+    <p class="quiet">Monitoring runs locally. This demo uses sample data and can’t see your apps. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/DESIGN.md">Read the design guide →</a></p>
   </div>
   <div>
+    <h3>Is it stuck or just waiting?</h3>
+    <p>Check context usage, retries and approvals alongside CPU and memory. Session details come from optional hooks. Local collectors can show which models Ollama has loaded.</p>
+    <button class="live" id="try-health" type="button">Explore the Agents overview ↓</button>
     <h3>Two agents. One simulator.</h3>
-    <p>One agent is running tests. A second asks for the same simulator. TheGuard tells it to wait and shows who has it. When the first gives it back, the next can take its turn.</p>
-    <p>TheGuard also measures how much memory the work actually uses. It keeps a share of the memory budget for you, even when every agent wants to go first.</p>
-    <a class="button" href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect an agent</a>
-    <p class="quiet">In the <span data-preview>0.5.1 preview</span>, the Mac menu shows which AI apps are using memory, even when their CPU use is low. The optional session hooks show context usage, approvals and retries when the client reports them. Local collectors can also show which models Ollama has loaded.</p>
-    <button class="live" id="try-health" type="button">Try agent health below ↓</button>
+    <p>Through MCP, agents can reserve memory or take turns with a shared tool. Try pausing a request in Turns and see how the queue changes.</p>
+    <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect an agent →</a>
   </div>
 </section>
 
 <section class="record">
-  <h2>Go back to any moment</h2>
+  <h2>Explore the console</h2>
   <div id="console" class="console" data-finish="black" role="region" aria-label="The console, live, on an invented computer">
     <div class="plain">
       <p class="big">55 GB</p>

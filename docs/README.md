@@ -11,7 +11,7 @@
 **Changing it**
 - [Contributing](../CONTRIBUTING.md): build, test, and what a change needs
 - [How it's built](ARCHITECTURE.md): where everything is, and the rules that keep it safe
-- [Design](DESIGN.md): how it looks, sounds and speaks, and why
+- [Design guide](DESIGN.md) covers the menu, AI signals, local data boundaries, sound and accessibility
 - [Windows and Linux](../portable/README.md): the Rust version
 - [Recordings](../sounds/README.md) and [the homepage](../site/README.md)
 
