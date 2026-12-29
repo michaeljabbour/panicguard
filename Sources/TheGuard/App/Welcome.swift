@@ -8,6 +8,7 @@ import TheGuardCore
     @Published var step = 0
     @Published var held = false
     @Published var connect = true
+    @Published var registerMCP = true
     @Published var choices: FirstRun
     @Published var problem: String?
     private(set) var started = false
@@ -28,6 +29,7 @@ import TheGuardCore
             store.set(true, forKey: "sessionHooks")
             SessionSetup.shared.apply(true)
         }
+        if choices.share && registerMCP && MCPSetup.available { MCPSetup.shared.run(.register) }
         started = true
         if choices.login != had, !setLogin(choices.login) { choices.login = had; problem = "macOS didn’t allow that. Try System Settings > General > Login Items."; return }
         close()
@@ -69,8 +71,8 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Group { if model.step == 3 { MarkView(draws: draws).frame(width: 120, height: 84).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 14) } else { LineField(lines: specs, model: lines) } }
-                .frame(width: 316, height: model.step == 3 ? (SessionSetup.available ? 100 : 146) : 196).overlay(Pointer { q in if let q { cross(q) } else { LineField.drag(lines, from: last, to: nil, []); last = nil } }.accessibilityHidden(true))
+            Group { if model.step == 3 { MarkView(draws: draws).frame(width: 120, height: MCPSetup.available ? 36 : 84).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 14) } else { LineField(lines: specs, model: lines) } }
+                .frame(width: 316, height: model.step == 3 ? (MCPSetup.available ? 52 : (SessionSetup.available ? 100 : 146)) : 196).overlay(Pointer { q in if let q { cross(q) } else { LineField.drag(lines, from: last, to: nil, []); last = nil } }.accessibilityHidden(true))
             VStack(alignment: .leading, spacing: 8) {
                 Text(words.0).font(.system(size: 25)).tracking(-0.4).lineLimit(1).minimumScaleFactor(0.9).accessibilityAddTraits(.isHeader).accessibilityFocused($onTitle)
                 if model.step < 3 { Text(words.1).font(.system(size: 14.5)).lineSpacing(3).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) } else { choices }
@@ -94,6 +96,11 @@ struct WelcomeView: View {
                 Toggle("Follow my Mac’s light and dark", isOn: $model.choices.matches)
                 Toggle("Pause the biggest app if memory runs out", isOn: $model.choices.autoPause)
                 Toggle(model.choices.agents, isOn: $model.choices.share)
+                if MCPSetup.available {
+                    Toggle("Register MCP for bidding in existing agent profiles", isOn: Binding(
+                        get: { model.choices.share && model.registerMCP }, set: { model.registerMCP = $0 }
+                    )).disabled(!model.choices.share)
+                }
                 if SessionSetup.available {
                     Toggle("Add local activity hooks to Claude Code and Codex", isOn: $model.connect)
                 }

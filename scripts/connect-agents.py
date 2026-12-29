@@ -8,6 +8,9 @@ import shutil
 import stat
 import sys
 import tempfile
+if sys.version_info < (3, 11):
+    print("Python 3.11 or newer required", file=sys.stderr)
+    sys.exit(11)
 import tomllib
 
 HOME = Path.home()
@@ -24,20 +27,37 @@ FILES = {
 }
 
 
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate keys")
+    return obj
+
+
 def modify(name, text, binary, remove=False):
     entry = {"command": binary, "args": ["--mcp-resources"]}
     if name == "Codex":
         section = '\n[mcp_servers.theguard]\ncommand = ' + json.dumps(binary, ensure_ascii=False) + '\nargs = ["--mcp-resources"]\n'
-        current = tomllib.loads(text).get("mcp_servers", {}).get("theguard")
+        original = tomllib.loads(text)
+        current = original.get("mcp_servers", {}).get("theguard")
         if remove and current == entry and section in text:
             result = text.replace(section, "", 1)
         elif not remove and current is None:
             result = text + section
         else:
             return text, current == entry
-        tomllib.loads(result)
+        # Preserve unrelated TOML, even when the same text occurs inside a string.
+        if remove:
+            del original["mcp_servers"]["theguard"]
+        else:
+            original.setdefault("mcp_servers", {})["theguard"] = entry
+        parsed = tomllib.loads(result)
+        if remove and not original["mcp_servers"] and "mcp_servers" not in parsed:
+            del original["mcp_servers"]
+        if parsed != original:
+            raise ValueError("ambiguous TOML section")
         return result, not remove
-    doc = json.loads(text)
+    doc = json.loads(text, object_pairs_hook=unique_object)
     if name == "OpenCode":
         mcp = doc.setdefault("mcp", {})
         servers = mcp.get("servers", mcp)
@@ -56,7 +76,7 @@ def modify(name, text, binary, remove=False):
         return text, False
     else:
         servers["theguard"] = entry
-    return json.dumps(doc, ensure_ascii=False, indent=2) + "\n", not remove
+    return json.dumps(doc, ensure_ascii=False, indent=2, allow_nan=False) + "\n", not remove
 
 
 def replace(path, old, new):
@@ -69,7 +89,7 @@ def replace(path, old, new):
         os.fsync(tmp.fileno())
     try:
         os.chmod(temp, stat.S_IMODE(path.stat().st_mode))
-        if path.read_bytes() != old:
+        if path.is_symlink() or path.read_bytes() != old:
             raise ValueError("concurrent edit")
         os.replace(temp, path)
     finally:
@@ -87,16 +107,23 @@ if __name__ == "__main__":
         parser.error("Install TheGuard first or provide --binary")
     binary = str(options.binary.absolute())
     for name, path in FILES.items():
-        if not path.is_file():
-            continue
         try:
+            if path.is_symlink() or not path.is_absolute():
+                raise ValueError("expected regular file")
+            if not path.is_file():
+                continue
             old = path.read_bytes()
             new, connected = modify(name, old.decode(), binary, options.remove)
             if new.encode() == old:
-                print(name, "already connected" if connected else "unchanged")
-                continue
-            if options.apply:
+                if options.remove:
+                    status = "Unchanged"
+                else:
+                    status = "Registered" if connected else "Existing entry kept"
+            elif options.apply:
                 replace(path, old, new)
-            print(name, ("added" if connected else "removed") if options.apply else ("would add" if connected else "would remove"))
-        except (ValueError, AttributeError, TypeError, OSError):
-            print(name, "skipped, check file format or concurrent edit", file=sys.stderr)
+                status = "Registered" if connected else "Removed"
+            else:
+                status = "Ready to register" if connected else "Ready to remove"
+        except (ValueError, AttributeError, TypeError, OSError, RecursionError):
+            status = "Skipped · check file or permissions"
+        print(name + " · " + status)

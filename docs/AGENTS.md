@@ -6,9 +6,39 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-For automatic discovery, run `python3 scripts/connect-agents.py` from the repository with Python 3.11 or newer. Review the detected clients, then use `--apply` to register the resource-only MCP server in their existing user configurations. Use `--binary PATH` for a custom install and `--remove --apply` to remove matching entries. Reload the client or start a new session. Existing entries with different settings are left alone.
+**Using the published 0.5.1 download?** Use the registration script below. The Mac first-launch option and client review panel are in the next build.
 
-The server offers only `claim`, `renew` and `release`. Each client controls tool approval and whether the agent follows the instructions. Enable the MCP module in clients that require it. Session progress and context estimates require separate [health adapters](HEALTH.md).
+| Setting | What it does |
+| --- | --- |
+| Let agents share this computer | Allows resource requests. Choose Highest bid or First to ask under **Who goes first**. |
+| MCP registration | Adds a local command to existing client profiles. The command exposes only `claim`, `renew` and `release`. |
+| Session reporting | Optional [activity hooks](HEALTH.md) for context and progress. Installing hooks alone does not register MCP. |
+
+### Mac setup in the next build
+
+1. Move TheGuard into Applications before opening it. Registration needs Python 3.11 or later.
+2. Keep **Register MCP for bidding in existing agent profiles** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
+3. For an existing installation, open **Settings → AI agents → MCP registration → Review clients**. Review the list, then choose **Register all**. Repeat after adding another client. **Refresh** only inspects files.
+4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
+
+**Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
+
+To confirm participation, open **Agents → Turns** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
+
+### Registration script for all platforms
+
+From the repository, with Python 3.11 or later, run the first command to preview. Run the second to apply.
+
+```sh
+python3 scripts/connect-agents.py
+python3 scripts/connect-agents.py --apply
+```
+
+The helper checks existing user profiles for Claude Code, Codex, Amplifier, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. On Windows use your Python launcher and the full executable path.
+
+Before moving or uninstalling the app, use **Review clients → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. Client approvals, custom server entries and session hooks are separate.
+
+### Full access tools
 
 For the full set of tools, use `--mcp`. Any client that speaks the Model Context Protocol can run it as a command:
 

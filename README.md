@@ -81,13 +81,15 @@ In the source build, choose **Install and restart** when a new stable GitHub rel
 
 ## For AI agents
 
+**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. The published 0.5.1 app uses a separate setup script. Session reporting and resource registration are independent.
+
 Open **Agents → Overview** to see measured work and helpers left after an agent exits. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
 
 ![Agents overview with sample memory use, context pressure and approvals](docs/pictures/agents-overview.png)
 
 An agent says how much memory its work needs, and starts when there's room. If several want it, the highest bid goes first, and nobody waits forever. A share is always kept free for you, and no bid can buy it. TheGuard measures what each agent really uses, whatever it says. When memory runs short, agents give way before your apps do.
 
-An agent may pause an app you aren't using. You're told each time, and one click undoes it. You can make them ask first, or never. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
+With the full MCP toolset, an agent may pause an app you aren't using. You're told each time, and one click undoes it. You can make them ask first, or never. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
 
 It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows.
 

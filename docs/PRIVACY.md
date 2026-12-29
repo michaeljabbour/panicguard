@@ -45,6 +45,10 @@ It all fits in 100 MB: 60 for readings, 20 for crash reports, 15 for agents and 
 Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network.
 
 
+### Resource registration
+
+The [MCP helper](AGENTS.md#connect) reads supported client configuration files locally. Applying changes adds the executable path and resource-only command to existing profiles. The next Mac build offers this during first launch and under AI agents. Review and removal operate locally. Client trust and approval settings stay under the client’s control. A connected agent can send resource requests and receive decisions. The resource-only tools exclude app controls and history. A client using a cloud model can pass tool results to its provider.
+
 ### Session reporting on Mac
 
 The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states and a hashed session identifier, and discards the original payload. It never opens transcripts. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events. Disconnect in Settings → AI agents to remove the installed handlers. Session reports are excluded from weekly issue diagnostics.

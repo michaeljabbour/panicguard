@@ -100,7 +100,7 @@ final class TurnToolTests: XCTestCase {
     func testResourcesOnlyDiscoveryCannotPauseOrReadHistory() throws {
         let server = AgentServer(fake, sharing: { true }, resourcesOnly: true)
         let hello = try XCTUnwrap(server.handle(#"{"id":1,"method":"initialize"}"#))
-        XCTAssertTrue(hello.contains("renew")); XCTAssertTrue(fake.asked.isEmpty)
+        XCTAssertTrue(hello.contains("renew")); XCTAssertTrue(hello.contains("bid")); XCTAssertTrue(fake.asked.isEmpty)
         let listing = try XCTUnwrap(server.handle(#"{"id":2,"method":"tools/list"}"#))
         XCTAssertTrue(listing.contains("claim")); XCTAssertFalse(listing.contains("mac_status"))
         for name in ["mac_history","pause_app","resume_app","send_feedback","feedback_status"] {
