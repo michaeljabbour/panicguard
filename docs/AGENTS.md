@@ -6,7 +6,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-**Using the published 0.5.1 download?** Use the registration script below. The Mac first-launch option and client review panel are in the next build.
+**Upgrading from 0.5.1?** Open **Settings → AI agents → MCP registration → Review clients**. Updating the app leaves existing client settings alone. If you are staying on 0.5.1, use the registration script below.
 
 | Setting | What it does |
 | --- | --- |
@@ -14,7 +14,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 | MCP registration | Adds a local command to existing client profiles. The command exposes only `claim`, `renew` and `release`. |
 | Session reporting | Optional [activity hooks](HEALTH.md) for context and progress. Installing hooks alone does not register MCP. |
 
-### Mac setup in the next build
+### Mac setup in 0.5.3
 
 1. Move TheGuard into Applications before opening it. Registration needs Python 3.11 or later.
 2. Keep **Register MCP for bidding in existing agent profiles** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
@@ -27,7 +27,7 @@ To confirm participation, open **Agents → Turns** during a request. An agent c
 
 ### Check connections on Mac
 
-In the next build, open **Console → Agents → Connections**, or choose **Connections** in the Large menu. **Refresh** reads the supported local profiles. **Review clients** opens registration and removal controls.
+Open **Console → Agents → Connections**, or choose **Connections** in the Large menu. **Refresh** reads the supported local profiles. **Review clients** opens registration and removal controls.
 
 ![Sample connection list with separate profile and live session columns](pictures/agents-connections.png)
 

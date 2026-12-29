@@ -49,11 +49,11 @@ Programs that run as you can ask TheGuard for the same readings you see, and age
 
 ### Resource registration
 
-The next Mac build checks TheGuard entries when you open **Agents → Connections** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
+TheGuard on Mac checks TheGuard entries when you open **Agents → Connections** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
 
 After an MCP handshake, the server creates an empty file in the user’s private temporary directory under `theguard-mcp`. Its name contains the process ID, process start time, a recognized client label or “Unknown client”, and the tool scope. The server removes it when input closes. The view checks process identity and clears stale markers after an abrupt exit. These markers are local display hints. They grant no permissions and are excluded from issue reports.
 
-The [MCP helper](AGENTS.md#connect) reads supported client configuration files locally. Applying changes adds the executable path and resource-only command to existing profiles. The next Mac build offers this during first launch and under AI agents. Review and removal operate locally. Client trust and approval settings stay under the client’s control. A connected agent can send resource requests and receive decisions. The resource-only tools exclude app controls and history. A client using a cloud model can pass tool results to its provider.
+The [MCP helper](AGENTS.md#connect) reads supported client configuration files locally. Applying changes adds the executable path and resource-only command to existing profiles. TheGuard on Mac offers this during first launch and under AI agents. Review and removal operate locally. Client trust and approval settings stay under the client’s control. A connected agent can send resource requests and receive decisions. The resource-only tools exclude app controls and history. A client using a cloud model can pass tool results to its provider.
 
 ### Session reporting on Mac
 

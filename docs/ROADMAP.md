@@ -74,14 +74,21 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Limit automatic release checks to once per 24 hours across restarts.
 - [x] Offer one-click installation of verified, published updates in supported builds.
 
-## Implemented for review after 0.5.1
+## 0.5.3
 
 - [x] Offer resource-only MCP registration during Mac onboarding and let existing users inspect or remove matching entries.
 - [x] Switch between Small and Large from the Mac menu and keep the choice across launches.
 - [x] Separate configured profiles, live MCP sessions and tool scope under Agents → Connections. Show active connections in the AI flyout.
-- [ ] Verify the upgrade, client reload, approval and competing claims with real clients before release.
+- [x] Recheck process identity before emergency pauses on Mac and keep the Never pause picker consistent with installed paths.
+- [x] Refuse agent tools when sharing is off and restore bidding points on a rolling hour.
+- [x] Load the Amplifier hook from the integrations directory and report usage, compaction and end of turn.
+- [x] Export readings on Windows and Linux with app names hidden by default. Wait for 15 seconds of calm before reporting recovery.
+- [x] Keep portable recovery records when a program cannot resume or a saved record needs review.
+- [x] Reuse Cargo builds and run focused checks for documentation and website pull requests.
 
 ## Release and validation work
+
+- [ ] Verify client reload, approval and competing claims across supported clients.
 
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.

@@ -2,11 +2,11 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.5.1. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
+This guide covers version 0.5.3. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
 
 ## Connecting agents
 
-For bidding and resource sharing, [register the MCP server](AGENTS.md#connect) and reload your clients. In 0.5.1, use the separate setup script. [Session reporting](HEALTH.md) provides activity and context independently.
+For bidding and resource sharing, [register the MCP server](AGENTS.md#connect) and reload your clients. On an existing installation, open **Settings → AI agents → MCP registration → Review clients**. [Session reporting](HEALTH.md) provides activity and context independently.
 
 ## The menu
 
@@ -15,8 +15,8 @@ Click the icon in the menu bar, or press Control Option Command G.
 The number beside the icon counts distinct apps currently detected using the microphone, camera, screen or location. Select the active app count at the top of the menu for an app-by-app list. Choose a resource icon to see its history. The gear opens macOS settings for that resource. Keyboard and mouse entries indicate permission only.
 
 - **Memory, CPU, GPU** at the top. Click one to rank the apps by it.
-- **AI pressure** shows CPU and memory by app, reported approvals and stalls, and memory claims. In 0.5.1, choose **Settings → General → AI pressure in the menu → Side by side** to keep both lists visible.
-- **In the next Mac build**, choose **Large** in the AI pressure row to open a flyout beside the app list. Choose **Small** to return to the shorter list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens, AI pressure opens in place. **Connections** opens the [MCP client list](AGENTS.md#check-connections-on-mac). **Agents** opens the overview.
+- **AI pressure** shows CPU and memory by app, reported approvals and stalls, and memory claims.
+- **Menu size** controls how much you see at once. Choose **Large** in the AI pressure row to open a flyout beside the app list. Choose **Small** to return to the shorter list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens, AI pressure opens in place. **Connections** opens the [MCP client list](AGENTS.md#check-connections-on-mac). **Agents** opens the overview.
 - **Heat** opens thermal details on Mac, including the system thermal state and leading CPU users.
 - **The apps**, each as a line. Click one to raise it into its last hour. The button on the right pauses or resumes it.
 - **Who's listening**: microphone, camera, screen, and the apps that can follow your keyboard. Click the row for everyone who used one today.
@@ -61,7 +61,7 @@ Open it from the menu, or right-click the icon.
 
 ## Updates
 
-Open Settings → General to control update checks. Version 0.5.1 checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
 
 ## Feedback
 

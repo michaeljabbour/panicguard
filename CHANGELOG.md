@@ -1,5 +1,14 @@
 # Changes
 
+## 0.5.3, December 28, 2026
+
+- Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.
+- Register resource bidding on first launch or from Settings → AI agents. Reload clients to use the new tools. Existing client approvals stay under your control.
+- The Amplifier hook now reports resumed sessions, usage, budgets, compaction and completed turns. Context estimates depend on what the client reports.
+- Mac emergency pauses recheck process start times and installed paths. Sharing off blocks every agent tool. Bidding points return on a rolling hour.
+- Windows and Linux export readings without app names by default, wait for 15 seconds of calm before reporting recovery, and preserve pause records if cleanup needs attention.
+- Documentation and website pull requests use focused checks. Main and releases retain full platform tests.
+
 ## 0.5.1, December 28, 2026
 
 - The Mac status item counts active apps. Expand system access for live use, permissions and earlier activity.

@@ -14,12 +14,12 @@ A developer starts a build, leaves two agents running and joins a call. The Mac 
 | --- | --- | --- |
 | Who can see or hear me right now? | Mac menu → System access | The count covers distinct apps with detected live access. Expand it for the source and time. Permission alone does not establish current use. |
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. Click the heat reading to see the thermal state. |
-| Which clients have connected to TheGuard? | Agents → Connections (next Mac build) | Compare each profile with the sessions currently reporting that client name. |
+| Which clients have connected to TheGuard? | Agents → Connections | Compare each profile with the sessions currently reporting that client name. |
 | Is an agent waiting for me? | AI pressure → Agents → Overview | Check the latest reported approval, retry or progress time. |
 | Can I start another build? | Agents → Turns | Check memory reservations and the queue for a shared tool. |
 | What happened while I was away? | Console → Now | Scrub back through readings and compare the apps running at that moment. |
 
-### Small and Large in the next Mac build
+### Small and Large on Mac
 
 Small keeps system access and the four Mac readings above the five highest-ranked apps. Paused apps stay first. **Show more** expands the list. Grouped lists scroll without hiding a category permanently.
 

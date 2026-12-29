@@ -13,9 +13,9 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 ## Release status
 
-**[0.5.1 downloads](https://github.com/michaeljabbour/theguard/releases/tag/v0.5.1)** are available for Mac and Linux. Windows builds from source while signing is pending. The [roadmap](docs/ROADMAP.md) separates shipped features from future work.
+**[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
-**0.5.1** adds a live access count, a side-by-side AI panel and a separate issue form on Mac. [Session reporting](docs/HEALTH.md) can show how much context a session has used, which tools are waiting for approval and which local models occupy memory. [Review the changes](CHANGELOG.md).
+**0.5.3** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
 ## Install
 
@@ -77,11 +77,11 @@ Choose **Report an issue or suggest an idea** from the menu, press **Feedback** 
 
 ## Updates
 
-In the source build, choose **Install and restart** when a new stable GitHub release appears. TheGuard checks at most once every 24 hours when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
+Choose **Install and restart** when a new stable GitHub release appears. TheGuard checks at most once every 24 hours when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
 
 ## For AI agents
 
-**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. The published 0.5.1 app uses a separate setup script. Session reporting and resource registration are independent.
+**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI agents → MCP registration**. Reload each client and review its approval prompts. Session reporting and resource registration are independent.
 
 Open **Agents → Overview** to see measured work and helpers left after an agent exits. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
 

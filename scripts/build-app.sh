@@ -4,7 +4,7 @@
 # shellcheck disable=SC2086  # the FLAGS are meant to split into words
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.5.1}"; APP=dist/TheGuard.app
+VERSION="${VERSION:-0.5.3}"; APP=dist/TheGuard.app
 swift build -c release ${SWIFT_FLAGS:-}
 BIN="$(swift build -c release ${SWIFT_FLAGS:-} --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
