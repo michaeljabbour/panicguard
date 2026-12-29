@@ -255,6 +255,33 @@ final class PauserTests: XCTestCase {
         g.terminate(a, force: true)
         XCTAssertTrue(p.isRunning)
     }
+    /// An emergency chooses on one lane and pauses on another. If the chosen program ends meanwhile and its pid is given to a new one, the new one is left alone.
+    func testAChoiceReachesOnlyWhatWasSeen() throws {
+        let (p, _) = try dummy(), (q, _) = try dummy(); defer { p.terminate(); q.terminate() }
+        let pid = p.processIdentifier, now = Processes.startTime(pid); XCTAssertNotEqual(now, 0)
+        // What was seen when it was chosen is read with the rest of the list.
+        let seen = Processes.snapshot(cpu: false); XCTAssertEqual(seen[pid]?.start, now)
+        var mine = seen.filter { $0.key == pid }; mine[pid]?.path = "/opt/tools/sleep"        // where something that can be paused would be
+        let chosen = try XCTUnwrap(Processes.candidates(mine, atLeast: 0).first)
+        XCTAssertEqual(chosen.starts, [pid: now])
+        // A failed snapshot read is not permission to use a later process with this number.
+        var unknown = mine
+        unknown[pid]?.start = 0
+        let missing = try XCTUnwrap(Processes.candidates(unknown, atLeast: 0).first)
+        XCTAssertTrue(Pauser.exactly(missing).isEmpty)
+        // The same pid, now belonging to a program that started later than the one chosen.
+        var reused = chosen; reused.starts = [pid: now - 1]
+        let g = Pauser(file: file)
+        XCTAssertNil(g.pause(reused), "a different program with the same number is never paused")
+        XCTAssertFalse(state(p).hasPrefix("T")); XCTAssertTrue(g.paused.isEmpty)
+        // Part of an app reused that way is left out, and the rest is paused.
+        let both = Candidate(name: "sleep", bundlePath: nil, pids: [pid, q.processIdentifier], mainPid: pid, memory: 1, startedBy: nil,
+                             starts: [pid: now - 1, q.processIdentifier: Processes.startTime(q.processIdentifier)])
+        let a = try XCTUnwrap(g.pause(both)); XCTAssertEqual(Set(a.members.keys), [q.processIdentifier])
+        XCTAssertFalse(state(p).hasPrefix("T")); XCTAssertTrue(state(q).hasPrefix("T")); g.resumeAll()
+        // And what was seen is paused as before.
+        XCTAssertNotNil(g.pause(chosen)); XCTAssertTrue(state(p).hasPrefix("T")); g.resumeAll()
+    }
     func testQuit() throws {
         let (p, c) = try dummy(); let g = Pauser(file: file), a = try XCTUnwrap(g.pause(c))
         g.terminate(a, force: false); g.resume(a); p.waitUntilExit()

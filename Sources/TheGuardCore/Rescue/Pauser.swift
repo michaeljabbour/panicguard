@@ -37,7 +37,9 @@ public final class Pauser {
 
     public var pids: Set<Int32> { Set(paused.flatMap { $0.members.keys }) }
 
-    public static func exactly(_ c: Candidate) -> [Int32: UInt64] { c.pids.reduce(into: [:]) { let t = Processes.startTime($1); if t != 0 { $0[$1] = t } } }
+    /// The processes to pause as they are now. When the choice recorded start times, only those still the same process count:
+    /// a pid that ended and was reused while the choice waited its turn is someone else.
+    public static func exactly(_ c: Candidate) -> [Int32: UInt64] { c.pids.reduce(into: [:]) { let t = Processes.startTime($1); if t != 0, c.starts.isEmpty || c.starts[$1] == t { $0[$1] = t } } }
     /// `only` limits it to the exact processes a person agreed to.
     @discardableResult
     public func pause(_ c: Candidate, askedBy: String? = nil, only: [Int32: UInt64]? = nil) -> PausedApp? {

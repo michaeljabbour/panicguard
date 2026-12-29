@@ -7,8 +7,9 @@ public struct Proc: Equatable, Sendable {
     public var path: String
     public var memory: UInt64
     public var cpu: Double             // percent of one core
-    public init(pid: Int32, ppid: Int32, uid: UInt32, path: String, memory: UInt64 = 0, cpu: Double = 0) {
-        self.pid = pid; self.ppid = ppid; self.uid = uid; self.path = path; self.memory = memory; self.cpu = cpu
+    public var start: UInt64           // when it started, read with everything else so a pid reused later is told apart. 0 for other people's
+    public init(pid: Int32, ppid: Int32, uid: UInt32, path: String, memory: UInt64 = 0, cpu: Double = 0, start: UInt64 = 0) {
+        self.pid = pid; self.ppid = ppid; self.uid = uid; self.path = path; self.memory = memory; self.cpu = cpu; self.start = start
     }
 }
 public typealias ProcessTable = [Int32: Proc]
@@ -32,8 +33,11 @@ public struct Candidate: Equatable, Sendable {
     public var mainPid: Int32
     public var memory: UInt64
     public var startedBy: String?
-    public init(name: String, bundlePath: String?, pids: [Int32], mainPid: Int32, memory: UInt64, startedBy: String?) {
-        self.name = name; self.bundlePath = bundlePath; self.pids = pids; self.mainPid = mainPid; self.memory = memory; self.startedBy = startedBy
+    /// The processes that were chosen, by start time as they were seen. Pausing reaches only these, however long it takes to get there.
+    /// Keep unreadable start times as zero. Only manually constructed choices omit the map.
+    public var starts: [Int32: UInt64]
+    public init(name: String, bundlePath: String?, pids: [Int32], mainPid: Int32, memory: UInt64, startedBy: String?, starts: [Int32: UInt64] = [:]) {
+        self.name = name; self.bundlePath = bundlePath; self.pids = pids; self.mainPid = mainPid; self.memory = memory; self.startedBy = startedBy; self.starts = starts
     }
 }
 
@@ -78,7 +82,8 @@ public enum Processes {
             var b = proc_bsdshortinfo(); let size = Int32(MemoryLayout<proc_bsdshortinfo>.size)
             guard proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &b, size) == size,
                   proc_pidpath(pid, &buf, UInt32(buf.count)) > 0 else { continue }
-            out[pid] = Proc(pid: pid, ppid: Int32(b.pbsi_ppid), uid: b.pbsi_uid, path: String(cString: buf), memory: footprint(pid))
+            // Only one's own can be paused, and only their start can be read without privilege.
+            out[pid] = Proc(pid: pid, ppid: Int32(b.pbsi_ppid), uid: b.pbsi_uid, path: String(cString: buf), memory: footprint(pid), start: b.pbsi_uid == getuid() ? startTime(pid) : 0)
         }
         if cpu { addPS(&out) }
         return out
@@ -211,12 +216,12 @@ public enum Processes {
                 key = "\(p.path) under \(boss.pid)"     // the workers of one build
             }
             if var u = units[key] {
-                u.pids.append(p.pid); u.memory += p.memory
+                u.pids.append(p.pid); u.memory += p.memory; u.starts[p.pid] = p.start
                 if isMain(p, b) && !(all[u.mainPid].map { isMain($0, b) } ?? false) || (isMain(p, b) && p.pid < u.mainPid) { u.mainPid = p.pid }
                 units[key] = u
             } else {
                 units[key] = Candidate(name: b.map { name($0 + "/") } ?? n, bundlePath: b, pids: [p.pid], mainPid: p.pid, memory: p.memory,
-                                       startedBy: b == nil && o.pid != p.pid ? name(o.path) : nil)
+                                       startedBy: b == nil && o.pid != p.pid ? name(o.path) : nil, starts: [p.pid: p.start])
             }
         }
         // Two programs with one name get numbers, so a request can only mean one of them.
