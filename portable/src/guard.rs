@@ -489,9 +489,21 @@ pub fn run(only_for: Option<u64>) {
 }
 /// `--forget`: deletes everything it kept, and stops opening at login. For whoever removes the app.
 pub fn forget() {
-    let d = folder(); let Ok(l) = fs::File::create(d.join("guard.lock")) else { return eprintln!("TheGuard's folder can't be changed.") }; if l.try_lock().is_err() { eprintln!("TheGuard is running. Quit it first."); std::process::exit(1) } release();
-    // The record is the only way back for anything still frozen, so it stays until everything on it is running again or gone.
-    let stuck = crate::held(); if !stuck.is_empty() { let mut n: Vec<&str> = stuck.values().map(|k| k.1.as_str()).collect(); n.sort(); n.dedup(); eprintln!("{} didn't resume, so nothing was deleted. Close it or resume it, then try again. The record is in {}.", n.join(", "), d.display()); std::process::exit(1) }
+    let d = folder();
+    let Ok(l) = fs::File::create(d.join("guard.lock")) else {
+        eprintln!("TheGuard's folder can't be changed."); std::process::exit(1)
+    };
+    if l.try_lock().is_err() { eprintln!("TheGuard is running. Quit it first."); std::process::exit(1) }
+    let stuck = crate::release_for_removal().unwrap_or_else(|reason| {
+        eprintln!("{reason}, so nothing was deleted. Check {}.", d.display());
+        std::process::exit(1)
+    });
+    if !stuck.is_empty() {
+        let mut names: Vec<_> = stuck.values().map(|k| k.1.as_str()).collect();
+        names.sort(); names.dedup();
+        eprintln!("{} didn't resume, so nothing was deleted. Close it or resume it, then try again. The record is in {}.", names.join(", "), d.display());
+        std::process::exit(1)
+    }
     desk::at_login(false); drop(l);
     #[cfg(windows)] { winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).delete_subkey_all(r"Software\Classes\AppUserModelId\TheGuard").ok(); }
     match fs::remove_dir_all(&d) { Ok(_) => println!("Everything TheGuard kept is gone."), Err(e) => { eprintln!("Some of it is still in {}: {e}", d.display()); std::process::exit(1) } }

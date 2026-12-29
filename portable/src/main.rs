@@ -289,6 +289,25 @@ pub fn release() -> Vec<String> {
     alone(go).unwrap_or_else(go)
 }
 
+/// Uninstall must distinguish an absent record from one we cannot read.
+/// Do not call held() here. It may move damaged data into the folder we're about to erase.
+pub fn release_for_removal() -> Result<Held, &'static str> {
+    alone(|| {
+        let mut held: Held = match fs::read(state_file()) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "The pause record is damaged")?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Held::new()),
+            Err(_) => return Err("The pause record could not be read"),
+        };
+        if !held.is_empty() {
+            let mut sys = System::new();
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+            let_go(&sys, &mut held, |_| true);
+            if !hold(&held) { return Err("The pause record could not be updated") }
+        }
+        Ok(held)
+    }).ok_or("The pause record could not be locked")?
+}
+
 /// What each process holds, to tell growth from size.
 pub fn holdings() -> HashMap<u32, u64> { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory()); s.processes().iter().map(|(i, p)| (i.as_u32(), p.memory())).collect() }
 /// What has taken the most memory since `before`, in bytes, if it was much: half a gigabyte or more. Also its program, and whether it may be paused.

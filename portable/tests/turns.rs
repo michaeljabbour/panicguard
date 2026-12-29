@@ -71,3 +71,22 @@ fn guard_off(d: &Path) -> Kid { let g = Kid(tg(d, &["--guard"]).stdout(Stdio::nu
     // Once it's gone, forgetting works as before.
     std::fs::write(d.join("paused.json"), "{}").unwrap(); assert!(tg(&d, &["--forget"]).stdout(Stdio::null()).status().unwrap().success()); assert!(!d.exists());
 }
+
+#[test]
+fn forgetting_refuses_a_damaged_or_unreadable_pause_record() {
+    for damaged in [true, false] {
+        let d = folder(if damaged { "damaged-record" } else { "unreadable-record" });
+        let record = d.join("paused.json");
+        let sentinel = d.join("keep");
+        std::fs::write(&sentinel, "history").unwrap();
+        if damaged { std::fs::write(&record, "{bad").unwrap(); }
+        else { std::fs::create_dir(&record).unwrap(); }
+        let output = tg(&d, &["--forget"]).stderr(Stdio::piped()).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("nothing was deleted"));
+        assert_eq!(std::fs::read_to_string(sentinel).unwrap(), "history");
+        if damaged { assert_eq!(std::fs::read_to_string(record).unwrap(), "{bad"); }
+        else { assert!(record.is_dir()); }
+        std::fs::remove_dir_all(d).unwrap();
+    }
+}
