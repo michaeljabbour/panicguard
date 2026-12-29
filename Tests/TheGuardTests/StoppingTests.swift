@@ -30,10 +30,39 @@ import XCTest
     func testATestCopyMaySkipAsking() throws { try askedWhileNew(knowsUse: true) }
     private func askedWhileNew(knowsUse: Bool) throws {
         Prefs.d.set(true, forKey: "agentsShare"); let was = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); Prefs.d.setVolatileDomain(["agentsPause": "tell"], forName: UserDefaults.argumentDomain); defer { Prefs.d.setVolatileDomain(was, forName: UserDefaults.argumentDomain) }
-        let p = Process(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("Asked \(getpid()).app/Contents/MacOS"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let exe = dir.appendingPathComponent("Asked"); try? FileManager.default.copyItem(atPath: "/bin/sleep", toPath: exe.path); _ = Processes.run("/usr/bin/codesign", ["-f", "-s", "-", exe.path])      // a copy of a system program is stopped by macOS until it is signed again
-        p.executableURL = exe; p.arguments = ["60"]; try p.run(); addTeardownBlock { p.terminate(); try? FileManager.default.removeItem(at: dir.deletingLastPathComponent().deletingLastPathComponent()) }
-        usleep(300_000); XCTAssertNotEqual(Processes.startTime(p.processIdentifier), 0, "the program to ask about is running")
-        let w = watch(); w.knowsUse = knowsUse; w.drill(on: p.processIdentifier); let r = w.asked(.init(verb: "pause", app: "Asked \(getpid())"), by: "codex", Processes.snapshot(cpu: false), agent: AgentID(id: 1, pid: 1, name: "codex"))
+        // Build a native fixture, just as check-coming.sh does. A copied system
+        // executable can exit before the test reaches the pause decision.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let name = "Asked \(getpid())"
+        let dir = root.appendingPathComponent("\(name).app/Contents/MacOS")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exe = dir.appendingPathComponent("Asked"), source = root.appendingPathComponent("helper.c")
+        try Data("#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n".utf8).write(to: source)
+        let cc = Process()
+        cc.executableURL = URL(fileURLWithPath: "/usr/bin/cc")
+        cc.arguments = [source.path, "-o", exe.path]
+        try cc.run()
+        cc.waitUntilExit()
+        guard cc.terminationStatus == 0 else { return XCTFail("Could not build the pause helper") }
+        let p = Process()
+        p.executableURL = exe
+        try p.run()
+        defer {
+            if p.isRunning {
+                kill(p.processIdentifier, SIGCONT)
+                p.terminate()
+                p.waitUntilExit()
+            }
+        }
+        let pid = p.processIdentifier
+        for _ in 0..<100 where p.isRunning && Processes.startTime(pid) == 0 { usleep(20_000) }
+        guard p.isRunning else { return XCTFail("Pause helper exited with status \(p.terminationStatus)") }
+        XCTAssertNotEqual(Processes.startTime(pid), 0, "the program to ask about is running")
+        let w = watch()
+        w.knowsUse = knowsUse
+        w.drill(on: pid)
+        let r = w.asked(.init(verb: "pause", app: name), by: "codex", Processes.snapshot(cpu: false), agent: AgentID(id: 1, pid: 1, name: "codex"))
         XCTAssertEqual(r.status, knowsUse ? "paused" : "asked", r.message); XCTAssertEqual(stopped(p.processIdentifier), knowsUse); w.stop()
     }
     /// Quitting lets go before it waits for anything.
