@@ -50,12 +50,12 @@ Click an app to see its last hour, or use the button beside it to pause it. Righ
 
 | When | It |
 |---|---|
-| Memory is filling so fast it will run out within 90 seconds | Tells you which app is growing, and offers to pause it |
+| Memory is filling so fast it will run out within 90 seconds (half an hour on Windows and Linux) | Tells you which app is growing, and offers to pause it |
 | Memory stays low for 15 seconds | Tells you which app is using the most |
 | **Memory is nearly gone for 8 seconds** | **Pauses the app that's growing, or the biggest, and asks what to do** |
 | Memory has recovered | Tells you it's safe to resume |
-| The processor is flat out for a minute, or graphics for five | Tells you who, and that it isn't dangerous |
-| The computer is overheating | Tells you, and who is working it hardest |
+| The processor is flat out for a minute, or graphics for five, on a Mac | Tells you who, and that it isn't dangerous |
+| The Mac is overheating | Tells you, and who is working it hardest |
 | The Mac crashed since last time | Tells you when, what was running, and whether memory was the cause |
 | An app uses your camera, microphone or screen for the first time | Tells you which one |
 
@@ -112,6 +112,7 @@ All of the memory is 256 lines, grouped by app at true scale, and the large numb
 | The console and its time record | Yes | Yes | Yes |
 | Crash reports | Explained | Listed | Listed |
 | Graphics use, heat | Yes | Not yet | On most hardware |
+| Warns when the processor, graphics or heat stays high | Yes | Not yet | Not yet |
 
 ## What it can't do
 
