@@ -76,4 +76,4 @@ Change these only with great care. Each has tests that fail without it.
 | `scripts/check-install.sh` | Installing and updating, in a folder of its own |
 | `cargo test` in `portable/` | Windows and Linux |
 
-`THEGUARD_FOLDER` points TheGuard's files somewhere else, so a check never touches your own. It must be a full path. On the Mac it doesn't move settings: build with `BUNDLE_ID` set, as `scripts/check-install.sh` does, so a test copy keeps its settings apart too. On Windows and Linux the settings are in that folder.
+`THEGUARD_FOLDER` points TheGuard's files somewhere else, so a check never touches your own. It must be a full path. On the Mac it doesn't move settings: build with `BUNDLE_ID` set, as `scripts/check-install.sh` does, so a test copy keeps its settings apart too. On Windows and Linux the settings are in that folder. Beside it, `THEGUARD_KNOWS_USE=1` lets a test copy act at once instead of asking through its first ten minutes, so the checks can hold a program with no one to answer. Without `THEGUARD_FOLDER` it does nothing.

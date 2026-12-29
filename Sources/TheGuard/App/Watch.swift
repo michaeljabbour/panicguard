@@ -94,6 +94,8 @@ import TheGuardCore
     private var lastUsage = Date.distantPast
     private var busy = false
 
+    /// A test copy that may skip the first ten minutes of asking. See `Place.knowsUse`.
+    var knowsUse = Place.knowsUse()
     init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder }
 
     func start() {

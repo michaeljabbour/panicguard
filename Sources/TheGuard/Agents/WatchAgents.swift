@@ -96,7 +96,7 @@ extension Watch {
         return t.lastUsed[b].map { Int(Date().timeIntervalSince($0)) }
     }
     /// Before TheGuard started, nobody was looking. Until ten minutes have passed it can't say that an app wasn't used, so the person is asked.
-    func cantTellIfUsed(_ c: Candidate, _ all: ProcessTable) -> Bool { turns.map { Date().timeIntervalSince($0.since) < 600 } == true && sinceUsed(c, all) == nil }
+    func cantTellIfUsed(_ c: Candidate, _ all: ProcessTable) -> Bool { !knowsUse && turns.map { Date().timeIntervalSince($0.since) < 600 } == true && sinceUsed(c, all) == nil }
     /// An agent paused something. The person hears about it at once, unless they were just asked.
     func agentPaused(_ p: PausedApp, by a: AgentID, _ reason: String) {
         guard let t = turns else { return }; t.desk.paused(p, by: a, why: reason, now: Desk.uptime()); publish(); guard Prefs.agentsPause == "tell" else { return }

@@ -25,12 +25,16 @@ import XCTest
         }
     }
     /// Just started, it can't know what the person used a minute ago. So it asks, even if agents may act.
-    func testItAsksWhileItCantKnow() throws {
+    func testItAsksWhileItCantKnow() throws { try askedWhileNew(knowsUse: false) }
+    /// A test copy in a folder of its own may be told it knows, so checks can hold a program without a person to answer.
+    func testATestCopyMaySkipAsking() throws { try askedWhileNew(knowsUse: true) }
+    private func askedWhileNew(knowsUse: Bool) throws {
         Prefs.d.set(true, forKey: "agentsShare"); let was = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); Prefs.d.setVolatileDomain(["agentsPause": "tell"], forName: UserDefaults.argumentDomain); defer { Prefs.d.setVolatileDomain(was, forName: UserDefaults.argumentDomain) }
-        let p = Process(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("Asked \(getpid()).app/Contents/MacOS"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let exe = dir.appendingPathComponent("Asked"); try? FileManager.default.copyItem(atPath: "/bin/sleep", toPath: exe.path)
+        let p = Process(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("Asked \(getpid()).app/Contents/MacOS"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let exe = dir.appendingPathComponent("Asked"); try? FileManager.default.copyItem(atPath: "/bin/sleep", toPath: exe.path); _ = Processes.run("/usr/bin/codesign", ["-f", "-s", "-", exe.path])      // a copy of a system program is stopped by macOS until it is signed again
         p.executableURL = exe; p.arguments = ["60"]; try p.run(); addTeardownBlock { p.terminate(); try? FileManager.default.removeItem(at: dir.deletingLastPathComponent().deletingLastPathComponent()) }
-        let w = watch(); w.drill(on: p.processIdentifier); let r = w.asked(.init(verb: "pause", app: "Asked \(getpid())"), by: "codex", Processes.snapshot(cpu: false), agent: AgentID(id: 1, pid: 1, name: "codex"))
-        XCTAssertEqual(r.status, "asked", r.message); XCTAssertFalse(stopped(p.processIdentifier)); w.stop()
+        usleep(300_000); XCTAssertNotEqual(Processes.startTime(p.processIdentifier), 0, "the program to ask about is running")
+        let w = watch(); w.knowsUse = knowsUse; w.drill(on: p.processIdentifier); let r = w.asked(.init(verb: "pause", app: "Asked \(getpid())"), by: "codex", Processes.snapshot(cpu: false), agent: AgentID(id: 1, pid: 1, name: "codex"))
+        XCTAssertEqual(r.status, knowsUse ? "paused" : "asked", r.message); XCTAssertEqual(stopped(p.processIdentifier), knowsUse); w.stop()
     }
     /// Quitting lets go before it waits for anything.
     func testLettingGoComesFirst() throws {

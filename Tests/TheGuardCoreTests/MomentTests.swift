@@ -88,5 +88,9 @@ final class MomentTests: XCTestCase {
         let s = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("scripts/uninstall.sh"), p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/bash"); p.arguments = [s.path]; p.environment = ["HOME": home.path, "PATH": bin.path + ":/usr/bin:/bin"]; p.standardOutput = Pipe(); p.standardInput = FileHandle.nullDevice
         try p.run(); p.waitUntilExit(); XCTAssertEqual(p.terminationStatus, 0); XCTAssertFalse(fm.fileExists(atPath: data.path)); XCTAssertTrue(try String(contentsOf: home.appendingPathComponent("calls"), encoding: .utf8).contains("defaults delete io.github.michaeljabbour.theguard"))
         XCTAssertTrue(Diagnostic.kept.hasPrefix(Place.folder.path), "crash reports are kept inside the folder that goes")
+        XCTAssertTrue(Place.knowsUse(["THEGUARD_KNOWS_USE": "1", "THEGUARD_FOLDER": "/tmp/x"]))
+        XCTAssertFalse(Place.knowsUse(["THEGUARD_KNOWS_USE": "1"]), "never on the person's own records")
+        XCTAssertFalse(Place.knowsUse(["THEGUARD_KNOWS_USE": "1", "THEGUARD_FOLDER": "x"]), "only a full path, as for the folder itself")
+        XCTAssertFalse(Place.knowsUse(["THEGUARD_KNOWS_USE": "yes", "THEGUARD_FOLDER": "/tmp/x"]))
     }
 }
