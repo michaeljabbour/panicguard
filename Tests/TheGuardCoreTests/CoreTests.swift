@@ -423,6 +423,14 @@ final class AgentTests: XCTestCase {
         let t = try XCTUnwrap((try call(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         XCTAssertEqual(t.map { $0["name"] as! String }, ["mac_status", "mac_reports", "mac_history", "pause_app", "resume_app", "send_feedback", "feedback_status", "claim", "renew", "release"])     // and no way to quit anything
     }
+    /// What agents read about pausing says what happens: by default the person is told, not asked. The same words as on Windows and Linux.
+    func testPausingIsDescribedAsItHappens() throws {
+        let t = try XCTUnwrap((try call(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#)["result"] as? [String: Any])?["tools"] as? [[String: Any]])
+        func about(_ n: String) -> String { t.first { $0["name"] as? String == n }?["description"] as? String ?? "" }
+        XCTAssertFalse(about("pause_app").contains("normally asked"), about("pause_app")); XCTAssertFalse(about("resume_app").contains("asked"), about("resume_app"))
+        XCTAssertTrue(about("pause_app").contains("told at once, or asked first if they prefer"), about("pause_app"))
+        XCTAssertTrue(about("pause_app").contains("isn't using"), about("pause_app")); XCTAssertEqual(about("resume_app"), "Let an app you paused carry on.")
+    }
     func testFeedbackGoesThroughTheRunningApp() throws {
         final class Desk: AgentBackend {
             func snapshot(_ n: Int) -> Snapshot { fatalError() }; func reports(_ d: Int) -> [ReportNote] { [] }; func history(_ h: Double) -> [Sample] { [] }; func change(_ v: String, _ a: String, _ r: String) -> Reply { fatalError() }
