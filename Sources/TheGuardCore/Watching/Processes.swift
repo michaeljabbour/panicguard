@@ -172,18 +172,42 @@ public enum Processes {
     /// /usr/local is where people put their own tools, so it isn't part of macOS.
     public static func isSystem(_ path: String) -> Bool { !path.hasPrefix("/usr/local/") && systemPrefixes.contains { path.hasPrefix($0) } }
     static let shells: Set<String> = ["zsh", "bash", "sh", "fish", "dash", "login", "tmux"]
+    /// Where programs are installed rather than dropped: by an administrator, a package manager, or the person's own installers.
+    static let installedPrefixes = ["/Applications/", "/opt/homebrew/", "/usr/local/", "/nix/store/"]
+    private static func installed(_ path: String, allowUserInstall: Bool) -> Bool {
+        if installedPrefixes.contains(where: { path.hasPrefix($0) }) { return true }
+        guard allowUserInstall else { return false }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count > 3 && parts[1] == "Users" && ["Applications", ".local", ".claude"].contains(parts[3])
+    }
+
+    /// Only hide an app from the Never pause picker if its protection is unconditional.
+    /// A shell's memory can change, so keep it available for an explicit exemption.
+    public static func alwaysSparedApplication(_ path: String) -> Bool {
+        if isSystem(path) { return true }
+        let n = name(path).lowercased()
+        return alwaysProtected.contains(n) && !shells.contains(n) && installed(path, allowUserInstall: true)
+    }
+
+    public static func spared(_ p: Proc, extra: Set<String> = []) -> Bool {
+        let n = name(p.path).lowercased()
+        if extra.contains(n) { return true }
+        guard alwaysProtected.contains(n) else { return false }
+        if shells.contains(n) { return p.memory < 512 << 20 && installed(p.path, allowUserInstall: false) }
+        return installed(p.path, allowUserInstall: true)
+    }
 
     public static func candidates(_ all: ProcessTable, me: UInt32 = getuid(), selfPid: Int32 = getpid(),
                                   protected extra: Set<String> = [], excluding: Set<Int32> = [],
                                   atLeast: UInt64 = 2 << 30) -> [Candidate] {
-        let extra = Set(extra.map { $0.lowercased() }), shielded = { (n: String) in alwaysProtected.contains(n.lowercased()) || extra.contains(n.lowercased()) }
+        let extra = Set(extra.map { $0.lowercased() }), shielded = { (p: Proc) in spared(p, extra: extra) }
         var units: [String: Candidate] = [:]
         for p in all.values where p.uid == me && p.pid != selfPid && p.pid > 1 && !excluding.contains(p.pid) {
-            let n = name(p.path); guard !isSystem(p.path), !shielded(n) else { continue }
+            let n = name(p.path); guard !isSystem(p.path), !shielded(p) else { continue }
             let o = owner(p, all); var b = bundle(p.path), key = b ?? "pid \(p.pid)"
-            if b == nil, let ob = bundle(o.path), !isSystem(o.path), !shielded(name(o.path)), o.uid == me, !excluding.contains(o.pid) {
+            if b == nil, let ob = bundle(o.path), !isSystem(o.path), !shielded(o), o.uid == me, !excluding.contains(o.pid) {
                 b = ob; key = ob               // a tool an app started is part of that app: pausing an editor without its compiler helps nobody
-            } else if b == nil, let boss = boss(p, all), !shielded(name(boss.path)) {
+            } else if b == nil, let boss = boss(p, all), !shielded(boss) {
                 key = "\(p.path) under \(boss.pid)"     // the workers of one build
             }
             if var u = units[key] {

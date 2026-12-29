@@ -85,7 +85,7 @@ struct SettingsView: View {
         case .never:
             // Only the list scrolls, so the page never grows.
             ScrollView { VStack(spacing: 0) { ForEach(protected, id: \.self) { n in row(n) { Button("Remove") { protected.removeAll { $0 == n }; Prefs.protected = protected }.buttonStyle(PillButton()).accessibilityLabel("Remove \(n)") } } } }.frame(height: min(240, Double(protected.count) * 60)).scrollIndicators(.visible)
-            row("Always left alone", "macOS, terminals, video calls and security tools.") { EmptyView() }
+            row("Automatic protection", "macOS and recognized installations of terminals, calling apps and security tools. Add other copies below.") { EmptyView() }
             row("Add another app") { Menu("Choose…") { ForEach(running, id: \.self) { n in Button(n) { protected.append(n); Prefs.protected = protected } } }.menuStyle(.button).buttonStyle(PillButton()).menuIndicator(.hidden).fixedSize() }
         case .watching:
             row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("never", "Never")]) }
@@ -113,8 +113,13 @@ struct SettingsView: View {
     /// 3 GB, but never under a tenth of the memory or over a fifth.
     static func automatic(_ total: UInt64) -> String { let g = Double(total) / 1_073_741_824, k = min(g / 5, max(g / 10, 3)); return k == k.rounded() ? "\(Int(k)) GB" : String(format: "%.1f GB", k) }
     private var running: [String] {
-        Set(NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap { $0.bundleURL.map { Processes.name($0.path + "/") } })
-            .filter { !protected.contains($0) && !Processes.alwaysProtected.contains($0.lowercased()) }.sorted()
+        let kept = Set(protected.map { $0.lowercased() })
+        return Set(NSWorkspace.shared.runningApplications.compactMap { app -> String? in
+            guard app.activationPolicy == .regular, let path = app.executableURL?.path,
+                  !Processes.alwaysSparedApplication(path) else { return nil }
+            let name = Processes.name(path)
+            return kept.contains(name.lowercased()) ? nil : name
+        }).sorted()
     }
 
     // MARK: the parts

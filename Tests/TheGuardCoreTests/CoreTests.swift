@@ -127,6 +127,37 @@ final class ReviewTests: XCTestCase {
     func testUsrLocalIsYours() {
         let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(32, 31, "/usr/local/bin/node", 3), p(34, 31, "/usr/bin/python3", 3)]); XCTAssertEqual(Processes.candidates(t, me: 501, selfPid: 9).map(\.name), ["node"])
     }
+    /// A program that only calls itself something protected is still paused in an emergency. Each of these escaped before.
+    func testANameAloneSparesNobody() {
+        for path in ["/tmp/x/zsh", "/Users/x/Downloads/Docker", "/private/var/folders/q/T/Claude", "/Users/x/work/bin/1Password", "/Users/x/zoom.us"] {
+            let t = table([p(30, 1, warp), p(31, 30, "/bin/zsh"), p(32, 31, path, 6)])
+            XCTAssertEqual(Processes.candidates(t, me: 501, selfPid: 9).map(\.pids), [[32]], path)
+            guard case .pause(let c) = Processes.rescue(t, before: [:], me: 501, selfPid: 9) else { return XCTFail(path) }
+            XCTAssertEqual(c.first?.pids, [32], path)
+            XCTAssertTrue(Processes.candidates(t, me: 501, selfPid: 9, protected: [Processes.name(path)]).isEmpty, "unless the person said never: \(path)")
+        }
+        // The real ones, where they are installed, are still never paused.
+        for path in ["/Applications/Docker.app/Contents/MacOS/Docker", "/Users/x/Applications/1Password.app/Contents/MacOS/1Password",
+                     "/Users/x/.local/share/claude/versions/2.1.0", "/Users/x/.claude/local/claude"] {
+            XCTAssertTrue(Processes.candidates(table([p(32, 1, path, 6)]), me: 501, selfPid: 9).isEmpty, path)
+        }
+        for path in ["/opt/homebrew/bin/tmux", "/usr/local/bin/fish"] { XCTAssertTrue(Processes.spared(p(32, 1, path, 0.1)), path) }
+        // Something that big is only called a shell, wherever it is.
+        XCTAssertEqual(Processes.candidates(table([p(32, 1, "/opt/homebrew/bin/zsh", 6)]), me: 501, selfPid: 9).map(\.pids), [[32]])
+        XCTAssertTrue(Processes.spared(p(32, 1, "/opt/homebrew/bin/zsh", 0.1)))
+    }
+    func testNeverPausePickerIncludesAnUnprotectedCopy() {
+        let path = "/Volumes/Work/Tools/Docker.app/Contents/MacOS/Docker"
+        let app = p(32, 1, path, 6)
+        XCTAssertFalse(Processes.alwaysSparedApplication(path))
+        XCTAssertFalse(Processes.spared(app))
+        XCTAssertTrue(Processes.spared(app, extra: ["docker"]))
+        XCTAssertTrue(Processes.alwaysSparedApplication("/Applications/Docker.app/Contents/MacOS/Docker"))
+        XCTAssertTrue(Processes.alwaysSparedApplication("/Users/x/Applications/Docker.app/Contents/MacOS/Docker"))
+        XCTAssertFalse(Processes.alwaysSparedApplication("/opt/homebrew/bin/zsh"))
+        XCTAssertTrue(Processes.alwaysSparedApplication("/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"))
+    }
+
     func testRescuePicksWhatIsGrowing() {
         let t = table([p(10, 1, "/Applications/Steady.app/Contents/MacOS/Steady", 12), p(11, 1, "/Applications/Leak.app/Contents/MacOS/Leak", 5)])
         guard case .pause(let c) = Processes.rescue(t, before: [10: 12 * gb, 11: 1 * gb], me: 501, selfPid: 9) else { return XCTFail() }; XCTAssertEqual(c.map(\.name), ["Leak", "Steady"])
