@@ -45,6 +45,16 @@ pub fn settle(k: &mut Keep, boot: u64) -> Vec<Entry> {
 }
 pub const STOPPED: &str = "TheGuard was closed.";
 
+/// `--export`: the raw readings, as on the Mac. Without names, what TheGuard said is left out and apps become App 1, App 2 and so on.
+pub fn export(hours: f64, names: bool) -> Vec<Sample> {
+    let mut k = Keep::peek(crate::state_file().parent().unwrap().into()); let t = crate::now(); let all = samples(&mut k, t.saturating_sub((hours.max(0.0) * 3600.0) as u64), t);
+    if names { all } else { anonymous(all) }
+}
+fn anonymous(all: Vec<Sample>) -> Vec<Sample> {
+    let mut ids: BTreeMap<String, String> = BTreeMap::new();
+    all.into_iter().filter(|s| s.e.is_none()).map(|s| Sample { a: s.a.map(|a| a.into_iter().map(|(k, v)| { let n = ids.len() + 1; (ids.entry(k).or_insert_with(|| format!("App {n}")).clone(), v) }).collect()), ..s }).collect()
+}
+
 /// The same shape as on the Mac: readings only, at most 200.
 pub fn history(hours: f64) -> Vec<Sample> {
     let mut k = Keep::peek(crate::state_file().parent().unwrap().into()); let t = crate::now(); let h = samples(&mut k, t.saturating_sub((hours * 3600.0) as u64), t); let n = h.len().div_ceil(200).max(1); h.into_iter().step_by(n).collect()
@@ -61,6 +71,13 @@ pub fn history(hours: f64) -> Vec<Sample> {
     #[test] fn it_comes_back_as_it_was() {
         let mut k = at("back"); let mut r = Record::default(); let t = crate::now(); r.add(Sample { t, m: 40, ..Default::default() }); r.event(t, "hello"); r.note(Entry { t, say: Some("Codex can start.".into()), ..Default::default() }); r.note(Entry { t, agent: Some("Codex".into()), seen: [("late_secs".to_string(), 3.0)].into(), harm: Some(false), ..Default::default() });
         assert!(r.flush(&mut k)); assert_eq!(samples(&mut k, t - 5, t).len(), 2); assert_eq!(decisions(&mut k, t - 5)[0].text, "Codex can start."); let m = minutes(&mut k, t - 5); assert!(m.len() == 1 && m[0].seen["late_secs"] == 3.0 && m[0].harm == Some(false));
+    }
+    #[test] fn an_export_names_no_app() {
+        let s = |t, a: &[(&str, u64)], e: Option<&str>| Sample { t, a: Some(a.iter().map(|(n, m)| (n.to_string(), *m)).collect()), e: e.map(Into::into), ..Default::default() };
+        let out = anonymous(vec![s(1, &[("Slack", 900), ("Chrome", 2_000)], None), s(2, &[("Chrome", 2_100)], Some("Paused Chrome.")), s(3, &[("Chrome", 2_200), ("Zoom", 50)], None)]);
+        assert_eq!(out.len(), 2, "what TheGuard said names apps, so it stays home"); let text = serde_json::to_string(&out).unwrap();
+        assert!(!["Slack", "Chrome", "Zoom"].iter().any(|n| text.contains(n)), "{text}"); assert_eq!(out[0].a.as_ref().unwrap()["App 1"], 2_000); assert_eq!(out[1].a.as_ref().unwrap()["App 1"], 2_200, "the same app keeps its number");
+        assert_eq!(out[1].a.as_ref().unwrap()["App 3"], 50);
     }
     #[test] fn a_crash_settles_what_mattered() {
         let boot = crate::now(); for (n, closed, p, want) in [("a", false, 4, 1), ("b", true, 4, 0), ("c", false, 1, 0)] {

@@ -106,3 +106,10 @@ fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_o
     println!("{out}"); assert!(o.status.success() && out.contains("watched for"), "{out}");
     if std::env::var_os("TG_NEED_TRAY").is_some() { assert!(out.contains("tray: true"), "{out}"); }
 }
+/// `--export` gives raw readings, one a line, and nothing else: not the summary it used to fall through to.
+#[test] fn exporting_gives_only_readings() {
+    let d = std::env::temp_dir().join(format!("tg-export-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();
+    let o = Command::new(PG).args(["--export", "1"]).env("THEGUARD_FOLDER", &d).output().unwrap(); std::fs::remove_dir_all(&d).ok();
+    let text = String::from_utf8_lossy(&o.stdout); assert!(o.status.success());
+    assert!(text.lines().all(|l| serde_json::from_str::<Value>(l).is_ok_and(|v| v["t"].is_u64())), "not readings: {text}");
+}
