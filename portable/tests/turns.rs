@@ -58,3 +58,16 @@ impl App {
 #[test] fn one_switch_turns_it_all_off() { let d = folder("off"); set(&d, json!({"agentsShare": false})); let _g = guard_off(&d); let mut a = Agent::new(&d); for (n, q) in [("claim", json!({"mb": 1, "why": "x"})), ("mac_status", json!({})), ("pause_app", json!({"app": "x", "reason": "x"}))] { let (ok, r) = a.call(n, q); assert!(!ok && r["status"] == "off", "{n}: {r}") } }
 fn guard_off(d: &Path) -> Kid { let g = Kid(tg(d, &["--guard"]).stdout(Stdio::null()).spawn().unwrap()); ms(2000); g }
 #[test] fn forgetting_removes_everything() { let d = folder("forget"); { let _g = guard(&d); ms(1500); assert!(!tg(&d, &["--forget"]).stdout(Stdio::null()).status().unwrap().success(), "not while it's running"); assert!(d.join("record").read_dir().unwrap().next().is_some()); } assert!(tg(&d, &["--forget"]).stdout(Stdio::null()).status().unwrap().success()); assert!(!d.exists()); }
+/// The record of what is frozen is the only way back for it. Something that won't resume keeps it, and so does everything else.
+/// The stand-in is the system's first process, which is running and which nobody but an administrator can resume.
+#[cfg(unix)] #[test] fn forgetting_keeps_the_record_of_what_would_not_resume() {
+    if unsafe { libc::getuid() } == 0 { return eprintln!("An administrator can resume anything, so there's nothing here to keep.") }
+    #[cfg(target_os = "linux")] let proof = { let s = std::fs::read_to_string("/proc/1/stat").unwrap(); let t = s.rsplit_once(')').unwrap().1.split_whitespace().nth(19).unwrap().to_string(); format!("{}:{t}", std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap().trim().split('-').next().unwrap()) };
+    #[cfg(not(target_os = "linux"))] let proof = { let mut s = sysinfo::System::new(); s.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[sysinfo::Pid::from_u32(1)]), true); s.process(sysinfo::Pid::from_u32(1)).unwrap().start_time().to_string() };
+    let d = folder("forget-stuck"); std::fs::write(d.join("paused.json"), json!({"1": [proof, "Stuck", "guard"]}).to_string()).unwrap();
+    let o = tg(&d, &["--forget"]).stderr(Stdio::piped()).output().unwrap(); let said = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "it said it forgot: {said}"); assert!(said.contains("Stuck") && said.contains("nothing was deleted"), "{said}");
+    assert!(std::fs::read_to_string(d.join("paused.json")).unwrap().contains("Stuck"), "the record of what is still frozen is kept");
+    // Once it's gone, forgetting works as before.
+    std::fs::write(d.join("paused.json"), "{}").unwrap(); assert!(tg(&d, &["--forget"]).stdout(Stdio::null()).status().unwrap().success()); assert!(!d.exists());
+}
