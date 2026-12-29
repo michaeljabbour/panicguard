@@ -36,7 +36,7 @@ public struct ReportNote: Codable, Equatable, Sendable {
 /// A small Model Context Protocol server: one JSON message per line, in and out.
 public struct AgentServer {
     let b: AgentBackend, sharing: () -> Bool
-    /// `sharing` is asked each time, because the person can change their mind while an agent is connected. When it's off, agents see what they saw before there were turns.
+    /// `sharing` is asked each time, because the person can change their mind while an agent is connected. When it's off, agents get nothing: every tool says so.
     let resourcesOnly: Bool
     public init(_ b: AgentBackend, sharing: @escaping () -> Bool = { false }, resourcesOnly: Bool = false) {
         self.b = b; self.sharing = sharing; self.resourcesOnly = resourcesOnly
@@ -101,9 +101,10 @@ public struct AgentServer {
             if resourcesOnly && !["claim", "renew", "release"].contains(p["name"] as? String ?? "") {
                 return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "No such resource tool."]])
             }
+            func say<T: Encodable>(_ t: T, error: Bool = false) -> String? { ok(["content": [["type": "text", "text": Self.json(t)]], "isError": error]) }
+            guard sharing() || !(Self.tools + Self.turnTools).contains(where: { $0["name"] as? String == p["name"] as? String }) else { return say(Agents.off, error: true) }
             let a = p["arguments"] as? [String: Any] ?? [:]
             func number(_ k: String, _ d: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, (a[k] as? NSNumber)?.doubleValue ?? d)) }
-            func say<T: Encodable>(_ t: T, error: Bool = false) -> String? { ok(["content": [["type": "text", "text": Self.json(t)]], "isError": error]) }
             switch p["name"] as? String {
             case "mac_status": return say(b.snapshot(Int(number("limit", 8, 1...50))))
             case "mac_reports": return say(b.reports(Int(number("days", 7, 1...30))))
@@ -119,7 +120,6 @@ public struct AgentServer {
                 let r = b.turn(.feedback(k, a["text"] as? String ?? "")); return say(r, error: !r.ok)
             case "feedback_status"?: let r = b.turn(.init(verb: "feedback_status")); return say(r, error: !r.ok)
             case "claim"?, "renew"?, "release"?:
-                guard sharing() else { return say(Agents.off) }
                 func whole(_ k: String) -> Int? { (a[k] as? NSNumber).flatMap { let d = $0.doubleValue; return d.isFinite && abs(d) < 1e9 ? Int(d) : nil } }
                 var q = Line.Request(verb: p["name"] as! String, reason: String((a["why"] as? String ?? "").prefix(300)))
                 q.mb = whole("mb"); q.least_mb = whole("least_mb"); q.bid = whole("bid"); q.minutes = (a["minutes"] as? NSNumber)?.doubleValue; q.uses = (a["uses"] as? [String])?.prefix(4).map { String($0.prefix(80)) }; q.claim = whole("claim").flatMap { UInt32(exactly: $0) }

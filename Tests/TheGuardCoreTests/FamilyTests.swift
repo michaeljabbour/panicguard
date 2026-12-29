@@ -88,9 +88,10 @@ final class TurnToolTests: XCTestCase {
     final class Fake: AgentBackend {
         var asked: [Line.Request] = []
         func snapshot(_ limit: Int) -> Snapshot { fatalError() }
-        func reports(_ days: Int) -> [ReportNote] { [] }
-        func history(_ hours: Double) -> [Sample] { [] }
-        func change(_ verb: String, _ app: String, _ reason: String) -> Reply { Reply(false, "failed", "") }
+        func reports(_ days: Int) -> [ReportNote] { read += 1; return [] }
+        func history(_ hours: Double) -> [Sample] { read += 1; return [] }
+        var changed = 0, read = 0
+        func change(_ verb: String, _ app: String, _ reason: String) -> Reply { changed += 1; return Reply(false, "failed", "") }
         func turn(_ q: Line.Request) -> Reply { asked.append(q); return Reply(true, "ok", "") }
     }
     let fake = Fake()
@@ -113,9 +114,17 @@ final class TurnToolTests: XCTestCase {
         let on = try XCTUnwrap(try ask(#"{"id":1,"method":"initialize"}"#)["result"] as? [String: Any]); XCTAssertEqual(on["instructions"] as? String, AgentPrompt.text); XCTAssertEqual(fake.asked.map(\.verb), ["hello"])
         XCTAssertEqual(Array(try names(true).suffix(3)), ["claim", "renew", "release"])
     }
-    func testOffMeansAsBefore() throws {
+    /// Sharing off means agents get nothing, as on Windows and Linux: no readings, no pausing, no reports, no turns.
+    func testOffMeansAgentsGetNothing() throws {
         XCTAssertNil((try ask(#"{"id":1,"method":"initialize"}"#, on: false)["result"] as? [String: Any])?["instructions"]); XCTAssertEqual(try names(false).count, 7)
-        let r = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":900}}}"#, on: false); XCTAssertTrue("\(r)".contains("off")); XCTAssertTrue(fake.asked.isEmpty)
+        for (n, args) in [("claim", #"{"mb":900}"#), ("renew", #"{"claim":1}"#), ("release", #"{"claim":1}"#), ("mac_status", "{}"), ("mac_reports", "{}"), ("mac_history", "{}"),
+                          ("pause_app", #"{"app":"Music","reason":"x"}"#), ("resume_app", #"{"app":"Music","reason":"x"}"#), ("send_feedback", #"{"kind":"idea","text":"x"}"#), ("feedback_status", "{}")] {
+            let r = try XCTUnwrap(try ask(#"{"id":1,"method":"tools/call","params":{"name":"\#(n)","arguments":\#(args)}}"#, on: false)["result"] as? [String: Any], n)
+            XCTAssertEqual(r["isError"] as? Bool, true, n)
+            let said = try XCTUnwrap(((r["content"] as? [[String: Any]])?.first?["text"] as? String), n)
+            XCTAssertTrue(said.contains(#""answer":"off""#) && said.contains("turned off sharing"), "\(n): \(said)")
+        }
+        XCTAssertTrue(fake.asked.isEmpty, "nothing reached the app"); XCTAssertEqual(fake.changed, 0, "nothing was paused or resumed"); XCTAssertEqual(fake.read, 0, "nothing was read")
     }
     func testOddNumbersDoNoHarmAndNobodyCanSayWhoTheyAre() throws {
         _ = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":1e300,"bid":"all","claim":-4,"agent":"Claude","uses":["a","b","c","d","e"],"why":"\#(String(repeating: "x", count: 900))"}}}"#)

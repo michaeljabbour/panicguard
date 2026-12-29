@@ -147,7 +147,7 @@ public final class Agents {
         return TurnReply("released", "Thank you.", claim: id)
     }
     private func over(_ p: Party, _ now: Int) { if p.run.isEmpty { p.ended = now; deeds.append(.returnApps(p.id.id)) } }
-    public static let off = TurnReply("off", "Nobody is taking turns here. Check mac_status before heavy work.")
+    public static let off = TurnReply("off", "The person has turned off sharing with agents.")
 
     /// An agent asked to pause an app that the person had just resumed, or that it was told no about.
     public func refusedPause(_ a: AgentID, app: String, undoes: Bool, now: Int) {

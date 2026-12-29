@@ -75,10 +75,10 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 | `mac_reports` | This week's crash reports | Grouped and explained | Listed |
 | `mac_history` | The flight recorder | Yes | Yes |
 | `pause_app`, `resume_app` | Asks the person, then freezes or releases an app | Yes | Yes, through a notification. Waits up to two minutes for the answer |
-| `claim`, `renew`, `release` | Take turns with other agents, below | Yes, unless sharing is turned off | The same |
+| `claim`, `renew`, `release` | Take turns with other agents, below | Yes | Yes |
 | `send_feedback`, `feedback_status` | Write a report about TheGuard for the person to send, and see what came of it, below | Yes | Yes |
 
-`initialize` returns the rules in `instructions`, so a connected agent needs no other setup.
+`initialize` returns the rules in `instructions`, so a connected agent needs no other setup. When the person turns sharing off, agents get nothing: every tool answers `off`, and nothing is read, paused or sent.
 
 ## Taking turns
 
@@ -93,7 +93,7 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 | `use_less` | Go down to `mb` within `within_seconds` |
 | `stop` | Stop now. The message says why |
 | `too_big` | It could never fit. `most_mb` is the most anyone can have |
-| `released`, `off` | Given back; or the person has turned sharing off, so carry on as you would without it |
+| `released`, `off` | Given back; or the person has turned sharing off, so TheGuard tells agents nothing. Keep your work small |
 
 An agent that is waiting for a long command can't renew. On a Mac, let TheGuard do it. This waits for a turn, runs the command, renews, gives the memory back, and returns the command's own exit code:
 
