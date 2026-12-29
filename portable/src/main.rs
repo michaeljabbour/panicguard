@@ -383,7 +383,7 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
     let say = |v: Value, bad: bool| json!({"content": [{"type": "text", "text": v.to_string()}], "isError": bad});
     let r = match m["method"].as_str().unwrap_or("") {
         "initialize" => { if !resources { greet(true); }      // so its work is known from the start. It's fine if nobody is there
-            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion." } else { include_str!("agent-prompt.txt") }}) }
+            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB and include a priority bid from 0 to 100. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion." } else { include_str!("agent-prompt.txt") }}) }
         "ping" => json!({}),
         "tools/list" if resources => json!({"tools":tools().as_array().unwrap().iter().filter(|t| matches!(t["name"].as_str(),Some("claim"|"renew"|"release"))).collect::<Vec<_>>() }),
         "tools/call" if resources && !matches!(name,"claim"|"renew"|"release") => return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"No such resource tool."}})),

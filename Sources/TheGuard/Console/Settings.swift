@@ -25,6 +25,7 @@ struct SettingsView: View {
     @AppStorage("lineSound") private var lineSound = false
     @AppStorage("movement") private var movement = true
     @ObservedObject private var sessions = SessionSetup.shared
+    @ObservedObject private var mcp = MCPSetup.shared
     @State private var may = Prefs.agentsPause
     @State private var protected = Prefs.protected
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -52,8 +53,10 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.section.rawValue).font(.system(size: 30, weight: .light)).tracking(-0.6).accessibilityAddTraits(.isHeader)
             sample(w).padding(.top, 6).padding(.bottom, 4)
-            options
-        }.frame(width: w, alignment: .topLeading).padding(.top, 22).fixedSize(horizontal: false, vertical: true)
+            if model.section == .agents {
+                ScrollView { VStack(alignment: .leading, spacing: 0) { options } }
+            } else { options }
+        }.frame(width: w, alignment: .topLeading).padding(.top, 22).fixedSize(horizontal: false, vertical: model.section != .agents)
     }
 
     // MARK: the sections
@@ -89,6 +92,9 @@ struct SettingsView: View {
         case .agents:
             row("Session reporting", sessions.message.isEmpty ? "Add local hooks for Claude Code and Codex. Review new hooks in each client." : sessions.message) { SessionControls() }
             row("Let agents share this computer", "They see what's busy, claim room and bid for a turn.") { flip("Let agents share this computer", $share) }
+            row("MCP registration", mcp.summary) {
+                MCPControls(setup: mcp, sharing: share)
+            }
             row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
             row("Who goes first") { choose("Who goes first", $order, [("bid", "Highest bid"), ("asked", "First to ask")]) }

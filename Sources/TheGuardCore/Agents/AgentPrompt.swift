@@ -1,6 +1,6 @@
 /// What an agent is told about sharing this computer. Agents connected over MCP get it by themselves; everyone else can paste it from Settings.
 public enum AgentPrompt {
-    public static let resources = "Before a build, large test run, local model or other memory-intensive task, call TheGuard claim with estimated MB, minutes, optional exclusive tools and a short reason without private details. Start only on go. While waiting or running, renew the same claim every 30 seconds. Respect wait, use_less and stop. Release when finished. A long blocking command can use ~/Applications/TheGuard.app/Contents/MacOS/TheGuard --claim <MB> -- <command> instead for automatic renewals."
+    public static let resources = "Before a build, large test run, local model or other memory-intensive task, call TheGuard claim with estimated MB, minutes, optional exclusive tools and a short reason without private details. Include a bid from 0 to 100 to express priority. Start only on go. While waiting or running, renew the same claim every 30 seconds. Respect wait, use_less and stop. Release when finished. For blocking work keep renewing until the command finishes."
     public static let text = """
     You share this computer with other agents and with the person using it. TheGuard keeps it from running out of memory, and you can negotiate with it.
 
