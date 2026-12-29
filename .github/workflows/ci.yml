@@ -1,8 +1,32 @@
 name: CI
 on: { push: { branches: [main] }, pull_request: {}, workflow_call: {} }
 permissions: { contents: read }
+# Supersede stale PR work only. Every main push and release keeps its own run.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  content:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      focused: ${{ steps.scope.outputs.focused }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 2, persist-credentials: false }
+      - id: scope
+        name: Check the complete PR diff against the base
+        env: { BASE: "${{ github.event.pull_request.base.sha }}" }
+        run: python3 scripts/check-content.py "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Check documentation links, site assets, JavaScript and release links
+        run: |
+          python3 scripts/test_content.py
+          python3 scripts/check-content.py
+
+  # A failed or ambiguous check runs the full suite. Main and tags always run it.
   test:
+    needs: content
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.content.result != 'success' || needs.content.outputs.focused != 'true') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
@@ -14,6 +38,8 @@ jobs:
         timeout-minutes: 4
         run: dist/TheGuard.app/Contents/MacOS/TheGuard --drill
   portable:
+    needs: content
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.content.result != 'success' || needs.content.outputs.focused != 'true') }}
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: portable } }
@@ -34,17 +60,20 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y -qq xvfb libgl1 libgl1-mesa-dri libegl1 libxkbcommon-x11-0 libxcursor1 libxi6 fontconfig fonts-dejavu-core >/dev/null
-          cargo build --release --locked --features pictures --target-dir target/pictures
-          for w in welcome panel console notices; do THEGUARD_STAY=1 xvfb-run -a target/pictures/release/theguard --demo-guard 6 --kind $w; done
-          target/pictures/release/theguard --snapshot pictures >/dev/null
-          cargo build --release --locked
+          cargo build --release --locked --features pictures
+          for w in welcome panel console notices; do THEGUARD_STAY=1 xvfb-run -a target/release/theguard --demo-guard 6 --kind $w; done
+          target/release/theguard --snapshot pictures >/dev/null
       - name: Draw every window in Segoe UI, and see whether one opens without a graphics card (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          cargo build --release --locked --features pictures --target-dir target/pictures
-          target/pictures/release/theguard --snapshot pictures >/dev/null
-          THEGUARD_STAY=1 target/pictures/release/theguard --demo-guard 8 || echo "No window here, so the menu does everything. That is allowed."
+          cargo build --release --locked --features pictures
+          target/release/theguard --snapshot pictures >/dev/null
+          THEGUARD_STAY=1 target/release/theguard --demo-guard 8 || echo "No window here, so the menu does everything. That is allowed."
+      # Reuse compiled dependencies within this job. Select the default binary
+      # again before checking the camera, tray, drills or uploading artifacts.
+      - name: Restore production features after screenshots
+        run: cargo build --release --locked
       - uses: actions/upload-artifact@v4
         with: { name: "pictures-${{ matrix.os }}", path: portable/pictures }
       - name: Notice a camera in use (Windows)
