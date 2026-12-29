@@ -6,7 +6,27 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  content:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      focused: ${{ steps.scope.outputs.focused }}
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 2, persist-credentials: false }
+      - id: scope
+        name: Check the complete PR diff against the base
+        env: { BASE: "${{ github.event.pull_request.base.sha }}" }
+        run: python3 scripts/check-content.py "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Check documentation links, site assets, JavaScript and release links
+        run: |
+          python3 scripts/test_content.py
+          python3 scripts/check-content.py
+
+  # A failed or ambiguous check runs the full suite. Main and tags always run it.
   test:
+    needs: content
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.content.result != 'success' || needs.content.outputs.focused != 'true') }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
@@ -18,6 +38,8 @@ jobs:
         timeout-minutes: 4
         run: dist/TheGuard.app/Contents/MacOS/TheGuard --drill
   portable:
+    needs: content
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.content.result != 'success' || needs.content.outputs.focused != 'true') }}
     strategy: { fail-fast: false, matrix: { os: [ubuntu-latest, windows-latest] } }
     runs-on: ${{ matrix.os }}
     defaults: { run: { working-directory: portable } }
