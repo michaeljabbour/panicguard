@@ -2,7 +2,7 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.5.3. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
+This guide covers version 0.5.4. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
 
 ## Connecting agents
 

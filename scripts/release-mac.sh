@@ -1,14 +1,14 @@
 #!/bin/bash
 # Builds, signs and notarises the Mac download. It stops at the first thing that isn't right, so an unsigned build can't be mistaken for a release.
 #
-#   VERSION=0.5.3 SIGN_IDENTITY="Developer ID Application: Name (TEAM)" \
+#   VERSION=0.5.4 SIGN_IDENTITY="Developer ID Application: Name (TEAM)" \
 #   NOTARY_KEY_PATH=AuthKey.p8 NOTARY_KEY_ID=... NOTARY_ISSUER_ID=... ./scripts/release-mac.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stop() { echo "Not released: $*" >&2; exit 1; }
 
 for v in VERSION SIGN_IDENTITY NOTARY_KEY_PATH NOTARY_KEY_ID NOTARY_ISSUER_ID; do [ -n "${!v:-}" ] || stop "$v isn't set. See docs/RELEASING.md."; done
-[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "VERSION should look like 0.5.3, not $VERSION."
+[[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || stop "VERSION should look like 0.5.4, not $VERSION."
 [[ "$SIGN_IDENTITY" == "Developer ID Application:"* ]] || stop "SIGN_IDENTITY must be a Developer ID Application certificate. macOS refuses downloads signed with any other kind."
 [ -f "$NOTARY_KEY_PATH" ] || stop "there's no key at NOTARY_KEY_PATH."
 

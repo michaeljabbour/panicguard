@@ -74,7 +74,9 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Limit automatic release checks to once per 24 hours across restarts.
 - [x] Offer one-click installation of verified, published updates in supported builds.
 
-## 0.5.3
+## 0.5.4
+
+[Latest stable downloads](https://github.com/michaeljabbour/theguard/releases/latest) · [Connect your agents](AGENTS.md#connect)
 
 - [x] Offer resource-only MCP registration during Mac onboarding and let existing users inspect or remove matching entries.
 - [x] Switch between Small and Large from the Mac menu and keep the choice across launches.

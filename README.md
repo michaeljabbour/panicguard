@@ -15,7 +15,7 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
-**0.5.3** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
+**0.5.4** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
 ## Install
 

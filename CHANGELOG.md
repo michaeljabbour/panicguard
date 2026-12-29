@@ -1,6 +1,6 @@
 # Changes
 
-## 0.5.3, December 28, 2026
+## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.
 - Register resource bidding on first launch or from Settings → AI agents. Reload clients to use the new tools. Existing client approvals stay under your control.

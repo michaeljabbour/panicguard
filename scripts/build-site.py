@@ -24,7 +24,7 @@ def fill(page, release):
     if release.get("draft") or release.get("prerelease") or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         return page, []
     if tuple(map(int, version.split("."))) >= (0, 5, 3):
-        page = page.replace("data-preview>0.5.3 preview", "data-preview>0.5.3 release")
+        page = page.replace("data-preview>0.5.4 preview", "data-preview>0.5.4 release")
     given = []
     files = {a["name"]: a["browser_download_url"] for a in release.get("assets", []) if a["browser_download_url"].startswith(FILES)}
     for name, (template, note) in SYSTEMS.items():
