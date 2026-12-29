@@ -69,13 +69,21 @@ final class ClaimTests: XCTestCase {
     // MARK: G3
 
     func testAHundredPointsAnHourAndNoneCarriedOver() {
-        func round(_ b: Int) -> (Int, Int) { let x = claim(codex, 40_000, bid: b), y = claim(claude, 39_000, bid: 90); let p = a.renew(codex, x.claim!, now: now).price ?? 0; _ = a.release(claude, y.claim!, now: now); _ = a.release(codex, x.claim!, now: now); return (p, a.parties[1]!.spent) }
+        func round(_ b: Int) -> (Int, Int) { let x = claim(codex, 40_000, bid: b), y = claim(claude, 39_000, bid: 90); let p = a.renew(codex, x.claim!, now: now).price ?? 0; _ = a.release(claude, y.claim!, now: now); _ = a.release(codex, x.claim!, now: now); return (p, a.parties[1]!.spent(now)) }
         // Claude waits, so Codex pays what Claude bid, never more than its own.
         let busyOne = claim(aider, 45_000); let x = claim(codex, 40_000, bid: 100), y = claim(claude, 39_000, bid: 60); _ = a.release(aider, busyOne.claim!, now: now)
-        XCTAssertEqual(a.renew(codex, x.claim!, now: now).price, 60); XCTAssertEqual(a.parties[1]!.spent, 60); XCTAssertTrue(said.contains("Codex won with 100 points and paid 60."))
+        XCTAssertEqual(a.renew(codex, x.claim!, now: now).price, 60); XCTAssertEqual(a.parties[1]!.spent(now), 60); XCTAssertTrue(said.contains("Codex won with 100 points and paid 60."))
         _ = a.release(codex, x.claim!, now: now); XCTAssertEqual(a.renew(claude, y.claim!, now: now).price, 0); _ = a.release(claude, y.claim!, now: now)
         let b2 = claim(aider, 45_000), z = claim(codex, 40_000, bid: 100); XCTAssertEqual(a.state().turns.first { $0.id == z.claim }?.bid, 40); _ = a.release(codex, z.claim!, now: now); _ = a.release(aider, b2.claim!, now: now)       // only what's left
         now += 3 * 3_600; _ = claim(aider, 45_000); let v = claim(codex, 41_000, bid: 100); XCTAssertEqual(a.state().turns.first { $0.id == v.claim }?.bid, 100); _ = round
+    }
+    /// Points come back an hour after they were paid, not when some fixed hour ends.
+    func testPointsComeBackAnHourAfterTheyWerePaid() {
+        let first = claim(codex, 1_000); _ = a.release(codex, first.claim!, now: now); now += 3_000
+        let busy = claim(aider, 45_000), x = claim(codex, 40_000, bid: 100), y = claim(claude, 39_000, bid: 60); _ = a.release(aider, busy.claim!, now: now)
+        XCTAssertEqual(a.renew(codex, x.claim!, now: now).price, 60); _ = a.release(codex, x.claim!, now: now); _ = a.release(claude, y.claim!, now: now)
+        now += 700; _ = claim(aider, 45_000); let z = claim(codex, 40_000, bid: 100); XCTAssertEqual(a.state().turns.first { $0.id == z.claim }?.bid, 40, "paid 700 seconds ago, so still spent")
+        _ = a.release(codex, z.claim!, now: now); now += 3_000; let w = claim(codex, 40_000, bid: 100); XCTAssertEqual(a.state().turns.first { $0.id == w.claim }?.bid, 100)
     }
     func testTwoBidsFromOneAgentShareOnePurse() { _ = claim(aider, 50_000); _ = claim(codex, 20_000, bid: 80); _ = claim(codex, 5_000, bid: 80); XCTAssertEqual(a.state().turns.filter { $0.agent == "Codex" }.map(\.bid).reduce(0, +), 100) }
     func testNobodyWaitsForever() {

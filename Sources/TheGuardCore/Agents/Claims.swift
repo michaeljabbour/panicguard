@@ -56,7 +56,9 @@ public final class Agents {
     struct Hold { var by: By, since: Int, what: String? = nil, mb = 0, frozen = false }
     final class Party {
         var id: AgentID, family: Family?, turns: [Turn] = [], hold: Hold?, findings: [Finding] = [], seen: Measured = [:], minute: Measured?, says: String?
-        var before: [UInt64: UInt64] = [:], base: Int?, ended = Int.min / 2, hour = Int.min / 2, spent = 0
+        var before: [UInt64: UInt64] = [:], base: Int?, ended = Int.min / 2, paid: [(at: Int, points: Int)] = []
+        /// Points paid in the hour before now, a sliding hour as on Windows and Linux, so none of it carries over a reset.
+        func spent(_ now: Int) -> Int { paid.filter { now - $0.at < 3_600 }.reduce(0) { $0 + $1.points } }
         var noes: [(at: Int, key: String, mb: Int)] = [], repeats: [Int] = [], made: [Int] = [], undone: [Int] = [], excused: [String: Int] = [:], emergencies: [Int] = [], asked: Int?
         init(_ a: AgentID) { id = a }
         var run: [Turn] { turns.filter(\.running) }
@@ -186,8 +188,8 @@ public final class Agents {
     private func turns(_ now: Int) {
         // A bid can't go past the points left this hour, and signals take more off. Two bids from one agent share one purse.
         for p in parties.values {
-            if now - p.hour >= 3_600 { p.hour = now; p.spent = 0 }
-            var left = max(0, Self.pointsAnHour - p.spent)
+            p.paid.removeAll { now - $0.at >= 3_600 }
+            var left = max(0, Self.pointsAnHour - p.spent(now))
             for t in p.turns { let can = neverBid.contains(p.id.name) ? 0 : min(t.raw, t.running ? Self.pointsAnHour : left); t.c.bid = Rubric.bidAfter(can, p.findings.filter { !excused(p, $0.signal) }); if !t.running { left -= t.c.bid } }
         }
         let all = parties.values.flatMap { p in p.turns.map { (p, $0) } }.sorted { $0.1.c.id < $1.1.c.id }
@@ -208,7 +210,7 @@ public final class Agents {
             case .wait(let b, let s): t.behind = b; t.about = s
             case .go(let mb, let price):
                 let h = has(t); if p.run.isEmpty, !t.covers { p.before = Dictionary((p.family?.work ?? []).map { ($0.id, $0.bytes) }, uniquingKeysWith: { a, _ in a }) }
-                t.c.mb = max(t.c.leastMB, min(t.wanted, mb + h)); t.running = true; t.stopped = false; t.ends = now + t.c.secs; t.renewed = now; t.price = price; t.behind = nil; t.about = 0; p.spent += price; dirty = true
+                t.c.mb = max(t.c.leastMB, min(t.wanted, mb + h)); t.running = true; t.stopped = false; t.ends = now + t.c.secs; t.renewed = now; t.price = price; t.behind = nil; t.about = 0; if price > 0 { p.paid.append((now, price)) }; dirty = true
                 let n = p.id.name
                 if price > 0 { decide("\(n) won with \(t.c.bid) \(t.c.bid == 1 ? "point" : "points") and paid \(price).") }
                 else if let x = ahead, let i = place[x], let j = place[id], i < j, let o = find(x)?.0, o !== p { decide("\(n) went ahead of \(o.id.name). It fits without \(o.id.name) waiting any longer.") }
