@@ -92,3 +92,57 @@ class HealthTests(unittest.TestCase):
             self.assertEqual(self.rows()[0]["state"], "working")
             remove()
         asyncio.run(run())
+
+    def test_amplifier_can_load_this_folder(self):
+        """Amplifier loads a module from a folder only if it holds a package named for it. No Amplifier is needed to check that."""
+        import importlib
+        import inspect
+        import re
+        import sys
+        here = Path(__file__).resolve().parent
+        package = here / "amplifier_module_hooks_theguard"
+        self.assertTrue((package / "__init__.py").is_file(), "a bundle's source: file://.../integrations finds no package")
+        point = re.search(r'^hooks-theguard = "(.*)"$', (here / "pyproject.toml").read_text(), re.M)
+        self.assertEqual(point and point[1], "amplifier_module_hooks_theguard:mount")
+        sys.path.insert(0, str(here))
+        self.addCleanup(sys.path.remove, str(here))
+        m = importlib.import_module("amplifier_module_hooks_theguard")
+        self.assertTrue(inspect.iscoroutinefunction(m.mount))
+        self.assertGreaterEqual(len(inspect.signature(m.mount).parameters), 2)
+        self.assertEqual(m.__amplifier_module_type__, "hook")
+        self.assertNotIn("health", m.health.__name__.split("."), "the work is loaded under a private name")
+
+    def test_amplifier_loader_mounts_it(self):
+        """Through Amplifier's own loader, from the folder a bundle names, as a person would set it up."""
+        try:
+            from amplifier_core import HookRegistry
+            from amplifier_core.loader import ModuleLoader
+        except ImportError:
+            self.skipTest("Amplifier not installed")
+        import sys
+        from types import SimpleNamespace
+        here = Path(__file__).resolve().parent
+        class Source:
+            def resolve(self):
+                return here
+        class Resolver:
+            def resolve(self, module_id, source_hint=None, profile_hint=None):
+                self.asked = (module_id, source_hint)
+                return Source()
+        resolver = Resolver()
+        coordinator = SimpleNamespace(session_id="synthetic", hooks=HookRegistry(),
+                                      get=lambda name: resolver if name == "module-source-resolver" else None)
+        async def run():
+            loader = ModuleLoader(coordinator=coordinator)
+            self.addCleanup(loader.cleanup if hasattr(loader, "cleanup") else (lambda: None))
+            mount = await loader.load("hooks-theguard", {}, source_hint="file://" + str(here), coordinator=coordinator)
+            patch.object(sys.modules["amplifier_module_hooks_theguard"].health, "ROOT", h.ROOT).start()
+            remove = await mount(coordinator)
+            await coordinator.hooks.emit("approval:required", {})
+            self.assertEqual(self.rows()[0]["state"], "approval")
+            remove()
+            await coordinator.hooks.emit("tool:post", {})
+            self.assertEqual(self.rows()[0]["state"], "approval", "nothing is heard after it is removed")
+        self.addCleanup(patch.stopall)
+        asyncio.run(run())
+        self.assertEqual(resolver.asked[0], "hooks-theguard")

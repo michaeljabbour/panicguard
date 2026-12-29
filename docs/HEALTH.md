@@ -39,7 +39,13 @@ Codex reads [hooks](https://developers.openai.com/codex/hooks/) from `~/.codex/h
 
 ### Amplifier
 
-Install the local package in the harness environment and enable the module in the bundle. The package provides the `hooks-theguard` entry point. For a local module source use the absolute directory containing `pyproject.toml`.
+Point Amplifier at the `integrations` folder of this checkout. Amplifier installs the module from there, so nothing needs installing first. The module is the `amplifier_module_hooks_theguard` package in that folder.
+
+```sh
+amplifier module add hooks-theguard --source /absolute/path/to/theguard/integrations --global
+```
+
+Or add it to a bundle of your own:
 
 ```yaml
 hooks:
@@ -47,7 +53,7 @@ hooks:
     source: file:///absolute/path/to/theguard/integrations
 ```
 
-The hook listens for session, tool, provider, approval and compaction events emitted by the orchestrator. It always returns continue. Run `python3 -B -m unittest discover -s integrations` in an environment with amplifier-core to exercise the hook registry.
+Start a new session afterwards. The hook listens for session, tool, provider, approval and compaction events emitted by the orchestrator. It always returns continue. Run `python3 -B -m unittest discover -s integrations` in an environment with amplifier-core to load it through Amplifier's own loader.
 
 ### Local inference
 
