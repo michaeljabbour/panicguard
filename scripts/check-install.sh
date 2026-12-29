@@ -3,7 +3,7 @@
 #   --remove   also checks uninstall.sh on that test copy. This deletes the test copy's settings and asks macOS to drop its login item.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
-T="$(mktemp -d /tmp/theguard-install.XXXXXX)"; T="$(cd "$T" && pwd -P)"; export THEGUARD_FOLDER="$T/data" BUNDLE_ID="io.github.michaeljabbour.theguard.check$$"
+T="$(mktemp -d /tmp/theguard-install.XXXXXX)"; T="$(cd "$T" && pwd -P)"; export THEGUARD_FOLDER="$T/data" THEGUARD_KNOWS_USE=1 BUNDLE_ID="io.github.michaeljabbour.theguard.check$$"
 D="$T/Apps with a space"; APP="$D/TheGuard.app"; BIN="$APP/Contents/MacOS/TheGuard"; bad=0; pids=()
 # shellcheck disable=SC2154
 trap 'for p in "${pids[@]:-}"; do [ -n "$p" ] && kill -KILL "$p" 2>/dev/null; done; rm -rf "$T"' EXIT
