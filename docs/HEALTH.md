@@ -53,7 +53,7 @@ hooks:
     source: file:///absolute/path/to/theguard/integrations
 ```
 
-Start a new session afterwards. The hook listens for session, tool, provider, approval and compaction events emitted by the orchestrator. It always returns continue. Run `python3 -B -m unittest discover -s integrations` in an environment with amplifier-core to load it through Amplifier's own loader.
+Start a new session afterwards. The hook listens for session start and resume, turn, tool, model, approval, budget and compaction events. Model calls during a turn give the context used, and the context manager's budget gives the window. One background writer records events in order, so a turn never waits on the disk. It always returns continue. Run `python3 -B -m unittest discover -s integrations` in an environment with amplifier-core to load it through Amplifier's own loader.
 
 ### Local inference
 

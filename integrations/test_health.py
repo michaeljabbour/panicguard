@@ -87,10 +87,88 @@ class HealthTests(unittest.TestCase):
             hooks = HookRegistry()
             remove = await h.mount(SimpleNamespace(session_id="synthetic", hooks=hooks))
             await hooks.emit("approval:required", {})
+            remove.flush()
             self.assertEqual(self.rows()[0]["state"], "approval")
             await hooks.emit("tool:post", {})
+            remove.flush()
             self.assertEqual(self.rows()[0]["state"], "working")
             remove()
+        asyncio.run(run())
+
+    def test_amplifier_events(self):
+        """The names and fields Amplifier's kernel, loop, providers and context manager actually send."""
+        turn = set()
+        self.assertEqual(h.amplifier("session:resume", {}, "s", turn)[0], "ready")
+        self.assertEqual(h.amplifier("context:budget", {"context_window": 200000}, "s", turn), ("usage", {"window": 200000}))
+        self.assertEqual(h.amplifier("llm:response", {"status": "ok", "usage": {"input_tokens": 9}}, "s", turn)[0], None,
+                         "a model call outside a turn, like session naming, is not this context")
+        h.amplifier("prompt:submit", {}, "s", turn)
+        used = {"input_tokens": 1000, "cache_write_tokens": 500, "cache_read_tokens": 800}
+        self.assertEqual(h.amplifier("llm:response", {"status": "ok", "usage": used}, "s", turn),
+                         ("progress", {"used": 1500, "cached": 800}))
+        self.assertEqual(h.amplifier("llm:response", {"status": "error"}, "s", turn)[0], None, "provider:error carries it")
+        self.assertEqual(h.amplifier("context:compaction", {"before_tokens": 9, "after_tokens": 3}, "s", turn)[0], "compact")
+        self.assertEqual(h.amplifier("orchestrator:complete", {"status": "error"}, "s", turn)[0], "failure")
+        self.assertEqual(h.amplifier("orchestrator:complete", {"status": "success"}, "s", turn)[0], "done")
+        self.assertNotIn("s", turn)
+        h.amplifier("prompt:submit", {}, "s", turn)
+        self.assertEqual(h.amplifier("provider:error", {}, "s", turn)[0], "failure")
+        self.assertEqual(h.amplifier("orchestrator:complete", {"status": "error"}, "s", turn)[0], "done",
+                         "a model failure that ended the turn is counted once")
+        h.amplifier("prompt:submit", {}, "t", turn)
+        self.assertEqual(h.amplifier("orchestrator:complete", {"status": "error"}, "t", turn)[0], "failure")
+
+    def amplifier_hooks(self):
+        try:
+            from amplifier_core import HookRegistry
+        except ImportError:
+            self.skipTest("Amplifier not installed")
+        from types import SimpleNamespace
+        hooks = HookRegistry()
+        return hooks, SimpleNamespace(session_id="synthetic", hooks=hooks)
+
+    def test_amplifier_session(self):
+        hooks, coordinator = self.amplifier_hooks()
+        async def run():
+            remove = await h.mount(coordinator)
+            async def send(event, data, **want):
+                await hooks.emit(event, data)
+                getattr(remove, "flush", lambda: None)()
+                row = self.rows()[0]
+                self.assertEqual({k: row.get(k) for k in want}, want, event)
+            await send("session:resume", {}, state="ready")
+            await send("prompt:submit", {"prompt": "x"}, state="working")
+            await send("context:budget", {"source": "provider_model_info", "context_window": 200000}, window=200000)
+            await send("llm:response", {"status": "ok", "usage": {"input_tokens": 1000, "cache_write_tokens": 500}},
+                       state="working", used=1500)
+            await send("context:compaction", {"before_tokens": 9000, "after_tokens": 3000}, compactions=1, used=None)
+            await send("orchestrator:complete", {"status": "success"}, state="done")
+            await send("llm:response", {"status": "ok", "usage": {"input_tokens": 40}}, state="done", used=None)
+            remove()
+        asyncio.run(run())
+
+    def test_amplifier_never_waits_on_the_disk(self):
+        hooks, coordinator = self.amplifier_hooks()
+        import threading
+        import time
+        written = []
+        def slow(source, sid, event, metrics, model=None):
+            time.sleep(0.5)
+            written.append(event)
+        async def run():
+            with patch.object(h, "record", slow):
+                remove = await h.mount(coordinator)
+                start = time.monotonic()
+                for event in ("prompt:submit", "tool:pre", "tool:post", "orchestrator:complete"):
+                    await hooks.emit(event, {})
+                self.assertLess(time.monotonic() - start, 0.25, "the turn waited on a write")
+                self.assertLess(len(written), 4)
+                remove()
+                self.assertEqual(written, ["working", "tool", "progress", "done"], "removing it writes what was queued, in order")
+                await hooks.emit("tool:pre", {})
+                await asyncio.sleep(0.05)
+                self.assertEqual(len(written), 4, "nothing is heard after it is removed")
+            self.assertFalse([t for t in threading.enumerate() if t.name.startswith("theguard-health")], "the writer stopped")
         asyncio.run(run())
 
     def test_amplifier_can_load_this_folder(self):
@@ -139,6 +217,7 @@ class HealthTests(unittest.TestCase):
             patch.object(sys.modules["amplifier_module_hooks_theguard"].health, "ROOT", h.ROOT).start()
             remove = await mount(coordinator)
             await coordinator.hooks.emit("approval:required", {})
+            await asyncio.to_thread(remove.flush)
             self.assertEqual(self.rows()[0]["state"], "approval")
             remove()
             await coordinator.hooks.emit("tool:post", {})

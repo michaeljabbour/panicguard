@@ -21,6 +21,8 @@ EVENTS = {
     "tool:error": "failure", "provider:retry": "retry", "provider:throttle": "limited",
     "provider:error": "failure", "provider:response": "progress", "approval:required": "approval",
     "approval:granted": "working", "approval:denied": "denied", "context:post_compact": "compact",
+    "session:resume": "ready", "orchestrator:complete": "done", "llm:response": "progress",
+    "context:compaction": "compact", "context:budget": "usage",
     "turn/started": "working", "turn/completed": "done", "thread/closed": "closed",
     "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
 }
@@ -221,27 +223,80 @@ def hook_config(source):
     return {"hooks": {k: [{"hooks": [{"type": "command", "command": command, "timeout": 3}]}] for k in names}}
 
 
+def amplifier(event, data, sid, turn):
+    """One Amplifier event as a state and its numbers. turn holds the sessions with a turn under way."""
+    state = EVENTS.get(event)
+    if event == "prompt:submit":
+        turn.add(sid)
+        turn.discard((sid, "failed"))
+    elif state in ("ready", "done", "closed"):
+        turn.discard(sid)
+    # Hooks such as session naming call the model after the turn. Those calls are not this context.
+    if event == "llm:response" and (sid not in turn or data.get("status") != "ok"):
+        return None, {}
+    # A model failure is told once: the end of a turn it already failed only ends it.
+    if event == "provider:error":
+        turn.add((sid, "failed"))
+    if event == "orchestrator:complete" and data.get("status") == "error" and (sid, "failed") not in turn:
+        state = "failure"
+    metrics = {k: data[k] for k in METRICS if number(data.get(k))}
+    usage = data.get("usage")
+    if isinstance(usage, dict) and number(usage.get("input_tokens")):
+        # Input already counts cache reads. A first cache write is billed apart but fills the window.
+        write = usage.get("cache_write_tokens")
+        metrics["used"] = usage["input_tokens"] + (write if number(write) else 0)
+        if number(usage.get("cache_read_tokens")):
+            metrics["cached"] = usage["cache_read_tokens"]
+    if number(data.get("context_window")):
+        metrics["window"] = data["context_window"]
+    return state, metrics
+
+
 async def mount(coordinator, config=None):
-    """Amplifier hook module. Never change or interrupt the event."""
+    """Amplifier hook module. Never change, interrupt or hold up the event."""
     from amplifier_core import HookResult
-    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    # One writer thread keeps events in order, so the turn never waits on the disk.
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="theguard-health")
+    room = threading.BoundedSemaphore(64)
+    turn = set()
+
+    def write(sid, state, metrics):
+        try:
+            record("Amplifier", sid, state, metrics)
+        except Exception:
+            pass
+        finally:
+            room.release()
 
     async def receive(event, data):
         try:
             sid = data.get("session_id") or coordinator.session_id
-            usage = data.get("usage") or {}
-            metrics = {k: data[k] for k in METRICS if number(data.get(k))}
-            if isinstance(usage, dict) and number(usage.get("input_tokens")):
-                metrics["used"] = usage["input_tokens"]
-            await asyncio.to_thread(decode, "Amplifier", dict(session_id=sid, event=event, **metrics))
+            state, metrics = amplifier(event, data, sid, turn)
+            # A full backlog drops the event rather than slow the agent.
+            if isinstance(sid, str) and sid and state and room.acquire(blocking=False):
+                try:
+                    pool.submit(write, sid, state, metrics)
+                except Exception:
+                    room.release()
         except Exception:
             pass
         return HookResult(action="continue")
 
     undo = [coordinator.hooks.register(k, receive, name="theguard-health:" + k) for k in EVENTS if ":" in k]
+
     def cleanup():
         for remove in undo:
-            remove()
+            try:
+                remove()
+            except Exception:
+                pass
+        pool.shutdown(wait=True)
+
+    # Waits for what is already queued. For tests.
+    cleanup.flush = lambda: pool.submit(lambda: None).result()
     return cleanup
 
 
