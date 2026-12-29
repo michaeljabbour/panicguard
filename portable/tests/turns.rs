@@ -90,3 +90,25 @@ fn forgetting_refuses_a_damaged_or_unreadable_pause_record() {
         std::fs::remove_dir_all(d).unwrap();
     }
 }
+
+#[test]
+fn forgetting_preserves_a_damaged_record_already_set_aside() {
+    let d = folder("saved-record");
+    let record = d.join("paused.json");
+    std::fs::write(&record, "{bad").unwrap();
+    std::fs::write(d.join("keep"), "history").unwrap();
+    // An ordinary status read moves an unreadable record out of the way.
+    assert!(tg(&d, &["--json"]).stdout(Stdio::null()).status().unwrap().success());
+    let saved = std::fs::read_dir(&d).unwrap().flatten()
+        .find(|e| e.file_name().to_string_lossy().starts_with("paused.unreadable.")).unwrap().path();
+    assert!(!record.exists());
+    for new_record in [false, true] {
+        if new_record { std::fs::write(&record, "{}").unwrap(); }
+        let output = tg(&d, &["--forget"]).stderr(Stdio::piped()).output().unwrap();
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("paused.unreadable"));
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), "{bad");
+        assert_eq!(std::fs::read_to_string(d.join("keep")).unwrap(), "history");
+    }
+    std::fs::remove_dir_all(d).unwrap();
+}

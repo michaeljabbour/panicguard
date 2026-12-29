@@ -11,7 +11,9 @@ cargo build --release
 
 It sits in the tray. On GNOME that needs the AppIndicator extension. The first time, four short pages show what it does, and nothing is switched on until you press Start.
 
-To remove it, quit it from the tray, run `theguard --forget` to delete everything it has kept, then delete the program.
+To remove it, quit it from the tray and run `theguard --forget`. Delete the program only after the command succeeds.
+
+If a program is still paused or the recovery record cannot be checked, TheGuard keeps its files. Check the folder shown in the error. A file named `paused.unreadable.*.json` is a damaged record that TheGuard saved earlier. Make sure affected programs are running again or have closed, then move that saved copy somewhere private outside the folder and retry.
 
 ## What differs from the Mac
 

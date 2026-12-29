@@ -293,9 +293,10 @@ pub fn release() -> Vec<String> {
 /// Do not call held() here. It may move damaged data into the folder we're about to erase.
 pub fn release_for_removal() -> Result<Held, &'static str> {
     alone(|| {
-        let mut held: Held = match fs::read(state_file()) {
+        let record = state_file();
+        let mut held: Held = match fs::read(&record) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "The pause record is damaged")?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Held::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Held::new(),
             Err(_) => return Err("The pause record could not be read"),
         };
         if !held.is_empty() {
@@ -303,6 +304,19 @@ pub fn release_for_removal() -> Result<Held, &'static str> {
             sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
             let_go(&sys, &mut held, |_| true);
             if !hold(&held) { return Err("The pause record could not be updated") }
+        }
+        // A prior status read can move a damaged record aside. Resume known
+        // processes first, then keep the folder until that copy is reviewed.
+        if held.is_empty() {
+            let error = "Saved pause records could not be checked";
+            let folder = record.parent().ok_or(error)?;
+            for entry in fs::read_dir(folder).map_err(|_| error)? {
+                let name = entry.map_err(|_| error)?.file_name();
+                if name.to_string_lossy().strip_prefix("paused.unreadable.")
+                    .and_then(|n| n.strip_suffix(".json")).is_some_and(|n| n.parse::<u64>().is_ok()) {
+                    return Err("A damaged pause record was saved as paused.unreadable.*.json");
+                }
+            }
         }
         Ok(held)
     }).ok_or("The pause record could not be locked")?
