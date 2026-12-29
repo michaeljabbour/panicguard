@@ -26,7 +26,7 @@ impl Policy {
         let (bad, low) = (held(&mut self.bad, pressure == "critical", 8), held(&mut self.low, pressure == "warning", 15));
         if bad && self.acted.is_none_or(|a| t - a >= 25) { self.acted = Some(t); self.was = true; return Some(Do::Pause) }
         if low && !self.was && self.warned.is_none_or(|w| t - w >= 1800) { self.warned = Some(t); return Some(Do::Warn) }
-        if held(&mut self.good, self.was && pressure == "normal", 10) { self.was = false; self.acted = None; return Some(Do::Recovered) }
+        if held(&mut self.good, self.was && pressure == "normal", 15) { self.was = false; self.acted = None; return Some(Do::Recovered) }
         None
     }
     /// Look again in a few seconds, because what gave way was an agent's work and it may not be enough.
@@ -501,7 +501,7 @@ pub fn forget() {
     #[test] fn pauses_waits_then_recovers() {
         let mut p = Policy::default(); assert_eq!(play(&mut p, 0..40, "critical"), vec![(8, Do::Pause), (34, Do::Pause)]);
         assert_eq!(play(&mut p, 40..44, "normal"), vec![]);                                             // one good moment isn't a recovery
-        play(&mut p, 44..48, "critical"); assert_eq!(play(&mut p, 48..90, "normal"), vec![(58, Do::Recovered)]);
+        play(&mut p, 44..48, "critical"); assert_eq!(play(&mut p, 48..90, "normal"), vec![(64, Do::Recovered)]);                  // 15 seconds of calm, as on the Mac
     }
     #[test] fn a_name_alone_spares_nobody() {
         let d = std::env::temp_dir().join(format!("tg-names-{}", std::process::id())); fs::create_dir_all(&d).unwrap(); let me = std::env::current_exe().unwrap(); let end = if cfg!(windows) { ".exe" } else { "" };
