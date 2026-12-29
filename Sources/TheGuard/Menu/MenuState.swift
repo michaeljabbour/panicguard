@@ -35,13 +35,15 @@ struct Facts: Equatable {
 
 /// Everything the open menu remembers and does. The views only draw it, so the tests can drive it without a screen.
 @MainActor final class MenuState: ObservableObject {
-    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, ai, agents, feedback, update, console, snooze, sound, settings, quit }
+    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, ai, agents, connections, feedback, update, console, snooze, sound, settings, quit }
     let watch: Watch
     var close: () -> Void = {}, openSettings: () -> Void = {}
     @Published var picked: Measure?
     @Published var sense: Sense?
     @Published var day = false
-    var wide = false
+    var canExpand = false
+    @Published var wide = false
+    private var expandedHere = false
     @Published var ai = false
     @Published var key = false
     @Published var more = false
@@ -108,8 +110,10 @@ struct Facts: Equatable {
                 if open { for a in l { add(a, at, last: a.name == l.last?.name) } }
             }
         } else {
-            let l = rank(watch.apps); for a in l.prefix(more ? 99 : Self.cap) { add(a) }
-            if l.count > Self.cap { out.append(Row(kind: .more(l.count - Self.cap), id: "more", top: y, height: 32)); y += 32 }
+            let l = rank(watch.apps)
+            let cap = max(wide ? Self.cap : 5, l.prefix(while: \.paused).count)
+            for a in l.prefix(more ? l.count : cap) { add(a) }
+            if l.count > cap { out.append(Row(kind: .more(l.count - cap), id: "more", top: y, height: 32)); y += 32 }
         }
         return out
     }
@@ -144,8 +148,21 @@ struct Facts: Equatable {
         case .app(let n): if let a = app(n) { hover = nil; watch.look(at: a) }
         case .pause(let n): if let a = app(n), a.paused || a.can_pause { watch.toggle(a) }
         case .more: more.toggle()
-        case .ai: ai.toggle(); hover = nil; day = false; key = false; cursor = .ai
-        case .agents: watch.openAgents()
+        case .ai:
+            hover = nil
+            cursor = .ai
+            if canExpand || wide {
+                wide.toggle()
+                expandedHere = wide
+                if !wide, let name = watch.open, !rows().contains(where: { $0.id == name }) { more = true }
+                if !watch.demo { Prefs.d.set(wide, forKey: "widePressure") }
+            } else {
+                ai.toggle()
+                day = false
+                key = false
+            }
+        case .agents: watch.openAgents(.health)
+        case .connections: watch.openAgents(.connections)
         case .feedback: watch.feedback.beginAtMenu()
         case .update: watch.installUpdate()
         case .console: watch.openConsole()
@@ -256,12 +273,12 @@ struct Facts: Equatable {
         s.append(.who)
         if day { s.append(.access) }
         if ai {
-            s += [.ai, .agents]
+            s += [.ai, .connections, .agents]
         } else {
             if !wide { s.append(.ai) }
             s += [.key, .kinds]
             s += rows().map(\.spot)
-            if wide { s.append(.agents) }
+            if wide { s += [.ai, .connections, .agents] }
         }
         if watch.newer != nil { s.append(.update) }
         s += [.feedback, .console, .snooze, .sound, .settings, .quit]
@@ -272,14 +289,14 @@ struct Facts: Equatable {
         switch k {
         case .one: click(.reading(.memory)); case .two: click(.reading(.cpu)); case .three: click(.reading(.gpu))
         case .up, .down:
-            let l = ai ? [Spot.ai, .agents] : rows().map(\.spot); guard !l.isEmpty else { return true }
+            let l = ai ? [Spot.ai, .connections, .agents] : rows().map(\.spot); guard !l.isEmpty else { return true }
             go(l[min(l.count - 1, max(0, cursor.flatMap { l.firstIndex(of: $0) }.map { $0 + (k == .down ? 1 : -1) } ?? (k == .down ? 0 : l.count - 1)))])
         case .tab: let l = spots(); go(l[((cursor.flatMap { l.firstIndex(of: $0) } ?? (back ? 0 : -1)) + (back ? -1 : 1) + l.count) % l.count])
         case .enter: guard let c = cursor else { return false }; click(c)
         case .space: guard let c = cursor else { return false }; if case .app(let n) = c { click(.pause(n)) } else { click(c) }
         case .more: guard let c = cursor, let v = anchors[c]?() else { return false }; v.pop()
         case .escape:
-            if ai { click(.ai) } else if hover != nil || key || day || watch.open != nil { point(at: nil); hover = nil; key = false; day = false; watch.open = nil } else { close() }
+            if ai || expandedHere { click(.ai) } else if hover != nil || key || day || watch.open != nil { point(at: nil); hover = nil; key = false; day = false; watch.open = nil } else { close() }
         default: return false
         }
         return true
@@ -299,7 +316,8 @@ struct Facts: Equatable {
         case .pause(let n): return (app(n)?.paused == true ? "Resume " : "Pause ") + n
         case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: return accessTitle + ", " + sentence(shown)
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
-        case .ai: return ai ? "Back to apps" : "AI pressure"
+        case .ai: return wide ? "Small menu" : ai ? "Back to apps" : canExpand ? "Large menu with AI pressure" : "AI pressure"
+        case .connections: return "Open MCP connections"
         case .agents: return "Open Agents overview"
         case .feedback: return "Report an issue or suggest an idea"
         case .update: return "Install update and restart"

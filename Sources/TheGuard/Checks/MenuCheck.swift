@@ -36,9 +36,11 @@ import TheGuardCore
         w.feedback.close()
         await soon("Closing feedback returns to the menu") { app.reportFrame == nil && app.menuIsOpen && win.isKeyWindow }
         await mouse(.leftMouseDown, .ai)
-        await soon("AI pressure opens in place") { m.ai && app.menuIsOpen }
+        await soon("AI pressure opens at the available size") {
+            app.menuIsOpen && (m.canExpand ? m.wide && win.frame.width >= 645 : m.ai)
+        }
         await key(53)
-        await soon("Escape returns to the app list") { !m.ai && app.menuIsOpen }
+        await soon("Escape returns to the app list") { !m.ai && !m.wide && win.frame.width < 400 && app.menuIsOpen }
         guard app.menuIsOpen else { return false }        // someone clicked elsewhere, which closes it, as it should
         await key(53); await key(53); try? await Task.sleep(for: .seconds(1)); say("Escape closes the menu", !app.menuIsOpen)
         offered = app.markMenu().items.compactMap { $0.representedObject as? String }; say("The mark: right-click offers what the table says", offered == ActionTable[.mark].more.map(\.rawValue))

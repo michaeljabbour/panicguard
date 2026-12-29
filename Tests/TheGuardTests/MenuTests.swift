@@ -162,7 +162,7 @@ import XCTest
 
 @MainActor final class MenuTests: MadeUp {
     func testRowsAre36TallAndSaySoInWords() {
-        let (w, m) = menu(.calm); let r = m.rows().filter { if case .app = $0.kind { return true }; return false }; XCTAssertEqual(r.count, 9); XCTAssertTrue(r.allSatisfy { $0.height == 36 && $0.line > $0.top && $0.line < $0.top + 36 })
+        let (w, m) = menu(.calm); m.wide = true; let r = m.rows().filter { if case .app = $0.kind { return true }; return false }; XCTAssertEqual(r.count, 9); XCTAssertTrue(r.allSatisfy { $0.height == 36 && $0.line > $0.top && $0.line < $0.top + 36 })
         for a in w.apps { XCTAssertTrue(m.says(.app(a.name)).contains(a.name) && m.says(.app(a.name)).contains(Words.size(UInt64(a.memory_mb) << 20))) }
         let widths = r.map(\.width); XCTAssertEqual(widths, widths.sorted(by: >)); m.key = true; XCTAssertEqual(m.rows().count, 10)
     }

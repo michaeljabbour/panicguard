@@ -15,7 +15,8 @@ Click the icon in the menu bar, or press Control Option Command G.
 The number beside the icon counts distinct apps currently detected using the microphone, camera, screen or location. Select the active app count at the top of the menu for an app-by-app list. Choose a resource icon to see its history. The gear opens macOS settings for that resource. Keyboard and mouse entries indicate permission only.
 
 - **Memory, CPU, GPU** at the top. Click one to rank the apps by it.
-- **AI pressure** shows recognized AI apps and memory turns. On Mac, click it to see CPU and memory by app, any reported stalls or approvals, and a shortcut to Agents → Overview. Choose Settings → General → AI pressure in the menu → Side by side to keep both lists visible. Compact is the default.
+- **AI pressure** shows CPU and memory by app, reported approvals and stalls, and memory claims. In 0.5.1, choose **Settings → General → AI pressure in the menu → Side by side** to keep both lists visible.
+- **In the next Mac build**, choose **Large** in the AI pressure row to open a flyout beside the app list. Choose **Small** to return to the shorter list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens, AI pressure opens in place. **Connections** opens the [MCP client list](AGENTS.md#check-connections-on-mac). **Agents** opens the overview.
 - **Heat** opens thermal details on Mac, including the system thermal state and leading CPU users.
 - **The apps**, each as a line. Click one to raise it into its last hour. The button on the right pauses or resumes it.
 - **Who's listening**: microphone, camera, screen, and the apps that can follow your keyboard. Click the row for everyone who used one today.

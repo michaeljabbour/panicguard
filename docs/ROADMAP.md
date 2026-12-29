@@ -74,6 +74,13 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Limit automatic release checks to once per 24 hours across restarts.
 - [x] Offer one-click installation of verified, published updates in supported builds.
 
+## Implemented for review after 0.5.1
+
+- [x] Offer resource-only MCP registration during Mac onboarding and let existing users inspect or remove matching entries.
+- [x] Switch between Small and Large from the Mac menu and keep the choice across launches.
+- [x] Separate configured profiles, live MCP sessions and tool scope under Agents → Connections. Show active connections in the AI flyout.
+- [ ] Verify the upgrade, client reload, approval and competing claims with real clients before release.
+
 ## Release and validation work
 
 - [ ] Test the full update and restart from a prior installation on every supported platform.

@@ -12,7 +12,7 @@ struct AgentDeeds {
 
 /// The console's Agents tab: turns, signals and the rubric.
 struct AgentsView: View {
-    enum Page: String { case turns = "Turns", signals = "Issues", rubric = "Rules", health = "Overview" }
+    enum Page: String { case connections = "Connections", turns = "Turns", signals = "Issues", rubric = "Rules", health = "Overview" }
     @ObservedObject var watch: Watch
     @State var page = Page.health
     @State var explaining = false
@@ -38,6 +38,7 @@ struct AgentsView: View {
             GeometryReader { g in
                 if explaining { TakingTurns(size: g.size) } else {
                     switch page {
+                    case .connections: ConnectionsView(watch: watch)
                     case .health: HealthView(watch: watch, navigate: { page = $0 })
                     case .turns: AgentTurns(state: s, total: total, size: g.size, deeds: d, picked: $picked)
                     case .signals: AgentSignals(state: s, total: total, size: g.size, deeds: d)
@@ -48,15 +49,16 @@ struct AgentsView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     private var pages: [Page] {
-        var result = [Page.health]
+        var result = [Page.health, .connections]
         if page == .turns || !watch.agents.turns.isEmpty { result.append(.turns) }
         if page == .signals || !watch.agents.signals.isEmpty { result.append(.signals) }
         return result + [.rubric]
     }
     private func move(_ n: Int) -> KeyPress.Result { let i = pages.firstIndex(of: page)! + n; guard pages.indices.contains(i) else { return .ignored }; page = pages[i]; return .handled }
-    private func title(_ s: AgentsState) -> String { page == .health ? "Agents on this Mac" : explaining ? "Taking turns" : page == .turns ? AgentWords.room(s) : page == .signals ? AgentWords.lookAt(AgentWords.shown(s).signals.count) : "What counts as trouble" }
+    private func title(_ s: AgentsState) -> String { page == .connections ? "MCP connections" : page == .health ? "Agents on this Mac" : explaining ? "Taking turns" : page == .turns ? AgentWords.room(s) : page == .signals ? AgentWords.lookAt(AgentWords.shown(s).signals.count) : "What counts as trouble" }
     private func note(_ s: AgentsState) -> String {
-        page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."
+        if page == .connections { return "Local connections to TheGuard over stdio" }
+        return page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."
     }
 }
 

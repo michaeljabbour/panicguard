@@ -70,6 +70,8 @@ import TheGuardCore
         var none = AgentsState(); none.roomMB = 38 << 10; none.keptFreeMB = 6554; none.rubric = rubric(); var off = none; off.sharing = false
         for f in Finish.choices { shot("turns-\(f)", sample(), f, big); shot("signals-\(f)", sample(), f, big, page: .signals); shot("rubric-\(f)", sample(), f, big, page: .rubric) }
         for f in [Finish.black, .stone] { shot("why-\(f)", sample(), f, big, picked: 4); shot("how-\(f)", sample(), f, big, explaining: true) }
+        shot("connections", sample(), .black, big, page: .connections)
+        shot("connections-small", sample(), .stone, small, page: .connections)
         shot("health", sample(), .black, small, page: .health)
         shot("small-turns", sample(), .black, small, picked: 2); shot("small-signals", more(), .stone, small, page: .signals); shot("small-rubric", sample(), .stone, small, page: .rubric); shot("small-how", sample(), .black, small, explaining: true)
         shot("more-signals", more(), .black, big, page: .signals); shot("rest-signals", rest(), .stone, big, page: .signals); shot("held", rest(), .black, big, picked: 3)
@@ -101,6 +103,10 @@ import TheGuardCore
         func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
         func press(_ t: String) async -> Bool { guard let e = all().first(where: { $0.0.hasPrefix(t) })?.1 else { return false }; let ok = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success; await wait(); return ok }
 
+        await open(.connections)
+        let connections = all().map(\.0)
+        say("connections: registered and live counts are distinct", connections.contains("5 registered") && connections.contains("3 live"))
+        say("connections: client, registration and scope are spoken together", connections.contains { $0.contains("Codex") && $0.contains("Registered") && $0.contains("2 × Resources") })
         await open(.turns); for _ in 0..<12 where all().isEmpty { await wait() }
         let words = all().map(\.0); say("turns: every agent is read out in full", w.agents.turns.allSatisfy { t in words.contains { $0.contains(AgentWords.spoken(t)) } })
         if let e = all().first(where: { $0.0.hasPrefix("Gemini, waiting") })?.1 {

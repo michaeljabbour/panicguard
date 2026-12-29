@@ -74,15 +74,20 @@ public struct AgentServer {
         ]
     }
 
-    public func handle(_ line: String) -> String? {
+    public func handle(_ line: String, onInitialize: (String) -> Void = { _ in },
+                       onReady: () -> Void = {}) -> String? {
         guard let m = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any], let method = m["method"] as? String else {
             return out(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Not a JSON-RPC message."]])
         }
-        guard let id = m["id"] else { return nil }                 // notifications get no answer
+        guard let id = m["id"] else {
+            if method == "notifications/initialized" { onReady() }
+            return nil
+        }
         let p = m["params"] as? [String: Any] ?? [:]
         func ok(_ r: Any) -> String? { out(["jsonrpc": "2.0", "id": id, "result": r]) }
         switch method {
         case "initialize":
+            onInitialize((p["clientInfo"] as? [String: Any])?["name"] as? String ?? "")
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
             var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.1"]]
             if sharing() {

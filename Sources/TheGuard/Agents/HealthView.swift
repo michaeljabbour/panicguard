@@ -10,6 +10,17 @@ struct HealthRow: Decodable, Identifiable {
     let since_success, reloads: Int?
     let compact_times: [Int]?
     let percent, growth, cost, quota, tps, first_ms, kv, load_ms: Double?
+    static func sample() -> [HealthRow] {
+        let t = Int(Date().timeIntervalSince1970)
+        let sample = """
+        [{"id":"317ef1","source":"Claude","state":"approval","progress":\(t-60),"seen":\(t-8),"percent":81,"used":130000,"window":200000},
+         {"id":"523c1c","source":"Codex","state":"tool","progress":\(t-740),"seen":\(t-30),"started":\(t-660)},
+         {"id":"263cc2","source":"Amplifier","state":"retry","progress":\(t-100),"seen":\(t-12),"failures":4},
+         {"id":"307efd","source":"Ollama","state":"loaded","model":"Local model","bytes":8589934592,"vram":8589934592,"progress":\(t),"seen":\(t)}]
+        """
+        return (try? JSONDecoder().decode([HealthRow].self, from: Data(sample.utf8))) ?? []
+    }
+
     static func read() -> [HealthRow] {
         let file = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".theguard-health/health.json")
         guard let stat = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]),
@@ -94,14 +105,7 @@ struct HealthView: View {
         self.navigate = navigate
         self.watch = watch
         if watch.demo {
-            let t = Int(Date().timeIntervalSince1970)
-            let sample = """
-            [{"id":"317ef1","source":"Claude","state":"approval","progress":\(t-60),"seen":\(t-8),"percent":81,"used":130000,"window":200000},
-             {"id":"523c1c","source":"Codex","state":"tool","progress":\(t-740),"seen":\(t-30),"started":\(t-660)},
-             {"id":"263cc2","source":"Amplifier","state":"retry","progress":\(t-100),"seen":\(t-12),"failures":4},
-             {"id":"307efd","source":"Ollama","state":"loaded","model":"Local model","bytes":8589934592,"vram":8589934592,"progress":\(t),"seen":\(t)}]
-            """
-            _rows = State(initialValue: (try? JSONDecoder().decode([HealthRow].self, from: Data(sample.utf8))) ?? [])
+            _rows = State(initialValue: HealthRow.sample())
         }
     }
     private func metric(_ name: String, _ value: String) -> some View {

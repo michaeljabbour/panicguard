@@ -6,6 +6,8 @@ import SwiftUI
     static let shared = MCPSetup()
     @Published private(set) var busy = false
     @Published private(set) var report = ""
+    @Published private(set) var profiles: [MCPProfile] = []
+    @Published private(set) var inventoryError = ""
     var summary: String {
         if busy { return "Checking profiles…" }
         if report.isEmpty { return "Connect existing profiles for bidding. Requires Python 3.11 or later." }
@@ -15,7 +17,7 @@ import SwiftUI
         if report.contains(" · Removed") { return "Removal complete. Review clients to check the remaining entries." }
         return "\(count) of \(lines.count) profiles registered. Review clients for details and reload after changes."
     }
-    enum Action { case inspect, register, remove }
+    enum Action { case inspect, register, remove, inventory }
 
     static var available: Bool {
         SessionSetup.available && Bundle.main.url(forResource: "connect-agents", withExtension: "py") != nil
@@ -26,9 +28,19 @@ import SwiftUI
               let script = Bundle.main.url(forResource: "connect-agents", withExtension: "py") else { return }
         busy = true
         Task {
-            report = await Task.detached(priority: .utility) {
-                Self.execute(action, script: script, binary: binary)
-            }.value
+            if action != .inventory {
+                report = await Task.detached(priority: .utility) {
+                    Self.execute(action, script: script, binary: binary)
+                }.value
+            }
+            if action != .inspect {
+                let result = await Task.detached(priority: .utility) {
+                    Self.execute(.inventory, script: script, binary: binary)
+                }.value
+                let rows = try? JSONDecoder().decode([MCPProfile].self, from: Data(result.utf8))
+                profiles = rows ?? []
+                inventoryError = rows == nil ? result : ""
+            }
             busy = false
         }
     }
@@ -46,7 +58,8 @@ import SwiftUI
             let task = Process(), pipe = Pipe()
             task.executableURL = URL(fileURLWithPath: path)
             task.arguments = ["-I", "-B", script.path, "--binary", binary.path]
-            if action != .inspect { task.arguments?.append("--apply") }
+            if action == .inventory { task.arguments?.append("--inventory") }
+            if action == .register || action == .remove { task.arguments?.append("--apply") }
             if action == .remove { task.arguments?.append("--remove") }
             task.standardOutput = pipe
             task.standardError = FileHandle.nullDevice

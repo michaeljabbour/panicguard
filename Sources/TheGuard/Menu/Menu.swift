@@ -37,6 +37,12 @@ struct MenuBody: View {
                     HStack(spacing: 0) {
                         Divider()
                         VStack(alignment: .leading, spacing: 0) {
+                            HStack {
+                                Text("AI pressure").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
+                                Spacer()
+                                button(.ai, SoftButton(edge: true)) { Label("Small", systemImage: "sidebar.right").font(.system(size: 12)) }
+                                    .accessibilityLabel(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) })
+                            }.padding(.horizontal, 16).padding(.top, 14)
                             PressureMenu(watch: watch, wide: true).padding(.horizontal, 16)
                             overview.padding(.bottom, 10)
                         }
@@ -47,7 +53,11 @@ struct MenuBody: View {
     }
 
     private var overview: some View {
-        button(.agents) { Label("Open Agents overview", systemImage: "arrow.up.right.square") }.padding(.horizontal, 8)
+        HStack {
+            button(.connections) { Label("Connections", systemImage: "link") }.accessibilityLabel(state.says(.connections))
+            Spacer(minLength: 0)
+            button(.agents) { Label("Agents", systemImage: "arrow.up.right.square") }.accessibilityLabel(state.says(.agents))
+        }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 8).padding(.top, 5).overlay(alignment: .top) { Divider() }
     }
 
     @ViewBuilder private var apps: some View {
@@ -59,7 +69,7 @@ struct MenuBody: View {
                 readings.padding(.horizontal, 8).padding(.top, 6).zIndex(2)
             }
             if !state.wide {
-                button(.ai) {
+                button(.ai, SoftButton(full: true)) {
                     HStack(spacing: 7) {
                         Image(systemName: state.ai ? "chevron.left" : "waveform.path.ecg")
                         Text(state.ai ? "Back to apps" : "AI pressure").fontWeight(.medium)
@@ -67,10 +77,14 @@ struct MenuBody: View {
                         if !state.ai {
                             let mb = watch.apps.filter { Privacy.isAI($0.name) }.reduce(0) { $0 + $1.memory_mb }
                             Text(mb > 0 ? Words.size(UInt64(mb) << 20) : "Overview").foregroundStyle(p.quiet)
-                            Image(systemName: "chevron.right").font(.caption)
+                            if state.canExpand {
+                                Label("Large", systemImage: "sidebar.right").font(.system(size: 12, weight: .medium))
+                                    .padding(.horizontal, 8).frame(height: 26)
+                                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(p.edge) }
+                            } else { Image(systemName: "chevron.right").font(.caption) }
                         }
                     }.padding(.vertical, 3).frame(maxWidth: .infinity)
-                }.offers({ [] }, made: { state.anchor(.ai, $0) }).padding(.horizontal, 8).padding(.top, 6)
+                }.accessibilityHint(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) }).padding(.horizontal, 8).padding(.top, 6)
             }
             if state.ai {
                 PressureMenu(watch: watch).padding(.horizontal, 16)
@@ -193,7 +207,7 @@ struct MenuBody: View {
                     ForEach(recent) { d in accessRow(d.app, d.uses.rawValue.capitalized + " · " + MenuState.clock(d.when), d.uses, false) }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8).padding(.vertical, 10)
-        }.frame(height: min(206, CGFloat(48 * live.count + 48 * allowed.count + 48 * recent.count + 52)))
+        }.scrollBounceBehavior(.basedOnSize).frame(maxHeight: 206).fixedSize(horizontal: false, vertical: true)
          .font(.system(size: 12))
     }
 
@@ -245,7 +259,8 @@ struct MenuBody: View {
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
         let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0))
-        if h > room { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: room).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
+        let height = state.grouped && !state.wide ? min(room, 236) : room
+        if h > height { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: height).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }
     private func list(_ rows: [MenuState.Row], _ h: Double) -> some View {
         VStack(alignment: .leading, spacing: 0) {

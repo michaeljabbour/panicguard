@@ -6,6 +6,8 @@ import TheGuardCore
     enum Tab: String, CaseIterable { case now = "Now", agents = "Agents", reports = "Reports", settings = "Settings" }
     enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : "3 days" }; var seconds: Double { rawValue * 3600 } }
     @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .now || tab == .reports { load() } } } }
+    @Published var agentPage = AgentsView.Page.health
+    @Published var agentRequest = 0
     @Published var section = SettingsSection.general
     // The record
     @Published var period = Period.hour { didSet { if period != oldValue { toNow(); load() } } }
@@ -102,7 +104,7 @@ struct ConsoleView: View {
             ZStack {
                 switch model.tab {
                 case .now: ConsoleNow(model: model, watch: watch)
-                case .agents: AgentsView(watch: watch)
+                case .agents: AgentsView(watch: watch, page: model.agentPage).id(model.agentRequest)
                 case .reports: ConsoleReports(model: model, watch: watch)
                 case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
                 }

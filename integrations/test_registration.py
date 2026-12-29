@@ -86,3 +86,30 @@ class RegistrationTests(unittest.TestCase):
         self.assertTrue(link.is_symlink())
         self.assertEqual(target.read_text(), "{}")
         self.assertEqual(before, [f.read_bytes() for f in files])
+
+    def test_inventory_is_read_only_and_redacted(self):
+        files = [self.profile(".claude.json", '{}'),
+                 self.profile(".cursor/mcp.json", '{"mcpServers":{"theguard":{"url":"https://secret"}}}'),
+                 self.profile(".config/opencode/opencode.json", '{}'),
+                 self.profile(".copilot/mcp-config.json", '{}'),
+                 self.profile(".amplifier/mcp.json", '{}')]
+        self.invoke("--apply")
+        files += [self.profile(".gemini/settings.json", '{'),
+                  self.profile(".qwen/settings.json", '{}'),
+                  self.profile(".codex/config.toml", '[mcp_servers.theguard]\nenabled = false\n')]
+        files[0].write_text(files[0].read_text().replace("--mcp-resources", "--mcp"))
+        files[4].write_text(files[4].read_text().replace("The Guard", "secret"))
+        before = [f.read_bytes() for f in files]
+        result = self.invoke("--inventory")
+        self.assertNotIn("secret", result)
+        self.assertNotIn(str(self.home), result)
+        rows = {r["name"]: r for r in json.loads(result)}
+        self.assertEqual(rows["Claude Code"]["scope"], "Full tools")
+        self.assertEqual(rows["OpenCode"]["scope"], "Resources")
+        self.assertEqual(rows["Copilot CLI"]["status"], "Registered")
+        self.assertEqual(rows["Codex"]["status"], "Disabled")
+        self.assertEqual(rows["Amplifier"]["status"], "Other command")
+        self.assertEqual(rows["Cursor"]["status"], "Custom entry")
+        self.assertEqual(rows["Gemini CLI"]["status"], "Check profile")
+        self.assertEqual(rows["Qwen Code"]["status"], "Ready")
+        self.assertEqual(before, [f.read_bytes() for f in files])

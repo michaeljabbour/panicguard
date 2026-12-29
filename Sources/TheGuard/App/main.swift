@@ -26,7 +26,16 @@ MainActor.assumeIsolated {
     let direct = DirectBackend()
     if args.contains("--mcp") || args.contains("--mcp-resources") {
         setvbuf(stdout, nil, _IOLBF, 0); let s = AgentServer(direct, sharing: { Prefs.agentsShare }, resourcesOnly: args.contains("--mcp-resources"))
-        while let l = readLine() { if !l.isEmpty, let o = s.handle(l) { print(o) } }
+        var client: String?, marker: URL?
+        while let line = readLine() {
+            if line.isEmpty { continue }
+            let result = s.handle(line, onInitialize: { client = MCPConnection.client($0) }, onReady: {
+                guard marker == nil, let client else { return }
+                marker = MCPConnection(name: client, scope: args.contains("--mcp-resources") ? "Resources" : "Full tools").mark()
+            })
+            if let result { print(result) }
+        }
+        if let marker { unlink(marker.path) }
         exit(0)
     }
     for v in ["pause", "resume"] { if let a = value("--" + v) {

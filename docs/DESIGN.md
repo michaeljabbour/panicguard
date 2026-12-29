@@ -14,11 +14,22 @@ A developer starts a build, leaves two agents running and joins a call. The Mac 
 | --- | --- | --- |
 | Who can see or hear me right now? | Mac menu → System access | The count covers distinct apps with detected live access. Expand it for the source and time. Permission alone does not establish current use. |
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. Click the heat reading to see the thermal state. |
+| Which clients have connected to TheGuard? | Agents → Connections (next Mac build) | Compare each profile with the sessions currently reporting that client name. |
 | Is an agent waiting for me? | AI pressure → Agents → Overview | Check the latest reported approval, retry or progress time. |
 | Can I start another build? | Agents → Turns | Check memory reservations and the queue for a shared tool. |
 | What happened while I was away? | Console → Now | Scrub back through readings and compare the apps running at that moment. |
 
-Keep the compact menu easy to scan. People who watch multiple sessions can choose the side-by-side AI panel in General settings. Both layouts should tell the same story. The console is where the reader can take time to compare sessions and investigate a change.
+### Small and Large in the next Mac build
+
+Small keeps system access and the four Mac readings above the five highest-ranked apps. Paused apps stay first. **Show more** expands the list. Grouped lists scroll without hiding a category permanently.
+
+Choose **Large** to keep the app list in view while inspecting AI pressure. Read down the flyout for measured use, reported session context, resource claims and live MCP sessions. A missing report leaves context unknown. An app holding memory can use almost no CPU.
+
+| Small | Large with AI pressure |
+| --- | --- |
+| ![Short menu with five apps and the Large control](pictures/menu-small.png) | ![Expanded menu with app usage, an approval, a possible stall, claims and live connections](pictures/menu-large.png) |
+
+**Connections** opens the [client list](AGENTS.md#check-connections-on-mac). **Agents** opens the activity overview. These previews use sample data.
 
 ## Designed for AI Maximalists
 

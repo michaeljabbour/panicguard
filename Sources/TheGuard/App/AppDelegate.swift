@@ -52,7 +52,8 @@ import SwiftUI
         if report != nil { Self.watch.feedback.close(); return }
         if welcomeWaits, Self.watch.level == .calm, Self.watch.paused.isEmpty { return welcome() }
         LineSound.prepare(); let state = MenuState(Self.watch)          // made here, so there is only ever one for each menu
-        state.wide = !Self.watch.demo && Prefs.d.bool(forKey: "widePressure") && (b.window?.screen?.visibleFrame.width ?? 0) >= 700
+        state.canExpand = (b.window?.screen?.visibleFrame.width ?? 0) >= 700
+        state.wide = state.canExpand && !Self.watch.demo && Prefs.d.bool(forKey: "widePressure")
         let h = NSHostingController(rootView: Farewell(leaving: leaving, critical: Self.watch.level == .critical, menu: MenuPanel(watch: Self.watch, openSettings: { [weak self] in self?.menu.performClose(nil); self?.openSettings() }, close: { [weak self] in self?.menu.performClose(nil) }, state: state))); h.sizingOptions = .preferredContentSize
         menu.contentViewController = h; Self.watch.popoverOpen = true
         menu.show(relativeTo: b.bounds, of: b, preferredEdge: .minY); h.view.window?.makeKey(); b.highlight(true)
@@ -129,7 +130,12 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
-        Self.watch.openAgents = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.agents) }
+        Self.watch.openAgents = { [weak self] page in
+            self?.menu.performClose(nil)
+            self?.openConsole(.agents)
+            self?.model?.agentPage = page
+            self?.model?.agentRequest += 1
+        }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
         Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
         Self.watch.restart = { [weak self] in self?.leaving.yes() }

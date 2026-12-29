@@ -71,7 +71,7 @@ import TheGuardCore
 
     let demo: Bool
     let folder: URL
-    var openAgents: () -> Void = {}
+    var openAgents: (AgentsView.Page) -> Void = { _ in }
     var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
     var policy = Policy()

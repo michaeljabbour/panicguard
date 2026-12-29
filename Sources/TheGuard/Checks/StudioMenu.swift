@@ -77,8 +77,12 @@ import TheGuardCore
                 @MainActor func save<V: View>(_ v: V, _ n: String) { Studio.write(v.padding(40).background(back), dir.appendingPathComponent("\(n)-\(f.rawValue).png")) }
                 save(menu(.calm) { w, m in
                     m.wide = true; m.day = true
+                    w.agents.turns = Array(StudioAgents.sample().turns.prefix(2))
+                    w.agents.roomMB = 12 << 10
+                    w.agents.keptFreeMB = 6 << 10
                     w.access += [Access(app: "Claude", uses: .screen, ai: true, since: 0), Access(app: "Dictation", uses: .keyboard, ai: false, since: 0)]
                 }, "access")
+                save(menu(.calm) { _, m in m.canExpand = true }, "small")
                 save(menu(.calm) { w, m in m.wide = true; w.agents = StudioAgents.sample() }, "wide")
                 save(HStack(alignment: .top, spacing: 32) {
                     menu(.calm, grouped: true); menu(.calm) { w, m in m.ai = true; w.agents = StudioAgents.sample() }; menu(.strain) { w, _ in w.open = "Music"; w.trend = rising(10) }; menu(.paused)

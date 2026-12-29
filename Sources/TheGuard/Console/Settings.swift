@@ -71,7 +71,7 @@ struct SettingsView: View {
             }
             row("Finish") { choose("Finish", $finish, [("system", "Match system"), ("black", "Black"), ("navy", "Navy"), ("rust", "Rust"), ("stone", "Stone")]) { v in Chip(finish: Finish(rawValue: v)) } }
             row("AI pressure in the menu", "Side by side keeps apps and AI activity visible together.") {
-                choose("AI pressure in the menu", $widePressure, [(false, "Compact"), (true, "Side by side")])
+                choose("Menu size", $widePressure, [(false, "Small"), (true, "Large with AI pressure")])
             }
             row("Look for new versions", "Checks GitHub at most once every 24 hours. You choose when to install.") { flip("Look for new versions", $updates) }
             row("Version \(Watch.version)", answer) { HStack(spacing: 6) {
