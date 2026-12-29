@@ -56,7 +56,7 @@ Change these only with great care. Each has tests that fail without it.
 
 - **What is paused is written down first.** If that fails, nothing is paused. Whatever happens to TheGuard, that record lets everything go.
 - **A program is known by its number and its start time,** so a number that was used again is never touched.
-- **The rescue has a lane of its own.** Nothing on it writes to disk or starts another program.
+- **Watching and choosing have a lane of their own.** Nothing on it writes to disk or starts another program. On the Mac the pause itself then runs on the main thread, because it writes down what it pauses first.
 - **Who is asking comes from the system,** never from what an agent says about itself.
 - **No agent** can quit an app, change a setting, resume what an emergency paused, or send a report.
 - **No bid** can use the memory kept free.
@@ -76,4 +76,4 @@ Change these only with great care. Each has tests that fail without it.
 | `scripts/check-install.sh` | Installing and updating, in a folder of its own |
 | `cargo test` in `portable/` | Windows and Linux |
 
-`THEGUARD_FOLDER` points all of TheGuard's data somewhere else, so a check never touches your own.
+`THEGUARD_FOLDER` points TheGuard's files somewhere else, so a check never touches your own. It must be a full path. On the Mac it doesn't move settings: build with `BUNDLE_ID` set, as `scripts/check-install.sh` does, so a test copy keeps its settings apart too. On Windows and Linux the settings are in that folder.

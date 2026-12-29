@@ -26,7 +26,7 @@ swift run TheGuard --check-console
 swift run TheGuard --snapshot .scratch/shots
 ```
 
-`.scratch/` is ignored by git.
+`.scratch/` is ignored by git. To keep a test copy away from your own records, set `THEGUARD_FOLDER` to a full path, and on the Mac build with `BUNDLE_ID` set too. [How it's built](docs/ARCHITECTURE.md#how-its-checked) says what each covers.
 
 ## Where to make a change
 
