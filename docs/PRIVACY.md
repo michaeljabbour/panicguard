@@ -37,6 +37,8 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
+| `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
+| `control.sock`, `guard.lock` | How programs reach the running app, and what keeps a second copy from starting. They hold nothing |
 
 It all fits in 100 MB: 60 for readings, 20 for crash reports, 15 for agents and 5 for the rest. The oldest goes first. `./scripts/uninstall.sh` removes the app’s own records. Optional adapters have [separate removal steps](HEALTH.md#privacy-and-removal).
 
