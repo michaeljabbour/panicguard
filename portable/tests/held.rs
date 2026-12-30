@@ -56,6 +56,17 @@ impl App {
 }
 impl Drop for App { fn drop(&mut self) { if self.k.is_none() && self.pid > 1 { #[cfg(unix)] unsafe { libc::kill(self.pid as i32, libc::SIGKILL); } } } }
 
+/// A provider is asked only after the person allows it, and goes on being asked only if that worked.
+#[cfg(unix)] #[test] fn limits_are_asked_for_only_when_allowed() {
+    use std::os::unix::fs::PermissionsExt; if !Command::new("python3").arg("-V").output().is_ok_and(|o| o.status.success()) { assert!(std::env::var_os("CI").is_none(), "no Python"); return }
+    let _one = alone(); let d = folder("limits"); let bin = d.join(".local/bin"); std::fs::create_dir_all(&bin).unwrap(); let codex = bin.join("codex");
+    let answer = r#"{"id":1,"result":{}}\n{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":94,"windowDurationMins":300}}}}\n"#;
+    let does = |then: &str| { std::fs::write(&codex, format!("#!/bin/sh\necho x >> \"$HOME/calls\"\n{then}\n")).unwrap(); std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap() }; let calls = || std::fs::read_to_string(d.join("calls")).unwrap_or_default().lines().count();
+    let on = || line(&d, json!({"call": "settings"}))["refresh"] == json!(["Codex"]); does("exit 1"); let home = d.to_string_lossy().into_owned(); let _g = guard(&d, json!({"autoPause": false}), &[("HOME", &home)]); ms(3_000); assert_eq!(calls(), 0, "nothing is asked by itself");
+    line(&d, json!({"call": "usage", "provider": "Codex", "keep": true})); assert!(within(20, || calls() == 1)); ms(10_000); /* the collector gives a silent client eight seconds */ assert!(!on(), "it didn't work, so it isn't asked again");
+    does(&format!("printf '{answer}'; cat > /dev/null")); line(&d, json!({"call": "usage", "provider": "Codex", "keep": false})); assert!(within(20, || d.join(".theguard-health/budgets.json").exists())); ms(2_000); assert!(!on(), "once means once");
+    line(&d, json!({"call": "usage", "provider": "Codex", "keep": true})); assert!(within(20, on), "a reading worked, so it goes on"); ms(2_000); assert_eq!(calls(), 3, "not before half an hour has passed");
+}
 #[test] fn turning_sharing_off_lets_everything_go() {
     let _one = alone(); let d = folder("off"); let kept = App::new(&d, "asked", 0); let g = guard(&d, json!({"autoPause": false, "agentsPause": "tell"}), &[]); let mut a = Agent::new(&d); a.claim(150);
     let r = a.app("pause_app", &kept.name); assert_eq!(r["status"], "paused", "{r}"); assert!(kept.still()); let work = App::new(&d, "work", 400); assert!(within(20, || work.still()), "it uses far more than was claimed");

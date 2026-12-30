@@ -27,6 +27,7 @@ If a program is still paused or the recovery record cannot be checked, TheGuard 
 | Graphics use, heat | Not yet | On most hardware |
 | Sound | Built in | Needs `pw-play`, `paplay` or `aplay`. Without one it stays quiet |
 | Crash reports | Listed, not explained | Listed, not explained |
+| Checking your limits | In Settings, Subscriptions. Needs Python | In Settings, Subscriptions. Needs Python |
 | Where it keeps things | `%LOCALAPPDATA%\theguard` | `~/.local/state/theguard` |
 
 **If a window can't open**, because there is no display or the graphics driver won't start, everything still works from the tray menu, and notices go to the desktop's own notifications.
@@ -51,6 +52,7 @@ src/
   keep.rs       What is kept on disk; record.rs is the minute-by-minute record
   sessions.rs   What each agent session was doing, once a minute beside that record
   insight.rs    Who waits, limits, slowdowns, and what the sessions have running
+  budgets.rs    Limits that were reported, asking for them when allowed, and what they do to a bid
   reports.rs    Crash reports; updates.rs finds the newest version and installs it, with the scripts beside it on Linux
   state.rs      What a window shows, and what a person can do there
   ui/           The windows. Each is a program of its own, started by the guard

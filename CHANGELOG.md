@@ -17,6 +17,9 @@
 - Installing an update on Linux also updates the agent scripts beside the program. This starts with updates made from 0.6.2.
 - Agents can reach TheGuard again right after an update on Windows. Before, the new version could start while the old one still held the connection, and agents were told it was not running.
 - Agents → Workload can check this computer for what slows agents down: battery power, limits, low disk space, a virtual machine or a proxy. It runs only when you ask. Nothing is saved or sent, and nothing that identifies you or the computer is read.
+- Windows and Linux can check your Codex, Antigravity and Copilot limits by themselves, every 30 minutes. It is off until you allow each one in Settings, Subscriptions, and needs Python 3.9 or later.
+- On Windows and Linux a bid is also halved when a limit is about to run out before it resets. You choose how much of a limit to keep back and which providers agents may suggest instead, as on Mac.
+- Install on Mac with Homebrew: `brew install --cask michaeljabbour/tap/theguard`.
 
 ## 0.6.1, December 30, 2026
 

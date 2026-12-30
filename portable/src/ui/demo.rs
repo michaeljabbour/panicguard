@@ -118,6 +118,7 @@ impl Act for Demo {
     fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }
     fn earlier(&self) -> Vec<(u64, String)> { self.said.lock().unwrap().clone() }
     fn hear(&self, w: &str) { self.note(format!("hear {w}")); }
+    fn check_usage(&self, p: &str, keep: bool) { self.note(format!("usage {p} {keep}")); }
     fn feedback(&self) -> Arc<Shown> { self.shown.lock().unwrap().clone() }
     fn report(&self, a: Ask) -> Done { if let Ask::Decline(c) = &a { let mut s = self.shown.lock().unwrap(); Arc::make_mut(&mut s).book.decline(c, when()) } self.note(match a { Ask::Look(_) => return Done { ok: true, message: String::new() }, Ask::Send(n) => format!("send {}", feedback::address(&n)), a => format!("{a:?}") }) }
     fn helpers(&self) -> Vec<&'static str> { vec!["Claude Code", "Codex"] }

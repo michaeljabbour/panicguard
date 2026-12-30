@@ -126,6 +126,7 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Let agents claim files without memory, and warn two sessions of one app on the same files.
 - [x] Run a command under a claim on Windows and Linux, as on Mac.
 - [x] Update the Linux agent scripts along with the program.
+- [x] Check limits by themselves on Windows and Linux when allowed, with the same bid forecasts as on Mac.
 - [x] Check a computer on request for what slows agents down, without identifying it.
 
 ## Release and validation work
@@ -136,12 +137,6 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
 - [x] Offer a Homebrew cask, from [a tap of its own](https://github.com/michaeljabbour/homebrew-tap).
 - [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
-
-## Exploring next
-
-| Question | What works already | What remains |
-| --- | --- | --- |
-| Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
 
 ## Longer-term milestones
 

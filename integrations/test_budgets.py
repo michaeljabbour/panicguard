@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -79,6 +80,26 @@ class BudgetTests(unittest.TestCase):
         for n in [-1, 110, True, "99", None, float("nan")]:
             self.assertFalse(b.normalize("Claude", {"rate_limits":{"five_hour":{"used_percentage":n}}}, 1))
         self.assertFalse(b.normalize("Codex", {"rateLimits":{"primary":{"usedPercent":91,"resetsAt":10}}}, 11))
+
+    def test_clients_are_found_outside_a_terminal(self):
+        name = "agy.cmd" if os.name == "nt" else "agy"
+        places = {"PATH": self.root / "tools", "nvm": self.root / ".nvm/versions/node/v24.1.0/bin"}
+        for where, folder in places.items():
+            folder.mkdir(parents=True)
+            file = folder / name
+            file.write_text("")
+            file.chmod(0o755)
+            path = str(folder) if where == "PATH" else ""
+            with patch.object(b.Path, "home", return_value=self.root), patch.object(b.sys, "platform", "linux"), \
+                    patch.dict(os.environ, {"PATH": os.pathsep.join((".", path))}):
+                self.assertEqual(b.executable("agy"), str(file))
+                self.assertTrue(b.beside(str(file))["PATH"].startswith(str(folder)))
+            file.unlink()
+        with patch.object(b.Path, "home", return_value=self.root), patch.object(b.sys, "platform", "darwin"), \
+                patch.dict(os.environ, {"PATH": str(self.root)}):
+            (self.root / name).touch(0o755)
+            with self.assertRaises(FileNotFoundError):
+                b.executable("agy")
 
     def test_github_consumption_is_not_a_balance(self):
         v = {"usageItems":[{"product":"Copilot AI Credits","unitType":"ai-credits","grossQuantity":125}]}
