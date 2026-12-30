@@ -35,6 +35,8 @@ impl Agent {
         let d = PathBuf::from(d); let mut a = Agent::new(&d); let r = a.call("claim", json!({"mb": 150, "minutes": 5, "uses": ["simulator"], "why": "Small tests"})); if r["answer"] != "go" { return } let _app = App::new(&d, "greedy", 400); put(&d, "began", "1"); ms(60_000); return
     }
     let Ok(f) = std::env::var("TT_TICK") else { return }; let mb: usize = std::env::var("TT_MB").ok().and_then(|m| m.parse().ok()).unwrap_or(0);
+    // The first count comes before any memory: once that is taken, it can be held at any moment, and would never have begun.
+    std::fs::write(&f, "0").ok();
     // Counting goes on beside it, because it can be held while it's still filling its memory.
     std::thread::spawn(move || { let mut x = 1u64; let mut v: Vec<u64> = (0..mb << 17).map(|_| { x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); x }).collect(); loop { for p in v.iter_mut().step_by(512) { *p = p.wrapping_add(1) } ms(200) } });
     for i in 0..6000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); }
