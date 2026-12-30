@@ -25,7 +25,7 @@ import TheGuardCore
         let m = ConsoleModel(folder: nil), now = Date(); m.period = period
         func d(_ k: Diagnostic.Kind, _ n: String, _ hours: Double, _ a: String? = nil) -> Diagnostic { Diagnostic(file: "/example/\(n)-\(hours)", date: now.addingTimeInterval(-hours * 3600), kind: k, name: n, program: n, amount: a, span: 3400) }
         m.reports = [d(.appCrash, "Preview", 17.4), d(.appCrash, "Preview", 17.6), d(.appCrash, "Notes", 17.5), d(.heavyDisk, "Spotlight search", 2, "2.1 GB"), d(.heavyProcessor, "Photos", 5, "90 seconds"), d(.hiccup, "Mail", 30)]
-        if mac { m.reports += [d(.macCrash, "macOS", 17.8), d(.macCrash, "macOS", 90)]; m.same = PanicReport.compare(["a", "a"]) }
+        if mac { m.reports += [d(.macCrash, "macOS", 17.8), d(.macCrash, "macOS", 90)] + (0..<26).map { d(.appCrash, "Preview", 41 + Double($0) / 60) }; m.same = PanicReport.compare(["a", "a"]) }
         m.reports.sort { $0.date > $1.date }
         let long = period.seconds, from = now.addingTimeInterval(-long), n = 720; var v: [Sample] = []
         for i in 0...n {

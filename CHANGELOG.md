@@ -2,13 +2,14 @@
 
 ## Unreleased
 
+- Crash reports tells app crashes apart from the computer going down. The week's line breaks only when the whole computer crashed. An app crash is a small dip in a line that holds, and the marks on the time record follow the same rule.
+- Each day with a crash says what happened under its name, such as "Mac crashed" or "3 app crashes". Clicking the day, or on Mac the line above it, shows its reports.
+- On Mac, a restart nobody asked for that left no crash report now counts as the Mac going down. Before, it was among the routine notes.
+- On Mac, an app crash is shown on the day it happened, also when macOS files its report again later. On Windows and Linux, an app that crashed on several days is shown on each of them.
 - The time record shows when an app used your camera or screen, not only the microphone. Point at a mark to see which app. Linux doesn't report who records the screen, and the row says so.
 - Those marks stay for a week. Before, they were cleared at midnight, so yesterday always looked empty.
 - The time record has some color: sage where an app watched or listened, amber where the processor, graphics, memory or a context was nearly full.
 - A thin line shows which moment the time and readings above the record belong to while you point at it. On Mac, they no longer stay on a crash after the pointer has left its mark.
-
-## Unreleased
-
 - When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
 
 ## 0.6.2, December 30, 2026

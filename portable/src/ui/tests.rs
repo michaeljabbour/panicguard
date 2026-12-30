@@ -94,6 +94,12 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
 #[test] fn replay_takes_ten_seconds_and_stops() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.click("Replay"); let mut n = 4; while w.u().console.playing.is_some() && n < 900 { w.go(1); n += 1 } let s = n as f32 / 30.0; assert!((9.0..11.5).contains(&s), "{s}"); w.click("Replay"); w.go(20); assert!(w.u().console.playing.is_some()); w.click("Stop"); assert!(w.u().console.playing.is_none());
 }
+#[test] fn an_app_crash_is_told_apart_from_the_computer_going_down() {
+    let mut w = W::new(Which::Console(Tab::History), Scene::Calm, |u, d| { d.crashed(); u.console.crashes = true }); w.go(3); let days: Vec<String> = w.names().into_iter().filter(|n| n.contains("app crash") || n.contains("PC crashed") || n.contains("nothing crashed")).collect();
+    assert_eq!(days.len(), 7, "{days:?}"); assert_eq!(days.iter().filter(|n| n.contains("PC crashed")).count(), 2, "{days:?}"); assert!(days[3].ends_with("PC crashed, 1 app crash"), "{days:?}"); assert!(days[4].contains("app crashes") && !days[4].contains("PC"), "{days:?}"); assert!(days[6].starts_with("Today") || days[5].contains("1 app crash"), "{days:?}");
+    // A day shows every app that crashed on it, with that day's own time and count, also when the app crashed again since.
+    w.click(&days[3]); w.go(3); let l: Vec<String> = w.names().into_iter().filter(|n| n.starts_with("Your computer crashed, ") || n.starts_with("Notes crashed, ")).collect(); assert_eq!(l.len(), 2, "{l:?}"); assert!(l.iter().all(|n| !n.contains("times") && !n.contains("twice")), "{l:?}");
+}
 #[test] fn a_crash_and_its_report() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |u, _| u.console.period = 1); let n = w.names().into_iter().find(|n| n.contains("crashed")).expect("a mark"); let r = w.rect(&n); w.point(r.center()); w.go(12); assert!(w.tip().contains("crashed"), "{}", w.tip()); w.click(&n); w.go(3); assert_eq!(w.u().console.tab, Some(Tab::History)); assert!(w.u().console.crashes);
     let mut w = W::new(Which::Console(Tab::History), Scene::Calm, |u, _| u.console.crashes = true); assert!(!w.u().console.raw); w.click("Technical details"); assert!(w.u().console.raw); w.tab("Notes crashed"); w.key(Key::Enter); assert_eq!(w.u().console.report, 1); let m = w.right("Photos crashed twice"); assert_eq!(names(&m), ["Ask Claude Code", "Show in Explorer", "Copy the report"]);

@@ -41,7 +41,7 @@ impl Demo {
             decisions: vec![decision(3, "Codex went ahead of Gemini. It finishes first, so Gemini loses no time."), decision(5, "Claude Code won with 12 points and paid 8."), decision(10, "Memory ran short. Aider went from 6 GB to 3 GB when asked."), decision(19, "Codex paused Music for its tests, and let it go four minutes later. You were told both times.")],
             signals: vec![SignalNote { id: "aider/over".into(), agent: "Aider".into(), signal: "over".into(), title: "Aider used more than it claimed".into(), outcome: "It was asked to use less, and did.".into(), step: Step::Less, t: t - 600, measured: Some(1.33), claimed_mb: Some(4608), used_mb: Some(6144), says: Some("The index was bigger than I expected.".into()), worth: None },
                 SignalNote { id: "copilot/loose".into(), agent: "Copilot".into(), signal: "loose".into(), title: "Copilot started a helper on its own".into(), outcome: "The helper now counts toward its share.".into(), step: Step::Less, t: t - 1740, measured: Some(1.4), claimed_mb: None, used_mb: Some(1434), says: None, worth: None }] };
-        let report = |title: &str, ex: String, app: &str, times, back: u64, system, file: &str| Report { title: title.into(), explanation: ex, app: app.into(), times, latest: t - back, system, file: file.into() };
+        let report = |title: &str, ex: String, app: &str, times, back: u64, system, file: &str| Report { title: title.into(), explanation: ex, app: app.into(), times, latest: t - back, system, file: file.into(), each: (0..times).map(|i| Seen { at: t - back - i * 60, file: file.into() }).collect() };
         let (total_mb, used_mb) = (total * 1024, total * 1024 * m / 100);
         let headline = match scene { Scene::Calm => format!("Your {kind} is fine"), Scene::Strain => format!("Your {kind} is under strain"), Scene::Paused => "One app is paused".into(), Scene::Alarm => format!("Your {kind} needs help now") };
         let view = View { time: t, level, headline, now: Readings { total_mb, used_mb, free_mb: total_mb - used_mb, memory_percent: m, swap_mb: 0, cpu_percent: c, gpu_percent: Some(g), heat, pressure: ["normal", "warning", "critical"][level as usize] }, apps: Arc::new(apps),
@@ -66,6 +66,11 @@ impl Demo {
             _ => Notice::new(Sort::Update, *k, "Version 99.1 is available", "TheGuard never installs anything by itself.").buttons(&[("later", "Not now"), ("see", "See what\u{2019}s new")], "see", "later") }; n.at = t - ago * 60; n }).collect(); let t = when();
         let m = v.len() as u64; for (i, n) in v.iter_mut().enumerate() { n.id = m - i as u64 + 100; n.seq = n.id } *self.notes.lock().unwrap() = v;
         *self.said.lock().unwrap() = [(5, "Claude Code took its turn"), (10, "Aider was asked to use less"), (19, "Codex paused Music"), (29, "Copilot started a helper on its own"), (51, "Claude is using your screen")].map(|(m, s)| (t - m * 60, s.to_string())).to_vec();
+    }
+    /// A week in which the computer itself went down twice, and apps crashed on those days and on others.
+    pub fn crashed(&self) {
+        let mut v = self.view.lock().unwrap(); let t = v.time; let h = 3600; let kind = self.os.computer(); let r = |title: &str, app: &str, system, at: Vec<u64>| Report { title: title.into(), explanation: if system { "The system itself failed and restarted. If it keeps happening, install updates and check the hardware.".into() } else { format!("Only {app} was affected, not your {kind}.") }, app: app.into(), times: at.len() as u64, latest: t - at[0], system, file: format!("{app}-{}", at[0]), each: at.iter().map(|b| Seen { at: t - b, file: format!("{app}-{b}") }).collect() };
+        Arc::make_mut(&mut v).reports = Arc::new(vec![r("Your computer crashed", "The system", true, vec![72 * h, 96 * h]), r("Photos crashed", "Photos", false, (0..26).map(|i| 48 * h + i * 60).collect()), r("Notes crashed", "Notes", false, vec![2 * h, 49 * h, 72 * h])]);
     }
     /// A few reports, each at another point of its way.
     pub fn reports(&self) {
