@@ -249,10 +249,15 @@ fn a_provider_is_asked_through_its_own_command() {
     let home = std::env::temp_dir().join(format!("theguard-usage-{}", std::process::id())); let bin = home.join(".local/bin"); std::fs::create_dir_all(&bin).unwrap();
     let reset = crate::now() + 7200;
     std::fs::write(home.join("fake.py"), format!("import json,sys\nfor l in sys.stdin:\n    m = json.loads(l)\n    if 'id' in m:\n        print(json.dumps(dict(id=m['id'], result=dict(rateLimits=dict(primary=dict(usedPercent=35, windowDurationMins=300, resetsAt={reset}))))), flush=True)\n")).unwrap();
-    let line = py.iter().map(|x| format!("\"{}\"", x.to_string_lossy())).collect::<Vec<_>>().join(" "); let fake = home.join("fake.py");
+    let line = format!("\"{}\" {}", py[0].to_string_lossy(), py[1..].iter().map(|x| x.to_string_lossy()).collect::<Vec<_>>().join(" ")); /* Windows' launcher doesn't know a "-3" in quotes */ let fake = home.join("fake.py");
     #[cfg(windows)] std::fs::write(bin.join("codex.cmd"), format!("@{line} \"{}\"\r\n", fake.display())).unwrap();
     #[cfg(unix)] { use std::os::unix::fs::PermissionsExt; let f = bin.join("codex"); std::fs::write(&f, format!("#!/bin/sh\nexec {line} \"{}\"\n", fake.display())).unwrap(); std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap(); }
-    let said = collect(&py, "Codex", Some(&home)); let saved = std::fs::read(home.join(".theguard-health/budgets.json")); std::fs::remove_dir_all(&home).ok();
+    let said = collect(&py, "Codex", Some(&home));
+    if said.trim() != "Updated" { // the collector never says why, so ask its parts
+        std::fs::write(home.join("collector.py"), COLLECTOR).unwrap(); let why = "import sys; sys.path.insert(0, sys.argv[1]); import collector as c; r = c.codex(); print(r); print(c.ingest('Codex', r))";
+        let o = Command::new(&py[0]).args(&py[1..]).args(["-c", why]).arg(&home).env("HOME", &home).env("USERPROFILE", &home).stdin(Stdio::null()).output().unwrap(); println!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    }
+    let saved = std::fs::read(home.join(".theguard-health/budgets.json")); std::fs::remove_dir_all(&home).ok();
     assert_eq!(said.trim(), "Updated"); let v: Vec<Value> = serde_json::from_slice(&saved.unwrap()).unwrap(); let l = limits(&v, crate::now());
     assert_eq!((l[0].source.as_str(), l[0].minutes, l[0].used, l[0].resets), ("Codex", 300, 35., Some(reset)));
 }
