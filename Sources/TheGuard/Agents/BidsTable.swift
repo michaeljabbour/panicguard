@@ -48,8 +48,12 @@ struct BidsTable: View {
 
     // MARK: the table
 
-    private struct Place { let seat: AgentSeat, box: CGRect, top: Bool, turns: [AgentTurn], main: AgentTurn? }
-    private struct Stake: Identifiable { let turn: AgentTurn, from, to, foot: CGPoint, width: Double, says: Bool; var id: UInt32 { turn.id } }
+    private struct Place { let seat: AgentSeat, box: CGRect, top: Bool, turns: [AgentTurn], main: AgentTurn?, flip: Bool
+        /// From one claim's string to the next. Many claims move closer together, so they stay in front of their seat.
+        static func gap(_ n: Int, _ w: Double) -> Double { min(34, (w - BidsTable.chip.width) / Double(max(1, n - 1))) }
+        func x(_ i: Int) -> Double { box.midX + (Double(i) - Double(turns.count - 1) / 2) * Self.gap(turns.count, box.width) }
+    }
+    private struct Stake: Identifiable { let turn: AgentTurn, from, to, foot: CGPoint, width: Double, says, flip: Bool; var id: UInt32 { turn.id } }
     private struct Part: Identifiable { let id, name, much: String, box: CGRect; var turn: UInt32? }
     private static let chip = CGSize(width: 26, height: 5), seatHeight = 74.0
 
@@ -66,15 +70,15 @@ struct BidsTable: View {
         let columns = min(6, max(1, Int((z.width - 24) / 178))), (seats, more) = BidTable.seats(state, most: columns * 2), up = (seats.count + 1) / 2, queue = BidTable.queue(state)
         return (seats.enumerated().map { i, s in
             let top = i % 2 == 0, wide = (z.width - 24) / Double(max(1, top ? up : seats.count - up)), w = min(250, wide) - 8, x = 12 + wide * (Double(i / 2) + 0.5) - w / 2, mine = state.turns.filter { $0.seat == s.id }, waiting = queue.filter { $0.seat == s.id }
-            // The one that says its number is drawn last, where there is room for it.
-            let first = waiting.first { $0.id == picked } ?? waiting.first, turns = mine.filter { $0.id != first?.id } + (first.map { [$0] } ?? [])
-            return Place(seat: s, box: CGRect(x: x, y: top ? 12 : z.height - 12 - Self.seatHeight, width: w, height: Self.seatHeight), top: top, turns: turns, main: mine.first { $0.id == picked } ?? first ?? mine.first)
+            // The one that says its number is at the outside: on the right, or on the left near the table’s right edge.
+            let first = waiting.first { $0.id == picked } ?? waiting.first, rest = mine.filter { $0.id != first?.id }, one = first.map { [$0] } ?? [], reach: Double = Double(mine.count - 1) / 2 * Place.gap(mine.count, w), flip = x + w / 2 + reach + 146 > z.width - 24, turns = flip ? one + rest : rest + one
+            return Place(seat: s, box: CGRect(x: x, y: top ? 12 : z.height - 12 - Self.seatHeight, width: w, height: Self.seatHeight), top: top, turns: turns, main: mine.first { $0.id == picked } ?? first ?? mine.first, flip: flip)
         }, more)
     }
     private func win(_ id: UInt32?, _ now: Date) -> (BidNews.Win, Double)? { motion.news.won.first { $0.id == id }.map { ($0, now.timeIntervalSince($0.at)) }.flatMap { $0.1 < BidTable.said ? $0 : nil } }
     /// Where a claim's string starts and stops, and how thick it is. One that waits stops short of the memory, with its bid in front of it.
     private func string(_ t: AgentTurn, _ i: Int, _ q: Place, _ parts: [Part], _ z: CGSize, _ now: Date, _ moving: Bool) -> (from: CGPoint, to: CGPoint, foot: CGPoint, width: Double) {
-        let b = bar(z), waits = t.state == .waiting, x = q.box.midX + (Double(i) - Double(q.turns.count - 1) / 2) * 34, w = min(9, max(1.2, Lines.width(gb: Double(t.mb) / 1024, total: Double(total) / 1024)))
+        let b = bar(z), waits = t.state == .waiting, x = q.x(i), w = min(9, max(1.2, Lines.width(gb: Double(t.mb) / 1024, total: Double(total) / 1024)))
         let part = parts.first { waits ? $0.id == "open" : $0.turn == t.id }?.box ?? b, near = min(max(waits ? x : part.midX, part.minX + 8), max(part.minX + 8, part.maxX - 8))
         let from = CGPoint(x: x, y: q.top ? q.box.maxY + 5 : q.box.minY - 5), end = CGPoint(x: near, y: q.top ? b.minY - 3 : b.maxY + 3), tall = state.byBid && t.mayBid && !t.first ? Double(BidTable.chips(t.bid)) * 6 : 0
         func mix(_ a: CGPoint, _ b: CGPoint, _ e: Double) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e) }
@@ -87,7 +91,7 @@ struct BidsTable: View {
 
     private func cloth(_ z: CGSize, _ now: Date, _ moving: Bool) -> some View {
         let parts = parts(z, now, moving), (places, more) = places(z)
-        let all: [Stake] = places.flatMap { q in q.turns.enumerated().map { i, t in let s = string(t, i, q, parts, z, now, moving); return Stake(turn: t, from: s.from, to: s.to, foot: s.foot, width: s.width, says: i == q.turns.count - 1) } }
+        let all: [Stake] = places.flatMap { q in q.turns.enumerated().map { i, t in let s = string(t, i, q, parts, z, now, moving); return Stake(turn: t, from: s.from, to: s.to, foot: s.foot, width: s.width, says: i == (q.flip ? 0 : q.turns.count - 1), flip: q.flip) } }
         let lines = all.map { s in
             let t = s.turn; return LineSpec(id: "bid \(t.id)", from: s.from, to: s.to, width: s.width, color: t.state == .running ? p.strong : p.line, swing: t.state == .running ? Lines.swing(load: t.load ?? 4) : 0,
                      felt: t.state != .running, feltAt: t.state == .waiting ? 0.5 : 0.8, feltColor: p.felt, feltSize: CGSize(width: 8, height: s.width + 14)) }
@@ -95,7 +99,7 @@ struct BidsTable: View {
             RoundedRectangle(cornerRadius: 44).fill(p.felt.opacity(0.17)).overlay(RoundedRectangle(cornerRadius: 44).strokeBorder(p.felt.opacity(0.5), lineWidth: 1.4)).overlay(RoundedRectangle(cornerRadius: 37).strokeBorder(p.felt.opacity(0.3)).padding(7)).accessibilityHidden(true)
             ForEach(parts) { q in stake(q, now, moving) }
             ForEach(places, id: \.seat.id) { q in seat(q, now, moving) }
-            ForEach(all.filter { $0.turn.state == .waiting }) { s in bid(s.turn, at: s.foot, says: s.says, z) }
+            ForEach(all.filter { $0.turn.state == .waiting }) { s in bid(s.turn, at: s.foot, says: s.says, flip: s.flip) }
             if moving { ForEach(places, id: \.seat.id) { q in paying(q, parts, now) } }
             if places.isEmpty { empty(z) }
             if more > 0 { Text("\(more) more \(more == 1 ? "agent" : "agents") on the timeline").font(.system(size: 12)).foregroundStyle(p.quiet).position(x: z.width / 2, y: z.height + 10) }
@@ -114,7 +118,11 @@ struct BidsTable: View {
             shape.strokeBorder(open ? p.felt : house ? p.edge : .clear, lineWidth: open ? 1.6 : 1)
             if glow > 0 { shape.strokeBorder(p.heavy.opacity(glow), lineWidth: 2) }
             if open { if w > 76 { VStack(spacing: 2) { Text(q.much).font(.system(size: min(46, max(24, q.box.height * 0.44)), weight: .light)).monospacedDigit(); Text(q.name).font(.system(size: 12.5)) }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6) } }
-            else if w > 44 { VStack(alignment: .leading, spacing: 2) { Text(house && w < 74 ? "House" : q.name).font(.system(size: 12)).foregroundStyle(p.quiet); Text(q.much).font(.system(size: w < 60 ? 11.5 : 13, weight: .medium)).monospacedDigit() }.lineLimit(1).padding(.horizontal, 7).padding(.top, 7) }
+            else if w > 44 { VStack(alignment: .leading, spacing: 2) { Text(house && w < 74 ? "House" : q.name).font(.system(size: 12)).foregroundStyle(p.quiet); Text(q.much).font(.system(size: w < 60 ? 11.5 : 13, weight: .medium)).monospacedDigit() }.lineLimit(1).minimumScaleFactor(0.75).padding(.horizontal, w < 60 ? 5 : 7).padding(.top, 7) }
+            else if w > 17 {      // too narrow for words side by side, so they run up it
+                (Text(house ? "House " : q.name + " ").foregroundStyle(p.quiet) + Text(q.much).fontWeight(.medium)).font(.system(size: 11.5)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(width: max(0, q.box.height - 10), height: w).rotationEffect(.degrees(-90)).frame(width: w, height: q.box.height)
+            }
         }
         .frame(width: w, height: q.box.height).clipped()
         .help(house ? "\(q.much) is always kept free. No bid can touch it. Change it in Settings, under AI agents." : open ? "\(q.much) \(q.name)" : "\(q.name), \(q.much)")
@@ -150,8 +158,8 @@ struct BidsTable: View {
         .position(x: q.box.midX, y: q.box.midY)
     }
     /// A bid on the cloth in front of its string: its chips, and what it counts for now.
-    @ViewBuilder private func bid(_ t: AgentTurn, at foot: CGPoint, says: Bool, _ z: CGSize) -> some View {
-        let n = state.byBid && t.mayBid && !t.first ? BidTable.chips(t.bid) : 0, flip = foot.x + 146 > z.width - 24
+    @ViewBuilder private func bid(_ t: AgentTurn, at foot: CGPoint, says: Bool, flip: Bool) -> some View {
+        let n = state.byBid && t.mayBid && !t.first ? BidTable.chips(t.bid) : 0
         if n > 0 { Chips(points: t.bid, color: p.heavy).position(x: foot.x, y: foot.y - Double(n) * 3) }
         if says {
             VStack(alignment: flip ? .trailing : .leading, spacing: 0) { Text(BidTable.counts(t, byBid: state.byBid)).font(.system(size: 17, weight: .medium)); Text(BidTable.madeOf(t, byBid: state.byBid)).font(.system(size: 11.5)).foregroundStyle(p.quiet) }
@@ -206,7 +214,7 @@ struct BidsTable: View {
         return Button(action: go) {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text("\(i + 1)").foregroundStyle(p.quiet).frame(width: 20, alignment: .leading)
-                VStack(alignment: .leading, spacing: 2) { Text(AgentWords.name(t.agent)).fontWeight(.medium); Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 12.5)).foregroundStyle(p.quiet) }
+                VStack(alignment: .leading, spacing: 2) { Text(AgentWords.name(t.agent)).fontWeight(.medium); Text(AgentWords.ours(AgentWords.doing(t))).font(.system(size: 12.5)).foregroundStyle(p.quiet).lineLimit(2).fixedSize(horizontal: false, vertical: true) }
                 Spacer(minLength: 8); Text(n).font(.system(size: 14, weight: .medium)).monospacedDigit()
             }.font(.system(size: 13.5)).lineLimit(1).padding(.vertical, 5).contentShape(Rectangle())
         }.buttonStyle(.plain).tabbed(go).accessibilityElement(children: .ignore).accessibilityLabel("\(i + 1), \(AgentWords.name(t.agent)), \(n), \(AgentWords.doing(t))").accessibilityAddTraits(.isButton).accessibilityAction { go() }

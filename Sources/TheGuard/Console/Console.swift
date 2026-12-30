@@ -118,8 +118,8 @@ struct ConsoleView: View {
                 switch model.tab {
                 case .now: ConsoleNow(model: model, watch: watch)
                 case .computer: ComputerView(watch: watch)
-                case .agents: AgentsView(watch: watch, page: model.agentPage).id(model.agentRequest)
-                case .bids: AgentsView(watch: watch, page: model.agentPage == .turns ? .turns : .table).id("bids \(model.agentRequest)")
+                case .agents: AgentsView(watch: watch, page: model.agentPage, totalMB: Int(watch.reading.totalBytes >> 20)).id(model.agentRequest)
+                case .bids: AgentsView(watch: watch, page: model.agentPage == .turns ? .turns : .table, totalMB: Int(watch.reading.totalBytes >> 20)).id("bids \(model.agentRequest)")
                 case .history: ConsoleHistory(model: model, watch: watch)
                 case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
                 }
