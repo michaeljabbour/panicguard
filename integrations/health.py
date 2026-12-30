@@ -27,7 +27,7 @@ EVENTS = {
     "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
 }
 SOURCES = ("Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp")
-METRICS = ("window", "used", "percent", "quota", "tokens", "cached", "cost", "vram",
+METRICS = ("window", "used", "percent", "quota", "tokens", "output", "cached", "cost", "vram",
            "bytes", "expiry", "tps", "first_ms", "queue", "requests", "kv", "load_ms")
 
 
@@ -125,7 +125,34 @@ def reduce_event(row, event, metrics, now):
     return row
 
 
-def record(source, sid, event, metrics, model=None):
+def merge(row, event, metrics, add, now):
+    """One session can report through hooks, OpenTelemetry (add is then a dict) or both, and is counted once.
+
+    Hooks see more of the session, so where they report a state or a number it stands. OpenTelemetry reports each
+    request apart, so its numbers are summed here."""
+    sums = row.get("sums", {})
+    if add is None:
+        hooks = row.get("hooks") or event not in ("usage", "heartbeat")
+        told = set() if event == "ready" else set(row.get("told", []))
+        told.update(k for k in METRICS if number(metrics.get(k)))
+    else:
+        hooks, told = row.get("hooks"), set(row.get("told", []))
+        for k, v in add.items():
+            if number(v):
+                sums[k] = sums.get(k, 0) + v
+        metrics = {k: v for k, v in {**metrics, **{k: sums[k] for k in add if k in sums}}.items() if k not in told}
+        if "percent" in told:
+            metrics.pop("used", None)
+        if hooks:
+            event = "usage"
+    row = reduce_event(row, event, metrics, now)
+    for k, v in (("sums", sums), ("told", sorted(told)), ("hooks", hooks)):
+        if v:
+            row[k] = v
+    return row
+
+
+def record(source, sid, event, metrics, model=None, add=None):
     assert source in SOURCES
     ROOT.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256((source + ":" + sid).encode()).hexdigest()[:16]
@@ -137,7 +164,7 @@ def record(source, sid, event, metrics, model=None):
         db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, seen INTEGER, data TEXT)")
         db.execute("DELETE FROM sessions WHERE seen < ? OR seen > ?", (now - 86400, now + 60))
         old = db.execute("SELECT data FROM sessions WHERE id=?", (key,)).fetchone()
-        row = reduce_event(json.loads(old[0]) if old else {}, event, metrics, now)
+        row = merge(json.loads(old[0]) if old else {}, event, metrics, add, now)
         if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
             row["reloads"] = row.get("reloads", 0) + 1
         row.update(source=source, id=key)

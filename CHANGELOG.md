@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- An optional receiver takes OpenTelemetry events from Claude Code and Codex, and shows each session's model, tokens and estimated cost under Agents. It listens on this computer only, only while you run it, and only to clients with your key. Prompts, replies and tool details are discarded.
+
 ## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.

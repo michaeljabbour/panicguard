@@ -145,7 +145,7 @@ From a terminal, use `--feedback "<text>" --kind problem` and `--feedback-status
 - A yes covers only the exact processes on the card. If they've closed or changed, nothing happens. A no is respected for ten minutes.
 - A request disappears after two minutes. Only one can wait at a time.
 - **No agent can quit an app**, pause a protected one, change the settings, or send a report.
-- The connection is a socket only the same user can open. Nothing listens on the network.
+- The connection is a socket only the same user can open. Nothing listens on the network unless you start the separate [telemetry receiver](PRIVACY.md#the-telemetry-receiver).
 - `--pause` on the command line asks too, unless a person is typing it.
 
 **What this can't do.** It isn't a wall around agents. An agent that can run commands as you can already freeze or quit your programs without TheGuard, or change its settings. These rules make well-behaved agents ask, and make asking honest. In particular:
