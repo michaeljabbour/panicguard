@@ -89,6 +89,7 @@ import TheGuardCore
         doing = .nothing
     }
     private func word() {
+        if case .saying = doing, !speaking { words = [] }        // a call began, or the screen went off, since the last sentence
         guard !words.isEmpty else { said = nil; return talk() }
         let p = words.removeFirst(); said = p; LineSound.hush(); p.volume = Float(Prefs.volume); p.play(); wait(p.duration + Self.breath) { $0.word() }
     }
