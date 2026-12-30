@@ -63,7 +63,7 @@ import XCTest
                     points(.reading(x), words); same(m.offer(.reading(x))); m.click(.reading(x)); XCTAssertEqual(m.by, x); m.picked = nil; XCTAssertTrue(m.press(k)); XCTAssertEqual(m.picked, x) }
             case .sense:
                 for s in MenuState.senses { points(.sense(s)); same(m.offer(.sense(s))); m.click(.sense(s)); XCTAssertEqual(m.shown, s) }
-                m.sense = nil; m.cursor = .heat; _ = m.press(.tab); _ = m.press(.enter); XCTAssertEqual(m.sense, .microphone)
+                m.sense = nil; m.cursor = m.rows().last!.spot; _ = m.press(.tab); _ = m.press(.enter); XCTAssertEqual(m.sense, .microphone)
                 m.offer(.sense(.screen))[0].run(); XCTAssertTrue(m.day && m.shown == .screen)
                 m.offer(.sense(.screen))[2].run(); XCTAssertTrue(w.always(.screen)); XCTAssertTrue(m.offer(.sense(.screen))[2].ticked); m.offer(.sense(.screen))[2].run(); XCTAssertFalse(w.always(.screen))
             case .alert:
