@@ -41,6 +41,7 @@ struct ConsoleNow: View {
             }
         }
         .background(Seen { seen = $0; watch.liveOpen = $0 })
+        .onChange(of: focus) { model.keyed = focus }
         .task { while !Task.isCancelled { try? await Task.sleep(for: .seconds(model.period == .hour ? 30 : 300)); if seen, !model.past { model.load() } } }
         .confirmationDialog(quitting.map { "Quit \($0.name)?" } ?? "", isPresented: Binding(get: { quitting != nil }, set: { if !$0 { quitting = nil } }), presenting: quitting) { a in
             Button("Quit \(a.name)", role: .destructive) { ConsoleDo.quit(a) }; Button("Cancel", role: .cancel) {}

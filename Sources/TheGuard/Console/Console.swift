@@ -31,6 +31,7 @@ import TheGuardCore
     @Published private(set) var pos: Date?               // the moment being looked at; nil is now
     @Published private(set) var playing = false
     @Published var follow: String?                       // an app kept in view while moving through time
+    var keyed: String?                                   // the app the keyboard is on
     // Reports
     @Published var reports: [Diagnostic] = []
     @Published var picked: DiagnosticGroup.ID?
