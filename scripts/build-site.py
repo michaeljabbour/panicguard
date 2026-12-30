@@ -4,7 +4,7 @@
     gh api repos/michaeljabbour/theguard/releases/latest | scripts/build-site.py <folder>
 
 Reads the newest published release, if there is one, and gives each system in it a download button above the commands for building it.
-A system without one says it's coming shortly, above its commands, so no link ever leads nowhere.
+Mac or Linux without one says it's coming shortly, above its commands. Windows builds from source for now, so no link ever leads nowhere.
 """
 import json, re, shutil, sys
 from html import escape
@@ -24,7 +24,7 @@ def fill(page, release):
     if release.get("draft") or release.get("prerelease") or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         return page, []
     if tuple(map(int, version.split("."))) >= (0, 6, 3):
-        page = page.replace("data-preview>0.6.3 preview", "data-preview>0.6.3 release")
+        page = page.replace("data-preview>0.6.3 preview", "data-preview>New in 0.6.3")
     given = []
     files = {a["name"]: a["browser_download_url"] for a in release.get("assets", []) if a["browser_download_url"].startswith(FILES)}
     for name, (template, note) in SYSTEMS.items():
@@ -32,6 +32,8 @@ def fill(page, release):
         url = f"{FILES}v{version}/{filename}"
         at = page.index('<div class="command">', page.index(f'data-system="{name}"'))
         if files.get(filename) != url:
+            if name == "Windows":      # It builds from source until its downloads are signed, and the page says so.
+                continue
             page = page[:at] + f'''<p>The {name} download is coming shortly.</p>
       <p class="source">Until then, build it from source</p>
       ''' + page[at:]
@@ -49,7 +51,7 @@ if __name__ == "__main__":
     text = sys.stdin.read().strip()
     page, given = fill((SITE / "index.html").read_text("utf-8"), json.loads(text) if text else {})
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("app.js", "style.css", "favicon.svg", "social.png", "access.png"):
+    for f in ("app.js", "style.css", "favicon.svg", "social.png", "agents.png", "workload.png", "computer.png"):
         shutil.copy(SITE / f, out / f)
     (out / "index.html").write_text(page, "utf-8")
     print("Downloads for " + ", ".join(given) if given else "No downloads yet, so every system shows its commands")

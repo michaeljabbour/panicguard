@@ -1,6 +1,6 @@
 # Changes
 
-## 0.6.3, unreleased
+## 0.6.3, December 30, 2026
 
 - Watch agents bid. **Bids** is a new page in the console where each agent sits at a table with this computer's memory in the middle, drawn to scale. Chips are the points it has left. A bid is pushed forward and says what it counts for, with what waiting has added. A winner pays the house what the next best bid was and keeps the rest.
 - Beside the table: who is next, and what was settled at what price. Click an agent to see why it waits, put it first, ask for less or hold it. Everything shown is what TheGuard has written down, so when nobody bids the table is quiet and says so.
