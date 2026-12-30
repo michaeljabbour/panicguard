@@ -1,9 +1,9 @@
 import XCTest
 @testable import TheGuardCore
 
-/// Sessions with made-up programs and a made-up clock.
+/// Sessions with made-up programs. The clock is the real one, because the record skips files last written before the time asked for.
 final class SessionTests: XCTestCase {
-    let t = 1_800_000_000, dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-sessions-\(UUID().uuidString)")
+    let t = Int(Date().timeIntervalSince1970), dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-sessions-\(UUID().uuidString)")
     override func tearDown() { try? FileManager.default.removeItem(at: dir) }
     func table(began: Int = 1_700_000_000) -> ProcessTable {
         Dictionary(uniqueKeysWithValues: [(10, 1, 5), (11, 10, 200), (12, 11, 300), (20, 11, 1000), (30, 1, 7)].map { (p: Int32, up: Int32, mb: UInt64) in (p, Proc(pid: p, ppid: up, uid: 501, path: "/x", memory: mb << 20, start: UInt64(began + Int(p)) * 1_000_000)) })
