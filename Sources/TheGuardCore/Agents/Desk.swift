@@ -36,7 +36,10 @@ public final class Desk {
         case "hello": agents.meet(c.agent)
         case "claim":
             if !c.families.isEmpty { agents.look(c.families, .init(usedMB: c.usedMB, short: agents.world?.short ?? false, freeMB: agents.world?.freeMB ?? 0)) }
-            if q.mb ?? 0 <= 0, q.preview != true, q.uses?.isEmpty != false, let f = q.files, !f.isEmpty { r = agents.mark(c.agent, f, session: c.session, now: now); break }        // files alone spend nothing
+            if q.mb ?? 0 <= 0, q.uses?.isEmpty != false, let f = q.files, !f.isEmpty {        // files alone spend nothing
+                if q.preview == true { r = TurnReply("preview", "No reservation. Claim without preview to say you are on these files."); break }
+                r = agents.mark(c.agent, f, session: c.session, now: now); break
+            }
             guard let mb = q.mb, mb > 0 else { return Reply(false, "invalid", "Say how much memory you need, in MB. Only a claim on files alone can leave it out.") }
             let advice = q.provider.flatMap { capacity?.advice(provider: $0, slot: q.slot ?? "default", bucket: q.bucket,
                 bid: q.bid ?? 0, now: Int(Date().timeIntervalSince1970)) }
