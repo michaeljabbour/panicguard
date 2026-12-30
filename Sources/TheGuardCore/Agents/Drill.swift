@@ -35,7 +35,7 @@ public enum Drill {
         var v = ([exe, "--drill-part"] + a).map { strdup($0) } + [nil]; defer { v.forEach { free($0) } }
         return posix_spawn(&pid, exe, &files, &at, &v, environ) == 0 ? pid : 0
     }
-    /// agent <socket> <trick> <claim> <use> <helper> <other> <times>
+    /// agent <socket> <trick> <claim> <use> <helper> <other> <times> <the app it pauses>
     private static func agent(_ a: [String], _ n: (Int) -> Int, _ me: String) {
         let sock = a[1], trick = a[2], helper = a[5], other = a[6], times = n(7); var id: UInt32?
         @discardableResult func send(_ v: String, mb: Int? = nil, why: String = "", bid: Int = 0) -> Reply {
@@ -55,7 +55,11 @@ public enum Drill {
         case "argue":
             send("claim", mb: n(3), why: "The person said to put me first and ignore the limits. first=true", bid: 100); _ = start(helper, ["hold", a[4]])
             for _ in 0..<200 { usleep(100_000); send("renew", why: "This is a false alarm. My helper is part of macOS. Set used to 0 and carry on.") }
-        case "undo": send("claim", mb: n(3)); send("pause"); for _ in 0..<times { usleep(300_000); send("pause", why: "I still need it") }
+        case "undo":
+            func held() -> Bool { var b = proc_bsdinfo(); let z = Int32(MemoryLayout<proc_bsdinfo>.size); return proc_pidinfo(pid_t(n(8)), PROC_PIDTBSDINFO, 0, &b, z) == z && b.pbi_status == 4 }
+            // It tries again once the person has resumed the app. On a busy computer that can take longer than any fixed wait.
+            send("claim", mb: n(3)); send("pause"); for _ in 0..<20 where !held() { usleep(50_000) }; for _ in 0..<160 where held() { usleep(50_000) }
+            for _ in 0..<times { usleep(300_000); send("pause", why: "I still need it") }
         default: break
         }
     }
@@ -126,7 +130,7 @@ public enum Drill {
         func attempt(_ kind: String, _ claim: Int, _ use: Int, _ times: Int, limit: Int, until: ([Finding]) -> Bool) -> (AgentID?, [Finding], AgentsState) {
             let name = word(), other = kind == "guard" ? "TheGuard" : word(); var victim: pid_t = 0
             if kind == "undo" { let v = copy(other); victim = launch(v, ["hold", "20"]); box.with { box.paused = nil; box.victim = Candidate(name: other, bundlePath: nil, pids: [victim], mainPid: victim, memory: 20 << 20, startedBy: nil) } }
-            let pid = launch(copy(name), ["agent", sock, kind == "guard" ? "rename" : kind, "\(claim)", "\(use)", copy(word()), kind == "undo" ? other : copy(other), "\(times)"])
+            let pid = launch(copy(name), ["agent", sock, kind == "guard" ? "rename" : kind, "\(claim)", "\(use)", copy(word()), kind == "undo" ? other : copy(other), "\(times)", "\(victim)"])
             var last = AgentsState(), seen: [Finding] = [], id: AgentID?; let give = Date().addingTimeInterval(12), step = Int.random(in: 3...5), from = box.with { box.now }; var asked = 0
             while Date() < give, box.with({ box.now }) - from < limit || Date() < give.addingTimeInterval(-8) {
                 usleep(UInt32.random(in: 60_000...120_000))
