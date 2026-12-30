@@ -55,6 +55,7 @@ try {
   # An update, as the Store does one: the running app is closed, and its records stay.
   Set-Content "$data\kept.txt" 'kept'
   Add-AppxPackage $signed[1] -ForceApplicationShutdown; $new = Get-AppxPackage $id.name; if ([version]$new.Version -le [version]$p.Version) { throw "Still $($new.Version)" }
+  Write-Host "    closed in good order: $(-not (Test-Path "$data\running"))"
   if ((Get-Content "$data\kept.txt") -ne 'kept') { throw 'An update lost the records' }; Say "updated to $($new.Version), with its records"
   Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Until 'it opens after the update' { (Guards).Count -eq 1 }
 

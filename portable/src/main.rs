@@ -528,8 +528,8 @@ fn main() {
     #[test] fn records_from_before_still_read() { let h: Held = serde_json::from_str(r#"{"12":["1:2","Music"],"13":["1:3","Mail","guard"]}"#).unwrap(); assert_eq!((h[&12].2.as_str(), h[&13].2.as_str()), ("", "guard")); }
     #[test] fn proof_is_steady_and_specific() { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let me = Pid::from_u32(std::process::id()); assert!(proof(&s, me).is_some()); assert_eq!(proof(&s, me), proof(&s, me)); assert!(proof(&s, Pid::from_u32(4_000_000)).is_none()); }
     #[cfg(windows)] #[test] fn what_an_app_stopped_itself_stays_stopped() {
-        use std::os::windows::process::CommandExt; let mut c = std::process::Command::new("cmd").args(["/c", "exit"]).creation_flags(4 /* starts stopped */).spawn().unwrap(); let mut ended = || (0..10).any(|_| { thread::sleep(Duration::from_millis(100)); c.try_wait().unwrap().is_some() });
-        let p = c.id(); assert!(freeze(p, true) && freeze(p, false)); assert!(!ended(), "it was stopped before, so it still is"); assert!(freeze(p, false)); assert!(ended()); assert!(!freeze(p, true), "nothing left to stop");
+        use std::os::windows::process::CommandExt; let mut c = std::process::Command::new("cmd").args(["/c", "exit"]).creation_flags(4 /* starts stopped */).spawn().unwrap(); let p = c.id(); let mut ended = || (0..10).any(|_| { thread::sleep(Duration::from_millis(100)); c.try_wait().unwrap().is_some() });
+        assert!(freeze(p, true) && freeze(p, false)); assert!(!ended(), "it was stopped before, so it still is"); assert!(freeze(p, false)); assert!(ended()); assert!(!freeze(p, true), "nothing left to stop");
     }
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true, kept: false }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
 }
