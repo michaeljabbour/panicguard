@@ -158,7 +158,7 @@ class Stage {
   }
 }
 /* The colors come from the stylesheet, so there is one list of them. */
-const paints = (e) => { const css = getComputedStyle(e), out = {}; for (const k of ['g', 'deep', 'ink', 'dim', 'line', 'strong', 'hot', 'vhot', 'felt', 'wash', 'edge', 'rust-line', 'navy-line', 'key-navy', 'bead-rust']) out[k] = css.getPropertyValue('--' + k).trim(); return out; };
+const paints = (e) => { const css = getComputedStyle(e), out = {}; for (const k of ['g', 'deep', 'card', 'ink', 'dim', 'line', 'strong', 'hot', 'vhot', 'felt', 'wash', 'edge', 'rust-line', 'navy-line', 'key-navy', 'bead-rust']) out[k] = css.getPropertyValue('--' + k).trim(); return out; };
 const across = (id, W, y, w, a, color, more) => ({ id, x0: 0, x1: W, y0: y, y1: y, w, a, color, ...more });
 
 /* ---------- The drawings down the page ---------- */
@@ -197,7 +197,7 @@ const size = (gb) => gb >= 9.95 ? Math.round(gb) + ' GB' : gb >= 0.95 ? gb.toFix
 const thickness = (gb) => 0.5 + 0.95 * gb ** 0.75;
 const swing = (load) => Math.min(4.6, 0.12 + 0.68 * Math.sqrt(load));
 const work = (a) => a.load < 1 ? 'idle' : `${a.load}% of the ${a.g > a.c ? 'graphics' : 'processor'}`;
-const title = (n) => n === 0 ? 'Your Mac is fine' : n === 1 ? 'One app is paused' : n + ' apps are paused';
+const title = (n) => n === 0 ? '2 agents need you' : n === 1 ? 'One app is paused' : n + ' apps are paused';
 const ASK = 'In the app, this opens the AI tool you choose and hands it what TheGuard knows. This page sends nothing.';
 const aiApps = APPS.filter(a => a.kind === 'AI');
 const aiMemory = size(aiApps.reduce((total, a) => total + a.gb, 0));
@@ -335,15 +335,120 @@ let openConsole = () => {};
   render();
 }
 
+/* ---------- The table ----------
+   Agents play for memory by the rules the app uses, a minute a second: the highest bid goes first and pays the best bid left waiting,
+   waiting adds a point every ten seconds, a small job slips in only if nobody ahead waits longer, and no bid can touch the house's share. */
+const YOURS = 19, HOUSE = 6.4;
+const PLAYERS = [
+  ['Claude Code', [['Building an app', 10, 8, 12], ['Reworking the API', 14, 7, 18], ['Reviewing a branch', 6, 5, 9]], 84, 8],
+  ['Aider', [['Indexing a repository', 3, 14, 3], ['Renaming a module', 9, 6, 12]], 100, 14],
+  ['Copilot', [['Checking screens', 2, 6, 10, 'the simulator'], ['Writing tests', 8, 5, 11]], 96, 0, 1],
+  ['Codex', [['Running tests', 5, 4, 8, 'the simulator'], ['Fixing a race', 12, 6, 22]], 92, 4],
+  ['Gemini', [['Training a small model', 26, 9, 30], ['Sorting a dataset', 16, 6, 20]], 71, 0, 2.5],
+];
+const COUNT = ['Nobody is', 'One agent is', 'Two agents are', 'Three agents are', 'Four agents are', 'Five agents are'];
+class Table extends Stage {
+  constructor(host, from) {
+    const canvas = el('canvas', { 'aria-hidden': 'true' });
+    super(canvas, (W, H) => this.strings(W, H), { segments: 40, reach: 9, twang: 8, touch: true });
+    Object.assign(this, { host, now: 0, first: '', stopped: false, flying: [], log: [], paint: paints(from), font: getComputedStyle(document.body).fontFamily });
+    this.players = PLAYERS.map(([name, jobs, left, ends, waited], i) => ({ name, jobs, i, turn: 1, top: i < 3, paid: left < 100 ? [[-20, 100 - left]] : [], job: this.deal(jobs[0]), state: ends ? 'runs' : 'waits', ends, since: -(waited || 0), idle: 0, wide: ends ? jobs[0][1] : 0, bids: 1 }));
+    this.log = [['8:38', 'Codex went ahead of Gemini. It finishes first, so Gemini loses no time.'], ['8:36', 'Claude Code won with 12 points and paid 8.']];
+    for (const p of this.players) {
+      p.what = el('span'); p.points = el('span');
+      p.seat = el('button.soft.seat', { title: 'Put it first', onclick: () => { this.first = this.first === p.name ? '' : p.name; say(this.first ? p.name + ' goes first when there is room.' : 'The highest bid goes first again.'); this.words(); this.settle(); } }, el('b', {}, p.name), p.what, p.points);
+    }
+    this.head = el('h3'); this.next = el('ol'); this.done = el('ul');
+    this.button = el('button.soft.outlined', { onclick: () => { if (calm.matches) { const was = this.log[0]; for (let i = 0; i < 400 && this.log[0] === was; i++) this.step(0.1); this.words(); this.settle(); return; } this.stopped = !this.stopped; this.words(); } });
+    calm.addEventListener('change', () => this.words());
+    host.replaceChildren(el('div.tabletop', {}, this.head, this.button), el('div.play', {}, el('div.cloth', { role: 'group', 'aria-label': 'Agents at the table. Choose one to put it first.' }, canvas, this.players.map((p) => p.seat)), el('div.score', {}, el('h4', {}, 'Next up'), this.next, el('h4', {}, 'Settled'), this.done)));
+    this.words();
+  }
+  deal([what, gb, min, bid, tool]) { return { what, gb, min, bid, tool }; }
+  left(p) { return 100 - p.paid.reduce((n, [at, k]) => n + (this.now - at < 60 ? k : 0), 0); }
+  score(p) { return p.job.bid + Math.floor(Math.max(0, this.now - p.since) * 6); }
+  queue() { return this.players.filter((p) => p.state === 'waits').sort((a, b) => (b.name === this.first) - (a.name === this.first) || this.score(b) - this.score(a)); }
+  tell(words) { const m = 520 + Math.floor(this.now); this.log = [[Math.floor(m / 60) % 12 + ':' + String(m % 60).padStart(2, '0'), words], ...this.log].slice(0, 4); }
+  step(dt) {
+    this.now += dt;
+    for (const p of this.players) {
+      if (p.state === 'runs' && this.now >= p.ends) { p.state = 'thinks'; p.idle = 1 + p.i * 0.4; this.tell(`${p.name} finished and gave ${p.job.gb} GB back.`); }
+      if (p.state === 'thinks' && (p.idle -= dt) <= 0) { p.job = this.deal(p.jobs[p.turn++ % p.jobs.length]); p.job.bid = Math.min(p.job.bid, this.left(p)); p.state = 'waits'; p.since = this.now; p.bids = 0; }
+    }
+    const runs = this.players.filter((p) => p.state === 'runs'), room = () => TOTAL - YOURS - HOUSE - runs.reduce((n, p) => n + p.job.gb, 0); let ahead = null;
+    for (const p of this.queue()) {
+      if (this.now - p.since < 1.2) continue;
+      const { gb, min, tool } = p.job, free = room(), taken = tool && runs.some((o) => o.job.tool === tool);
+      if (gb > free && !ahead) { let sum = free; for (const o of [...runs].sort((a, b) => a.ends - b.ends)) { sum += o.job.gb; if (sum >= gb) { ahead = { name: p.name, at: o.ends, spare: sum - gb }; break; } } }
+      if (gb > free || taken) continue;
+      const early = ahead && this.now + min <= ahead.at; if (ahead && !early && gb > ahead.spare) continue; if (ahead && !early) ahead.spare -= gb;
+      const others = this.players.filter((o) => o !== p && o.state === 'waits').map((o) => o.job.bid), price = Math.min(p.job.bid, Math.max(0, ...others)), won = this.score(p);
+      p.state = 'runs'; p.ends = this.now + min; runs.push(p); if (price) p.paid.push([this.now, price]); this.pay(p, price); if (this.first === p.name) this.first = '';
+      this.tell(ahead ? `${p.name} went ahead of ${ahead.name}, which loses no time.` : price ? `${p.name} won with ${won} points and paid ${price}.` : `${p.name} took ${gb} GB. Nobody else was waiting, so it paid nothing.`);
+    }
+  }
+  pay(p, price) {
+    if (!this.at || calm.matches) return; const { tip, stack, house } = this.at(p), n = Math.ceil(p.job.bid / 10), lost = Math.ceil(price / 10);
+    for (let i = 0; i < n; i++) this.flying.push({ from: [tip[0], tip[1] - i * 6], to: i < lost ? house : stack, age: -i * 0.07 });
+    this.pluck(p.name, 0.5, 8);
+  }
+  words() {
+    const line = this.queue(), n = line.length; text(this.head, COUNT[n] + ' bidding' + (n ? ' for a turn' : '')); text(this.button, calm.matches ? 'Next move' : this.stopped ? 'Play' : 'Pause');
+    for (const p of this.players) { text(p.what, p.state === 'runs' ? p.job.what : p.state === 'waits' ? `Bids ${p.job.bid} for ${p.job.gb} GB` : 'Thinking'); text(p.points, this.first === p.name ? 'You put it first' : this.left(p) + ' points left'); set(p.seat, 'aria-pressed', this.first === p.name); }
+    const fill = (list, rows) => { while (list.children.length < rows.length) list.append(el('li', {}, el('b'), el('span'))); rows.forEach(([a, b], i) => { text(list.children[i].firstChild, a); text(list.children[i].lastChild, b); }); [...list.children].forEach((li, i) => { li.hidden = i >= rows.length; }); };
+    fill(this.next, line.slice(0, 3).map((p) => { const user = p.job.tool && this.players.find((o) => o !== p && o.state === 'runs' && o.job.tool === p.job.tool); return [`${p.name}, ${this.score(p)}`, user ? `Waits for ${p.job.tool}, which ${user.name} has` : `Wants ${p.job.gb} GB`]; })); fill(this.done, this.log);
+  }
+  /* Where everything is, for the room there is. */
+  plan(W, H) {
+    const wide = W >= 600, pad = wide ? 26 : 12, tall = wide ? 104 : 84, seat = wide ? Math.min(230, (W - pad * 2) / 3) : (W - pad * 2) / 3, high = wide ? 92 : 78, y = (H - tall) / 2, unit = (W - pad * 2) / TOTAL;
+    const seats = this.players.map((p) => { const n = p.top ? 3 : 2, k = p.top ? p.i : p.i - 3, x = pad + (W - pad * 2) * (k + 0.5) / n - seat / 2; return { x, mid: x + (wide ? 100 : seat / 2), edge: p.top ? pad + high : H - pad - high }; });
+    let x = pad + YOURS * unit; const blocks = this.players.map((p) => { const b = { x, w: p.wide * unit }; x += b.w; return b; });
+    return { wide, pad, tall, seat, high, y, unit, seats, blocks, free: { x, w: W - pad - HOUSE * unit - x }, house: { x: W - pad - HOUSE * unit, w: HOUSE * unit } };
+  }
+  strings(W, H) {
+    const o = this.plan(W, H), c = this.paint; this.o = o;
+    this.at = (p) => { const s = o.seats[p.i]; return { tip: [s.mid, p.top ? o.y - 20 : o.y + o.tall + (o.wide ? 42 : 34)], stack: [s.x + 22, p.top ? o.pad + 70 : H - o.pad - 22], house: [o.house.x + o.house.w / 2, o.y + o.tall - 16] }; };
+    return this.players.filter((p) => p.state !== 'thinks').map((p) => {
+      const s = o.seats[p.i], b = o.blocks[p.i], runs = p.state === 'runs', end = p.top ? o.y - 5 : o.y + o.tall + 5, w = clamp(p.job.gb * (o.wide ? 0.9 : 0.6), 1.6, runs ? 16 : 6);
+      return { id: p.name, x0: s.mid, y0: s.edge, x1: runs ? b.x + b.w / 2 : s.mid, y1: runs ? end : p.top ? o.y - 32 : o.y + o.tall + (o.wide ? 56 : 48), w, a: runs ? Math.min(3, 1 + p.job.gb * 0.15) : 0, color: runs ? c.strong : c.line, felt: !runs, felted: { at: 0.5, w: w + 14, h: 8, color: c.felt } };
+    });
+  }
+  chip(x, y, gold) { const { pen, paint: c } = this; pen.fillStyle = gold ? c.hot : c.strong; pen.beginPath(); pen.roundRect(x - 13, y - 2.500, 26, 5, 2.500); pen.fill(); pen.fillStyle = 'rgba(20,21,22,.5)'; for (const k of [-8, -4, 5]) pen.fillRect(x + k, y - 2.500, k === -4 ? 8 : 3, 5); }
+  draw(t, dt) {
+    if (this.stopped && dt) return;
+    if (dt) { this.step(dt); this.words(); }
+    for (const p of this.players) { const want = p.state === 'runs' ? p.job.gb : 0; p.wide = dt ? mix(p.wide, want, 1 - Math.exp(-dt * 5)) : want; p.bids = dt ? Math.min(1, p.bids + dt * 2.2) : 1; }
+    super.draw(t, dt); const { pen, paint: c, o, canvas } = this, H = canvas.clientHeight; if (!o || !canvas.clientWidth) return;
+    this.players.forEach((p, i) => { const s = p.seat.style, q = o.seats[i]; s.left = q.x + 'px'; s.width = o.seat + 'px'; s.top = (p.top ? o.pad - 8 : H - o.pad - o.high + 8) + 'px'; });
+    const block = (b, fill, edge, name, gb, ink = c.ink) => {
+      if (b.w < 3) return; pen.fillStyle = fill; pen.beginPath(); pen.roundRect(b.x + 1.5, o.y, b.w - 3, o.tall, 6); pen.fill(); if (edge) { pen.strokeStyle = edge; pen.lineWidth = 1.5; pen.stroke(); }
+      if (!name) return; pen.save(); pen.clip(); pen.textAlign = 'left'; pen.fillStyle = c.dim; pen.font = '13px ' + this.font; const fits = pen.measureText(name).width + 14 < b.w; if (fits) pen.fillText(name, b.x + 9, o.y + 21); if (b.w > 38) { pen.fillStyle = ink; pen.font = '600 13px ' + this.font; pen.fillText(gb, b.x + 9, o.y + (fits ? 39 : 21)); } pen.restore();
+    };
+    block({ x: o.pad, w: YOURS * o.unit }, c.card, '', o.wide ? 'You and your apps' : 'You', YOURS + ' GB');
+    this.players.forEach((p, i) => block(o.blocks[i], 'rgba(147,181,163,.34)', '', p.name, p.job.gb + ' GB'));
+    block(o.free, 'rgba(147,181,163,.13)', c.felt); block(o.house, c.deep, c.edge, 'House', '6.4');
+    const free = Math.max(0, Math.round((o.free.w) / o.unit)); if (o.free.w > 64) { const big = clamp(o.free.w * 0.24, 20, 50), x = o.free.x + o.free.w / 2; pen.textAlign = 'center'; pen.fillStyle = c.ink; pen.font = `300 ${big}px ${this.font}`; pen.fillText(free + ' GB', x, o.y + o.tall / 2 + big * 0.2); pen.font = '13px ' + this.font; if (o.free.w > 90) pen.fillText('up for bids', x, o.y + o.tall - 13); }
+    for (const p of this.players) {
+      const { tip, stack } = this.at(p); if (o.wide) for (let i = 0, n = Math.ceil(this.left(p) / 10); i < n; i++) this.chip(stack[0], stack[1] - i * 6, false);
+      if (p.state !== 'waits') continue; const k = 1 - (1 - p.bids) ** 3;
+      for (let i = 0; i < Math.ceil(p.job.bid / 10); i++) this.chip(mix(stack[0], tip[0], k), mix(stack[1], tip[1], k) - i * 6, true);
+      if (k < 0.9) continue; const extra = this.score(p) - p.job.bid; pen.textAlign = 'left'; pen.fillStyle = c.ink; pen.font = '600 17px ' + this.font; pen.fillText(this.score(p), tip[0] + 20, tip[1] - 1); if (o.wide && extra) { pen.fillStyle = c.dim; pen.font = '12px ' + this.font; pen.fillText(`${p.job.bid} + ${extra} for waiting`, tip[0] + 20 + (this.score(p) > 99 ? 36 : 26), tip[1] - 1); }
+    }
+    this.flying = this.flying.filter((f) => (f.age += dt * 1.5) < 1); for (const f of this.flying) { const k = clamp(f.age, 0, 1), e = k * k * (3 - 2 * k); this.chip(mix(f.from[0], f.to[0], e), mix(f.from[1], f.to[1], e) - Math.sin(k * Math.PI) * 26, true); }
+  }
+}
+new Table(find('#table'), document.body);
+
 /* ---------- The console ---------- */
 {
-  const root = find('#console'), paint = paints(root), SPAN = { Hour: 60, Day: 1440, '3 days': 4320 }, MIC = { Hour: [[0.862, 0.034], [0.915, 0.009], [0.985, 0.015]], Day: [[0.09, 0.006], [0.3, 0.012], [0.44, 0.004], [0.975, 0.004], [0.99, 0.01]], '3 days': [[0.1, 0.004], [0.42, 0.006], [0.7, 0.003], [0.8, 0.004], [0.99, 0.01]] };
-  const TICKS = { Hour: [[0.248, '7:55 AM'], [0.498, '8:10 AM'], [0.748, '8:25 AM']], Day: [[0.138, '12 PM'], [0.305, '4 PM'], [0.471, '8 PM'], [0.638, '12 AM'], [0.805, '4 AM']], '3 days': [[0.212, 'Fri'], [0.546, 'Sat'], [0.879, 'Sun']] };
+  const root = find('#console'), paint = paints(root), SPAN = { Hour: 60, Day: 1440, '3 days': 4320, Week: 10080 }, MIC = { Hour: [[0.862, 0.034], [0.915, 0.009], [0.985, 0.015]], Day: [[0.09, 0.006], [0.3, 0.012], [0.44, 0.004], [0.975, 0.004], [0.99, 0.01]], '3 days': [[0.1, 0.004], [0.42, 0.006], [0.7, 0.003], [0.8, 0.004], [0.99, 0.01]], Week: [[0.16, 0.004], [0.31, 0.006], [0.45, 0.004], [0.73, 0.004], [0.99, 0.01]] };
+  const CAM = { Hour: [], Day: [[0.3, 0.012]], '3 days': [[0.42, 0.006], [0.77, 0.004]], Week: [[0.16, 0.004], [0.45, 0.004], [0.9, 0.004]] }, SCR = { Hour: [[0.975, 0.025]], Day: [[0.2, 0.004], [0.44, 0.008], [0.99, 0.01]], '3 days': [[0.24, 0.004], [0.73, 0.004], [0.99, 0.01]], Week: [[0.32, 0.005], [0.6, 0.004], [0.885, 0.004], [0.99, 0.01]] };
+  const TICKS = { Hour: [[0.248, '7:55 AM'], [0.498, '8:10 AM'], [0.748, '8:25 AM']], Day: [[0.138, '12 PM'], [0.305, '4 PM'], [0.471, '8 PM'], [0.638, '12 AM'], [0.805, '4 AM']], '3 days': [[0.212, 'Fri'], [0.546, 'Sat'], [0.879, 'Sun']], Week: [[0.091, 'Mon'], [0.234, 'Tue'], [0.377, 'Wed'], [0.52, 'Thu'], [0.663, 'Fri'], [0.806, 'Sat'], [0.948, 'Sun']] };
   const st = { view: 'Now', per: 'Day', at: 271, peek: null, paused: new Set(), hot: '', follow: '', play: 0, ask: false, agent: '', first: '', small: new Set(), held: new Set(), report: 0, raw: false, login: true, updates: true, biggest: true, may: 'Yes, tell me', moves: 'Always' };
 
   /* The record: 251 readings a period, made up the same way every time. The last one is now. */
   const record = Object.fromEntries(Object.keys(SPAN).map((per) => {
-    let s = { Hour: 11, Day: 5, '3 days': 23 }[per]; const rnd = () => (s = s * 16807 % 2147483647) % 1000 / 1000; for (let i = 0; i < 9; i++) rnd();
+    let s = { Hour: 11, Day: 5, '3 days': 23, Week: 41 }[per]; const rnd = () => (s = s * 16807 % 2147483647) % 1000 / 1000; for (let i = 0; i < 9; i++) rnd();
     const c = [], g = [], m = [], bumps = (x, l) => l.reduce((n, [at, w, h]) => n + h * Math.exp(-(((x - at) / w) ** 2)), 0);
     for (let i = 0; i <= 250; i++) {
       const x = i / 250, late = x > 0.58;
@@ -360,7 +465,7 @@ let openConsole = () => {};
   const read = (at) => { const r = record[st.per], i = Math.round(at / 4); return { c: Math.round(r.c[i]), g: Math.round(r.g[i]), m: r.m[i] }; };
   const past = () => st.at < 1000;
   function clock(at, long) {
-    const min = Math.round(520 - (1 - at / 1000) * SPAN[st.per]), days = Math.floor(min / 1440), t = min - days * 1440, h = Math.floor(t / 60), day = (long ? ['Sunday', 'Saturday', 'Friday', 'Thursday'] : ['Sun', 'Sat', 'Fri', 'Thu'])[-days];
+    const min = Math.round(520 - (1 - at / 1000) * SPAN[st.per]), days = Math.floor(min / 1440), t = min - days * 1440, h = Math.floor(t / 60), day = (long ? ['Sunday', 'Saturday', 'Friday', 'Thursday', 'Wednesday', 'Tuesday', 'Monday', 'Sunday'] : ['Sun', 'Sat', 'Fri', 'Thu', 'Wed', 'Tue', 'Mon', 'Sun'])[-days];
     return (days < 0 || long ? day + ' ' : '') + ((h + 11) % 12 + 1) + ':' + String(t % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM');
   }
   /* What was running then. Shares change, but they always add up to the memory in use. */
@@ -383,7 +488,7 @@ let openConsole = () => {};
   const back = el('button.soft.back', { onclick: () => { stop(); st.at = 1000; render(); slider.focus({ preventScroll: true }); } }, 'Back to now'), note = el('p.note', { hidden: true }, ASK);
   const ask = el('button.soft.outlined', { onclick: () => { st.ask = !st.ask; render(); if (st.ask) say(ASK); } }, 'Ask', el('span.wide', {}, ' Claude Code'));
   const show = (v) => { stop(); hush(); st.view = v; render(); };
-  const tabs = ['Now', 'Agents', 'History', 'Settings'].map((v) => el('button.soft', { onclick: () => show(v) }, v)), group = (name, cls, ...k) => el('div.' + cls, { role: 'group', 'aria-label': name }, ...k);
+  const tabs = ['Now', 'Computer', 'Agents', 'Bids', 'History', 'Settings'].map((v) => el('button.soft', { onclick: () => show(v) }, v)), group = (name, cls, ...k) => el('div.' + cls, { role: 'group', 'aria-label': name }, ...k);
 
   /* Now */
   const harp = el('canvas', { 'aria-hidden': 'true' }), labels = el('div'), pads = el('div', { 'aria-hidden': 'true' }), free = el('b'), tip = el('div.tip', { hidden: true, 'aria-hidden': 'true' }), box = el('div.harp', {}, harp, pads, labels, tip);
@@ -391,8 +496,8 @@ let openConsole = () => {};
   const periods = Object.keys(SPAN).map((p) => el('button.soft.period', { onclick: () => { stop(); st.per = p; st.at = 1000; st.peek = null; render(); } }, p)), playWord = document.createTextNode('Replay'), playIcon = drawing('0 0 10 10', 'solid', PLAY), replay = el('button.soft.replay', { onclick: () => st.play ? (stop(), render()) : play() }, playIcon, playWord);
   const when = el('b'), cpu = el('span'), gpu = el('span'), mem = el('span'), chart = el('canvas', { 'aria-hidden': 'true' });
   const slider = el('input', { type: 'range', min: 0, max: 1000, step: 4, 'aria-label': 'Moment to look at', oninput: () => { stop(); st.at = +slider.value; st.peek = null; render(); } });
-  const crash = el('button.crash', { 'aria-label': 'Apps crashed 3 times, Saturday 3:12 PM. Open History.', title: '3 app crashes, Sat 3:12 PM', onclick: () => { show('History'); tabs[2].focus({ preventScroll: true }); } }, drawing('0 0 18 12', '', 'M1 8h3.500c2.500 0 3.200-1.800 2-4M17 4.500h-3.500c-2.500 0-3.200 1.800-2 4'));
-  const names = el('div.names', { 'aria-hidden': 'true' }, [['CPU', 30], ['GPU', 94], ['Memory', 142], ['Mic', 168]].map(([n, y]) => { const s = el('span', {}, n); s.style.top = y / 12.5 + 'em'; return s; }));
+  const crash = el('button.crash', { 'aria-label': 'Apps crashed 3 times, Saturday 3:12 PM. Open History.', title: '3 app crashes, Sat 3:12 PM', onclick: () => { show('History'); tabs[4].focus({ preventScroll: true }); } }, drawing('0 0 18 12', '', 'M1 4h4c2 0 2.400 5 4 5s2-5 4-5h4'));
+  const names = el('div.names', { 'aria-hidden': 'true' }, [['CPU', 30], ['GPU', 94], ['Memory', 142], ['Mic', 168], ['Camera', 182], ['Screen', 196]].map(([n, y]) => { const s = el('span', {}, n); s.style.top = y / 12.5 + 'em'; return s; }));
   const now = el('div', {}, el('div.now', {}, el('div.free', {}, free, el('p', {}, 'free of 64 GB. Each line is a quarter of a gigabyte.')), box, el('div.watchers', {}, watchers)), el('div.time', {}, el('div.controls', {}, periods, replay, el('div.reading', {}, when, cpu, gpu, mem)), el('div.tracks', {}, names, chart, slider, crash)));
   const made = new Map();
   function makeLabel(a) {
@@ -417,12 +522,13 @@ let openConsole = () => {};
   harp.addEventListener('click', (e) => { const id = under(e); st.follow = id === st.follow ? '' : id; render(); });
 
   function paintRecord() {
-    const W = chart.clientWidth, H = chart.clientHeight; if (!W) return; const sharp = clamp(devicePixelRatio || 1, 1, 3), u = H / 206, w = W / u, pen = chart.getContext('2d'), r = record[st.per];
+    const W = chart.clientWidth, H = chart.clientHeight; if (!W) return; const sharp = clamp(devicePixelRatio || 1, 1, 3), u = H / 234, w = W / u, pen = chart.getContext('2d'), r = record[st.per];
     chart.width = Math.round(W * sharp); chart.height = Math.round(H * sharp); pen.scale(sharp * u, sharp * u); pen.lineJoin = 'round'; pen.font = '11.5px ' + getComputedStyle(con).fontFamily;
-    for (const [x, n] of TICKS[st.per]) { pen.fillStyle = paint.edge; pen.fillRect(x * w, 6, 1, 178); pen.fillStyle = paint.dim; pen.fillText(n, x * w + (w < 400 ? 2 : 6), 201); }
+    for (const [x, n] of TICKS[st.per]) { pen.fillStyle = paint.edge; pen.fillRect(x * w, 6, 1, 206); pen.fillStyle = paint.dim; pen.fillText(n, x * w + (w < 400 ? 2 : 6), 229); }
     for (const [k, y, h, wide] of [['c', 8, 54, 1.3], ['g', 72, 54, 1.3], ['m', 136, 24, 2.2]]) { pen.beginPath(); r[k].forEach((v, i) => pen.lineTo(i / 250 * w, y + h - v / 100 * h)); pen.lineWidth = wide; pen.strokeStyle = paint.strong; pen.stroke(); pen.lineTo(w, y + h); pen.lineTo(0, y + h); pen.fillStyle = paint.wash; pen.fill(); }
-    pen.fillStyle = paint.ink; for (const [x, wide] of MIC[st.per]) { pen.beginPath(); pen.roundRect(Math.min(x * w, w - 7), 170, Math.max(7, wide * w), 7, 3.5); pen.fill(); }
-    const x = st.at / 1000 * w; pen.fillRect(clamp(x - 0.75, 0, w - 1.5), 2, 1.5, 182); pen.beginPath(); pen.roundRect(clamp(x - 4, 0, w - 8), 90, 8, 20, 3); pen.fill();
+    pen.strokeStyle = paint.hot; pen.lineWidth = 2.2; for (const [k, y] of [['c', 8], ['g', 72]]) for (let i = 1; i <= 250; i++) if (Math.max(r[k][i], r[k][i - 1]) >= 90) { pen.beginPath(); pen.moveTo((i - 1) / 250 * w, y + 54 - r[k][i - 1] * 0.54); pen.lineTo(i / 250 * w, y + 54 - r[k][i] * 0.54); pen.stroke(); }
+    pen.fillStyle = paint.felt; for (const [marks, y] of [[MIC, 170], [CAM, 184], [SCR, 198]]) for (const [x, wide] of marks[st.per]) { pen.beginPath(); pen.roundRect(Math.min(x * w, w - 7), y, Math.max(7, wide * w), 7, 3.5); pen.fill(); }
+    pen.fillStyle = paint.ink; const x = st.at / 1000 * w; pen.fillRect(clamp(x - 0.75, 0, w - 1.5), 2, 1.5, 210); pen.beginPath(); pen.roundRect(clamp(x - 4, 0, w - 8), 90, 8, 20, 3); pen.fill();
   }
   new ResizeObserver(() => { if (st.view === 'Now') render(); }).observe(con);
   slider.addEventListener('pointermove', (e) => { if (e.pointerType !== 'mouse' || st.play) return; const b = slider.getBoundingClientRect(), at = clamp(Math.round((e.clientX - b.left) / b.width * 250) * 4, 0, 1000); if (at !== st.peek) { st.peek = at; reading(); } });
@@ -455,7 +561,7 @@ let openConsole = () => {};
     const row = el('button.soft.agent', { onclick: () => { st.agent = st.agent === name ? '' : name; render(); } }, el('span', {}, el('b', {}, name), what), gb, el('span.lane', {}, canvas), bid); return { row, what, gb, bid };
   });
   const capacity = el('span');
-  const health = el('div.health', { hidden: true }, el('h3', {}, 'Two agents need you'),
+  const health = el('div.health', {}, el('h3', {}, 'Two agents need you'),
     el('p', {}, 'Sample data · ' + aiMemory + ' in detected apps · ', capacity),
     el('section.overview', {}, detected(), el('div.limits', {}, contextMeter(), shortLimit(), meter('Claude · Weekly limit', 38, 'Resets in 3 days'), meter('Codex · Weekly limit', 22, 'Resets in 4 days'))),
     el('h3', {}, 'Sessions and models'),
@@ -465,20 +571,16 @@ let openConsole = () => {};
       ['notes · Amplifier', 'Working', 'Last progress 20 seconds ago · 24% of its context used'],
       ['Ollama', 'Model in memory', '8 GB resident · activity unknown'],
     ].map(([name, status, detail]) => el('div', {}, el('b', {}, name), el('span', {}, status), el('span', {}, detail))));
-  const turns = el('div');
-  function switchHealth(on) {
-    turns.hidden = on; health.hidden = !on;
-    set(whichHealth, 'aria-pressed', on); set(whichTurns, 'aria-pressed', !on);
-    if (!on) lanes.forEach((l) => l.settle());
-  }
-  const whichHealth = el('button.soft', { onclick: () => switchHealth(true) }, 'Sessions');
-  const whichTurns = el('button.soft', { onclick: () => switchHealth(false) }, 'Turns');
-  agents.append(el('div.agent-pages', {}, whichHealth, whichTurns), turns, health);
-  switchHealth(true);
-  find('#try-health').addEventListener('click', () => {
-    show('Agents'); switchHealth(true); whichHealth.focus({preventScroll: true});
-    con.scrollIntoView({block: 'center', behavior: calm.matches ? 'auto' : 'smooth'});
-  });
+  const turns = el('div'), felt = el('div.table'), bids = el('div.view');
+  function switchBids(table) { felt.hidden = !table; turns.hidden = table; set(whichTable, 'aria-pressed', table); set(whichTime, 'aria-pressed', !table); if (!table) lanes.forEach((l) => l.settle()); }
+  const whichTable = el('button.soft', { onclick: () => switchBids(true) }, 'Table'), whichTime = el('button.soft', { onclick: () => switchBids(false) }, 'Timeline');
+  bids.append(el('div.agent-pages', {}, whichTable, whichTime), felt, turns); agents.append(health); health.hidden = false; new Table(felt, root); switchBids(true);
+  /* Computer: what the machine does to the agents on it. */
+  const facts = (name, rows) => el('div.facts', {}, el('h4', {}, name), rows.map(([k, v, more]) => el('div' + (more ? '.warns' : ''), {}, el('b', {}, k), el('span', {}, v), more && el('p', {}, more))));
+  const computer = el('div.view', {}, el('h3', {}, 'Three things can slow your agents'), el('p', {}, 'It stays on this computer, and is forgotten when TheGuard closes.'), el('div.columns', {},
+    facts('Checks', [['Power', 'On battery', 'Many computers run builds and local models slower to save power.'], ['Free disk space', '37 GB of 994 GB', 'Builds, downloads and swap fail when it runs out, often with an unclear error.'], ['Last restart', '17 days ago', 'Some programs slowly take memory and never give it back. Restarting clears that, when it suits you.'], ['Virtual machine', 'No sign of one'], ['AI provider addresses', 'As usual'], ['Clock', 'Right']]),
+    el('div', {}, facts('AI tools', [['Claude Code', 'Connected'], ['Codex', 'Connected'], ['Gemini CLI', 'Connected'], ['Copilot CLI', 'Not connected']]),
+      facts('Containers', [['db · site', '640 MB'], ['worker · site', '489 MB', 'It is close to its own limit of 512 MB, and programs in it can be stopped there.'], ['cache · notes', '44 MB']]))));
   turns.append(room, el('p', {}, '6.4 GB is always kept free. No bid can touch it.'), ...agentRows.map((r) => r.row), why);
   const flip = (s, n) => { s.has(n) ? s.delete(n) : s.add(n); render(); };
   const actions = [[() => st.first === st.agent ? 'Stop putting it first' : 'Put it first', () => { st.first = st.first === st.agent ? '' : st.agent; render(); }], [() => st.small.has(st.agent) ? 'Give it its full share' : 'Ask it to use less', () => flip(st.small, st.agent)], [() => st.held.has(st.agent) ? 'Let it go' : 'Hold it', () => flip(st.held, st.agent)]].map(([word, go]) => ({ word, b: el('button.soft.outlined', { onclick: go }) }));
@@ -493,7 +595,7 @@ let openConsole = () => {};
     for (const x of actions) text(x.b, x.word());
   }
 
-  /* History. The week is a line, and it parts on the day of a crash. */
+  /* History. The week is a line, and an app's crash is a dip in it. It breaks only when the whole computer goes down. */
   const REPORTS = [['Preview crashed', 'Sat 3:12 PM, twice', 'Preview crashed twice', 'Only Preview was affected, not your Mac. An update for it may help.', '{"app_name":"Preview","bug_type":"309","name":"Preview"}\n[The rest of the report macOS wrote]'], ['Notes crashed', 'Sat 3:12 PM', 'Notes crashed', 'Only Notes was affected, not your Mac. An update for it may help.', '{"app_name":"Notes","bug_type":"309","name":"Notes"}\n[The rest of the report macOS wrote]'], ['11 routine notes', 'All week', 'Nothing went wrong', 'macOS makes these notes about busy programs. You can ignore them.', '[The notes, newest first]']];
   const week = el('canvas', { 'aria-hidden': 'true' }), reportTitle = el('h4'), reportBody = el('p'), raw = el('pre', { hidden: true }), rawButton = el('button.soft.outlined', { onclick: () => { st.raw = !st.raw; render(); } });
   const reportButtons = REPORTS.map(([n, t], i) => el('button.soft.report', { onclick: () => { st.report = i; render(); } }, el('b', {}, n), el('span', {}, t)));
@@ -501,11 +603,11 @@ let openConsole = () => {};
     ['theguard', '9 turns finished', 'Waited 14 minutes for you. Its memory grew by 3.1 GB before the slowdown at 2:40 AM, more than any other session.'],
     ['site', '4 turns finished', 'Two commands failed and were run again.'],
   ].map(([name, did, more]) => el('div', {}, el('b', {}, name), el('span', {}, did), el('span', {}, more)))),
-    el('h3', {}, 'Crash reports'), el('p', {}, 'Your Mac hasn’t crashed this week. Apps crashed 3 times.'), el('div.week', {}, week), el('div.days', { 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'].map((d) => el('span' + (d === 'Sat' ? '.crashed' : ''), {}, d))), el('div.reports', {}, el('div', {}, reportButtons), el('div', { 'aria-live': 'polite' }, reportTitle, reportBody, el('div.actions', {}, rawButton), raw)));
+    el('h3', {}, 'Crash reports'), el('p', {}, 'Your Mac hasn’t crashed this week. Apps crashed 3 times.'), el('div.week', {}, week), el('div.days', { 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'].map((d) => el('span' + (d === 'Sat' ? '.crashed' : ''), {}, d, d === 'Sat' && el('small', {}, '3 app crashes')))), el('div.reports', {}, el('div', {}, reportButtons), el('div', { 'aria-live': 'polite' }, reportTitle, reportBody, el('div.actions', {}, rawButton), raw)));
   function paintWeek() {
-    const W = week.clientWidth, H = week.clientHeight; if (!W) return; const sharp = clamp(devicePixelRatio || 1, 1, 3), pen = week.getContext('2d'), at = W * 11 / 14, y = H * 0.55, tail = Math.min(120, W * 0.12);
+    const W = week.clientWidth, H = week.clientHeight; if (!W) return; const sharp = clamp(devicePixelRatio || 1, 1, 3), pen = week.getContext('2d'), at = W * 11 / 14, y = H * 0.55;
     week.width = W * sharp; week.height = H * sharp; pen.scale(sharp, sharp); pen.strokeStyle = paint.strong; pen.lineWidth = 2.4; pen.lineCap = pen.lineJoin = 'round';
-    for (const side of [-1, 1]) { let x = side < 0 ? at - 3 - tail : at + 3 + tail, yy = y; pen.beginPath(); pen.moveTo(side < 0 ? 0 : W, y); pen.lineTo(x, yy); for (let i = 1; i <= 60; i++) { const turn = (i / 60) ** 2 * 4.6; x -= side * Math.cos(turn) * tail / 60; yy -= side * Math.sin(turn) * tail / 60; pen.lineTo(x, yy); } pen.stroke(); }
+    pen.beginPath(); pen.moveTo(0, y); for (let i = -20; i <= 20; i++) pen.lineTo(at + i, y + 11 * Math.cos(i / 20 * Math.PI / 2) ** 2); pen.lineTo(W, y); pen.stroke();
   }
   new ResizeObserver(paintWeek).observe(week);
   function renderReports() { const r = REPORTS[st.report]; reportButtons.forEach((b, i) => set(b, 'aria-pressed', i === st.report)); text(reportTitle, r[2]); text(reportBody, r[3]); text(raw, r[4]); raw.hidden = !st.raw; text(rawButton, st.raw ? 'Hide technical details' : 'Technical details'); set(rawButton, 'aria-expanded', st.raw); }
@@ -518,8 +620,8 @@ let openConsole = () => {};
 
   function render() {
     text(head, st.view === 'Now' && past() ? clock(st.at) : title(st.paused.size)); back.hidden = st.view !== 'Now' || !past(); note.hidden = !st.ask; set(ask, 'aria-expanded', st.ask);
-    tabs.forEach((b) => set(b, 'aria-pressed', b.textContent === st.view)); now.hidden = st.view !== 'Now'; agents.hidden = st.view !== 'Agents'; reports.hidden = st.view !== 'History'; settings.hidden = st.view !== 'Settings';
-    if (st.view === 'Agents') { renderAgents(); lanes.forEach((l) => l.settle()); } if (st.view === 'History') renderReports(); if (st.view === 'Settings') updates.forEach((f) => f()); if (st.view !== 'Now') return;
+    tabs.forEach((b) => set(b, 'aria-pressed', b.textContent === st.view)); now.hidden = st.view !== 'Now'; agents.hidden = st.view !== 'Agents'; computer.hidden = st.view !== 'Computer'; bids.hidden = st.view !== 'Bids'; reports.hidden = st.view !== 'History'; settings.hidden = st.view !== 'Settings';
+    renderAgents(); if (st.view === 'Bids') { lanes.forEach((l) => l.settle()); } if (st.view === 'History') renderReports(); if (st.view === 'Settings') updates.forEach((f) => f()); if (st.view !== 'Now') return;
     const { list, free: left } = running(), W = box.clientWidth, { u, edge, step } = place(W), lit = st.hot || st.follow, focus = document.activeElement, kept = new Set(); text(free, left + ' GB');
     /* Biggest first for the keyboard and screen readers, though it hangs lowest. */
     list.forEach((a, i) => {
@@ -530,19 +632,20 @@ let openConsole = () => {};
     });
     for (const [name, p] of made) if (!kept.has(p.li)) { p.li.remove(); p.pad.remove(); made.delete(name); }
     if (focus && focus !== document.activeElement && labels.contains(focus)) focus.focus({ preventScroll: true });
-    watchers[1].classList.toggle('on', !past());
-    text(watchers[1].lastChild.lastChild, past() ? 'last at 8:39 AM' : 'sharing now');
-    const mic = !past() || MIC[st.per].some(([x, w]) => st.at / 1000 >= x - 0.002 && st.at / 1000 <= x + w); watchers[0].classList.toggle('on', mic); text(watchers[0].querySelector('b'), mic ? 'ChatGPT' : 'Nobody'); text(watchers[0].lastChild.lastChild, !mic ? 'listening' : past() ? 'listening' : 'listening now');
+    [[MIC, 'ChatGPT', 'listening', 'Nobody', 'listening'], [SCR, 'Claude', 'sharing', 'Claude', 'last at 8:39 AM'], [CAM, 'FaceTime', 'on camera', 'Not used', 'today']].forEach(([marks, who, doing, other, then], i) => {
+      const on = past() ? marks[st.per].some(([x, w]) => st.at / 1000 >= x - 0.002 && st.at / 1000 <= x + w) : i < 2; watchers[i].classList.toggle('on', on);
+      text(watchers[i].querySelector('b'), on ? who : past() ? 'Nobody' : other); text(watchers[i].lastChild.lastChild, on ? doing + (past() ? '' : ' now') : past() ? ['listening', 'sharing', 'on camera'][i] : then);
+    });
     periods.forEach((b) => set(b, 'aria-pressed', b.textContent === st.per)); playWord.data = st.play ? 'Stop' : 'Replay'; set(playIcon.firstChild, 'd', st.play ? STOP : PLAY); slider.value = st.at; set(slider, 'aria-valuetext', (past() ? clock(st.at, true) : 'Now') + `, ${left} GB free`);
-    crash.hidden = st.per === 'Hour'; crash.style.left = (st.per === 'Day' ? 27.2 : 75.7) + '%'; reading(); paintRecord();
+    crash.hidden = st.per === 'Hour'; crash.style.left = { Day: 27.2, '3 days': 75.7, Week: 89.6 }[st.per] + '%'; reading(); paintRecord();
     const a = list.find((x) => x.name === lit); tip.hidden = !a;
     if (a) { tip.replaceChildren(el('p', {}, el('b', {}, a.name)), el('p', {}, `${a.n} line${a.n === 1 ? ' holds' : 's hold'} ${size(a.gb)} of memory`), el('p', {}, st.paused.has(a.name) && !past() ? 'Still, because it is paused' : a.load < 0.5 ? 'Still, because it is idle' : past() ? 'Moving, because it was busy' : 'Moving with ' + work(a))); tip.style.left = clamp(edge + (a.at + a.n) * step + 6 * u, 8, Math.max(8, W - tip.offsetWidth - 8)) + 'px'; tip.style.top = (a.end > 250 ? (a.end - 24) * u - tip.offsetHeight : (a.end + 10) * u) + 'px'; }
     strings.settle();
   }
-  con.append(el('div.chrome', {}, el('div', {}, drawing('0 0 52 12', 'dots', ...[6, 26, 46].map((cx) => ['circle', { cx, cy: 6, r: 6 }])), head, back), group('Parts of the console', 'views', tabs), ask), note, now, agents, reports, settings);
+  con.append(el('div.chrome', {}, el('div', {}, drawing('0 0 52 12', 'dots', ...[6, 26, 46].map((cx) => ['circle', { cx, cy: 6, r: 6 }])), head, back), group('Parts of the console', 'views', tabs), ask), note, now, computer, agents, bids, reports, settings);
   con.addEventListener('keydown', (e) => { if (e.key === 'Escape') { hush(); st.ask = false; st.agent = ''; render(); } });
   root.replaceChildren(con); render();
-  openConsole = (v) => { show(v); if (v === 'Agents') switchHealth(true); root.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }); tabs.find((b) => b.textContent === v).focus({ preventScroll: true }); };
+  openConsole = (v) => { show(v); root.scrollIntoView({ behavior: calm.matches ? 'auto' : 'smooth', block: 'start' }); tabs.find((b) => b.textContent === v).focus({ preventScroll: true }); };
 }
 
 /* ---------- Install ---------- */
