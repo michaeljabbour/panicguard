@@ -55,9 +55,9 @@ struct AgentsView: View {
         return result + [.rubric]
     }
     private func move(_ n: Int) -> KeyPress.Result { let i = pages.firstIndex(of: page)! + n; guard pages.indices.contains(i) else { return .ignored }; page = pages[i]; return .handled }
-    private func title(_ s: AgentsState) -> String { page == .connections ? "MCP connections" : page == .health ? "Agents on this Mac" : explaining ? "Taking turns" : page == .turns ? AgentWords.room(s) : page == .signals ? AgentWords.lookAt(AgentWords.shown(s).signals.count) : "What counts as trouble" }
+    private func title(_ s: AgentsState) -> String { page == .connections ? "Connections" : page == .health ? "Agents on this Mac" : explaining ? "Taking turns" : page == .turns ? AgentWords.room(s) : page == .signals ? AgentWords.lookAt(AgentWords.shown(s).signals.count) : "What counts as trouble" }
     private func note(_ s: AgentsState) -> String {
-        if page == .connections { return "Local connections to TheGuard over stdio" }
+        if page == .connections { return "Agent access and usage reports on this Mac" }
         return page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."
     }
 }

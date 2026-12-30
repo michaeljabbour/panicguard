@@ -13,6 +13,7 @@ public struct ClaimAsk: Equatable, Sendable {
 }
 /// What it hears back. `answer` is go, wait, too_big, use_less, stop, released, or off when nobody is taking turns.
 public struct TurnReply: Codable, Equatable, Sendable {
+    public var advice: Capacity.Advice?, compatibility: String?
     public var answer: String, claim: UInt32?, mb, price, about_seconds, renew_within_seconds, within_seconds, most_mb: Int?
     public var behind, behind_tool, behind_why: String?, message: String
     public init(_ answer: String, _ message: String, claim: UInt32? = nil) { self.answer = answer; self.message = message; self.claim = claim }
@@ -20,6 +21,7 @@ public struct TurnReply: Codable, Equatable, Sendable {
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self); try c.encode(answer, forKey: .answer); try c.encodeIfPresent(claim, forKey: .claim); try c.encode(message, forKey: .message)
         for (k, v) in [(CodingKeys.mb, mb), (.price, price), (.about_seconds, about_seconds), (.renew_within_seconds, renew_within_seconds), (.within_seconds, within_seconds), (.most_mb, most_mb)] { try c.encodeIfPresent(v, forKey: k) }
+        try c.encodeIfPresent(advice, forKey: .advice); try c.encodeIfPresent(compatibility, forKey: .compatibility)
         if answer == "wait" { try c.encode(behind, forKey: .behind) } else { try c.encodeIfPresent(behind, forKey: .behind) }
         try c.encodeIfPresent(behind_tool, forKey: .behind_tool); try c.encodeIfPresent(behind_why, forKey: .behind_why)
     }
@@ -142,10 +144,21 @@ public final class Agents {
         t.renewed = now; if !t.running { turns(now); judge(p, now) }
         return reply(t, p, now)
     }
-    public func release(_ a: AgentID, _ id: UInt32, now: Int) -> TurnReply {
+    public func release(_ a: AgentID, _ id: UInt32, now: Int, outcome: String? = nil) -> TurnReply {
         guard sharing else { return Self.off }
         last = max(last, now); let p = party(a)
-        if let i = p.turns.firstIndex(where: { $0.c.id == id }) { let t = p.turns.remove(at: i); if t.running { decide("\(p.id.name) finished, and gave back \(Words.gb(t.c.mb))."); over(p, now) }; turns(now) }
+        guard let i = p.turns.firstIndex(where: { $0.c.id == id }) else {
+            return TurnReply("none", "That claim has ended or belongs to someone else.")
+        }
+        let t = p.turns.remove(at: i)
+        if t.running {
+            let result = ["succeeded":"reported success", "failed":"reported failure", "cancelled":"reported cancellation"][outcome ?? ""] ?? "released its claim"
+            decide("\(p.id.name) \(result) and gave back \(Words.gb(t.c.mb)).")
+            over(p, now)
+        } else {
+            decide("\(p.id.name) cancelled a waiting claim.")
+        }
+        turns(now)
         return TurnReply("released", "Thank you.", claim: id)
     }
     private func over(_ p: Party, _ now: Int) { if p.run.isEmpty { p.ended = now; deeds.append(.returnApps(p.id.id)) } }

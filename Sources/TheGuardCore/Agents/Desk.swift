@@ -7,6 +7,9 @@ public final class Desk {
     private let pauser: () -> Pauser?, shield: () -> Set<String>, inUse: () -> Set<Int32>
     private var holds: [UUID: UInt64] = [:], apps: [UUID: (key: UInt64, who: String)] = [:], resumed: [(who: String, app: String, at: Int)] = []
     /// Something was paused or let go, so whoever shows it should look again.
+    public var capacity: Capacity?
+    public var adjustBids = false
+    public var startupWarnings: Set<String> = []
     public var moved: () -> Void = {}
     /// The person should hear this. With what was paused, if anything was.
     public var tell: (String, String, PausedApp?) -> Void = { _, _, _ in }
@@ -34,10 +37,27 @@ public final class Desk {
         case "claim":
             if !c.families.isEmpty { agents.look(c.families, .init(usedMB: c.usedMB, short: agents.world?.short ?? false, freeMB: agents.world?.freeMB ?? 0)) }
             guard let mb = q.mb, mb > 0 else { return Reply(false, "invalid", "Say how much memory you need, in MB.") }
-            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: q.bid ?? 0, why: q.reason), now: now)
+            let advice = q.provider.flatMap { capacity?.advice(provider: $0, slot: q.slot ?? "default", bucket: q.bucket,
+                bid: q.bid ?? 0, now: Int(Date().timeIntervalSince1970)) }
+            let warning = q.uses?.contains { startupWarnings.contains($0.lowercased()) } == true ?
+                "Repeated startup failures for a requested tool. Check compatibility before retrying." : nil
+            let bid = adjustBids ? advice?.suggested_bid ?? q.bid ?? 0 : q.bid ?? 0
+            if q.preview == true || (adjustBids && advice?.status == "defer") {
+                let preview = q.preview == true
+                var result = TurnReply(preview ? "preview" : "defer", preview ? "No reservation. Claim without preview to request a turn." : "No reservation. Wait for fresh quota before retrying.")
+                result.most_mb = agents.spareMB
+                result.advice = advice
+                result.compatibility = warning
+                var reply = Reply(true, result.answer, result.message)
+                reply.turn = result
+                return reply
+            }
+            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: bid, why: q.reason), now: now)
+            r?.advice = advice
+            r?.compatibility = warning
         case "renew", "release":
             guard let id = q.claim else { return Reply(false, "invalid", "Say which claim.") }
-            r = q.verb == "renew" ? agents.renew(c.agent, id, why: q.reason, now: now) : agents.release(c.agent, id, now: now)
+            r = q.verb == "renew" ? agents.renew(c.agent, id, why: q.reason, now: now) : agents.release(c.agent, id, now: now, outcome: q.outcome)
         case "turns": break
         default: return Reply(false, "invalid", "That isn't possible.")
         }
@@ -92,7 +112,7 @@ public final class Desk {
     private func letGo(_ k: UInt64) { for (id, o) in holds where o == k { holds[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a) } }; moved() }
     private func giveBack(_ k: UInt64) {
         for (id, o) in apps where o.key == k { apps[id] = nil; if agents.hold(of: k) != nil, let a = pauser()?.paused.first(where: { $0.id == id }), isOwn(a, k) { holds[id] = k; continue }        // its own work, and that is on hold
-            if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a); moved(); agents.note("\(o.who) finished, and let \(a.name) go.") } }
+            if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a); moved(); agents.note("\(o.who) released its claim and let \(a.name) go.") } }
     }
 
     // MARK: an emergency

@@ -24,8 +24,6 @@ struct SettingsView: View {
     @AppStorage("voice") private var voice = "marshall"
     @AppStorage("lineSound") private var lineSound = false
     @AppStorage("movement") private var movement = true
-    @ObservedObject private var sessions = SessionSetup.shared
-    @ObservedObject private var mcp = MCPSetup.shared
     @State private var may = Prefs.agentsPause
     @State private var protected = Prefs.protected
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -90,10 +88,9 @@ struct SettingsView: View {
         case .watching:
             row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("never", "Never")]) }
         case .agents:
-            row("Session reporting", sessions.message.isEmpty ? "Add local hooks for Claude Code and Codex. Review new hooks in each client." : sessions.message) { SessionControls() }
             row("Let agents share this computer", "They see what's busy, claim room and bid for a turn.") { flip("Let agents share this computer", $share) }
-            row("MCP registration", mcp.summary) {
-                MCPControls(setup: mcp, sharing: share)
+            row("Agents and AI sources", "Connect individual clients, review permissions and manage usage reports.") {
+                Button("Connections") { model.showAgents(.connections) }.buttonStyle(PillButton())
             }
             row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
@@ -185,7 +182,7 @@ private struct UpdateButton: View {
     @ObservedObject var watch: Watch
     var body: some View {
         if watch.newer != nil {
-            Button(watch.installing ? "Verifying…" : "Install and restart", action: watch.installUpdate)
+            Button(watch.installing ? watch.updateTitle : "Install and restart", action: watch.installUpdate)
                 .buttonStyle(PillButton()).disabled(watch.installing)
         }
     }

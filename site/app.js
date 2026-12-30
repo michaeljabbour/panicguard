@@ -229,7 +229,7 @@ let openConsole = () => {};
   const aiButton = el('button.soft.ai-toggle', { onclick: () => expand('ai') },
     el('b', {}, 'AI pressure'), el('span', {}, aiMemory), el('span', {}, '81% context'));
   const pressure = el('div.readout', { id: 'demo-ai' }, contextMeter(), detected(),
-    el('p', {}, 'Claude Code needs approval. Codex has been quiet for 12 minutes.'),
+    el('p', {}, 'Codex · 78% left this week. Claude · 9% left in this five-hour window.'),
     el('button.soft', { onclick: () => openConsole('Agents') }, 'Open Agents overview →'));
   const details = { access: [accessButton, access], ai: [aiButton, pressure], heat: [gauges[3], heat] };
   const keyButton = el('button.soft', { onclick: () => { st.key = !st.key; render(); } }), kindButton = el('button.soft', { onclick: () => { st.kinds = !st.kinds; st.open = ''; render(); } });
@@ -458,6 +458,10 @@ let openConsole = () => {};
   const health = el('div.health', { hidden: true }, el('h3', {}, 'AI pressure'),
     el('p', {}, 'Sample data · ' + aiMemory + ' in detected apps · ', capacity),
     el('section.overview', {}, detected(), contextMeter()),
+    el('h3', {}, 'Subscriptions · remaining'),
+    el('div', {}, el('b', {}, 'Codex'), el('span', {}, '78% weekly'), el('span', {}, 'Coordinating · 2 live connections')),
+    el('div', {}, el('b', {}, 'Claude'), el('span', {}, '9% over 5 hours'), el('span', {}, 'Conserve · resets in 1 hour')),
+    el('div', {}, el('b', {}, 'Antigravity'), el('span', {}, 'No report'), el('span', {}, 'Ready for MCP registration')),
     el('h3', {}, 'Session and model activity'),
     ...[
       ['Claude Code', 'Needs approval', 'Waiting for permission to run a command'],

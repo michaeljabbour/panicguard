@@ -8,29 +8,21 @@ import SwiftUI
     @Published private(set) var report = ""
     @Published private(set) var profiles: [MCPProfile] = []
     @Published private(set) var inventoryError = ""
-    var summary: String {
-        if busy { return "Checking profiles…" }
-        if report.isEmpty { return "Connect existing profiles for bidding. Requires Python 3.11 or later." }
-        let lines = report.split(separator: "\n")
-        let count = lines.filter { $0.hasSuffix(" · Registered") }.count
-        if count == 0 && lines.count == 1 { return report }
-        if report.contains(" · Removed") { return "Removal complete. Review clients to check the remaining entries." }
-        return "\(count) of \(lines.count) profiles registered. Review clients for details and reload after changes."
-    }
-    enum Action { case inspect, register, remove, inventory }
+    enum Action { case inspect, register, withRule, remove, inventory }
 
     static var available: Bool {
         SessionSetup.available && Bundle.main.url(forResource: "connect-agents", withExtension: "py") != nil
     }
 
-    func run(_ action: Action) {
+    func run(_ action: Action, client: String? = nil) {
         guard !busy, Self.available, let binary = Bundle.main.executableURL,
               let script = Bundle.main.url(forResource: "connect-agents", withExtension: "py") else { return }
+        if let client, !profiles.contains(where: { $0.name == client }) { return }
         busy = true
         Task {
             if action != .inventory {
                 report = await Task.detached(priority: .utility) {
-                    Self.execute(action, script: script, binary: binary)
+                    Self.execute(action, script: script, binary: binary, client: client)
                 }.value
             }
             if action != .inspect {
@@ -41,12 +33,17 @@ import SwiftUI
                 profiles = rows ?? []
                 inventoryError = rows == nil ? result : ""
             }
+            if let client, report.contains("Registered") {
+                report += "\nReload " + client + " and approve the tools if prompted."
+            } else if let client, report.isEmpty || report == "No supported profiles found. Set up a client first, then refresh." {
+                report = "Reopen " + client + " and refresh its profile."
+            }
             busy = false
         }
     }
 
-    nonisolated static func execute(_ action: Action, script: URL, binary: URL) -> String {
-        if action == .register && (binary.path.hasPrefix("/Volumes/") || binary.path.contains("/AppTranslocation/")) {
+    nonisolated static func execute(_ action: Action, script: URL, binary: URL, client: String? = nil) -> String {
+        if (action == .register || action == .withRule) && (binary.path.hasPrefix("/Volumes/") || binary.path.contains("/AppTranslocation/")) {
             return "Move TheGuard to Applications and reopen it before registering."
         }
         let fm = FileManager.default
@@ -58,8 +55,10 @@ import SwiftUI
             let task = Process(), pipe = Pipe()
             task.executableURL = URL(fileURLWithPath: path)
             task.arguments = ["-I", "-B", script.path, "--binary", binary.path]
+            if let client { task.arguments? += ["--client", client] }
             if action == .inventory { task.arguments?.append("--inventory") }
-            if action == .register || action == .remove { task.arguments?.append("--apply") }
+            if action == .withRule { task.arguments?.append("--rule") }
+            if action == .register || action == .withRule || action == .remove { task.arguments?.append("--apply") }
             if action == .remove { task.arguments?.append("--remove") }
             task.standardOutput = pipe
             task.standardError = FileHandle.nullDevice
@@ -71,7 +70,7 @@ import SwiftUI
             let lines = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return lines.isEmpty ? "No supported profiles found. Set up a client first, then refresh." : lines
         }
-        return "Python 3.11 or later is required. Install Python and refresh."
+        return "Profile setup needs Python 3.9 or later. Codex needs 3.11."
     }
 }
 
@@ -79,17 +78,21 @@ struct MCPControls: View {
     @ObservedObject var setup: MCPSetup
     let sharing: Bool
     @State private var showing = false
+    @State private var rule = true
     @State private var confirmRemoval = false
 
     var body: some View {
-        Button("Review clients") { showing = true }
-            .buttonStyle(PillButton()).disabled(!MCPSetup.available)
+        Button("Manage all") { showing = true }
+            .buttonStyle(PillButton()).disabled(!MCPSetup.available || setup.busy)
             .sheet(isPresented: $showing) {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("MCP registration").font(.title2)
                     Text("Register TheGuard in the existing profiles below. Agents can claim memory, bid for turns, renew and release. This connection can’t pause apps or read history.")
                     Text(sharing ? "Reload each client and approve its tools if prompted. Registered means configured, not necessarily running." : "Sharing is off. Enable sharing in AI agents to offer resource tools.")
                         .foregroundStyle(.secondary)
+                    if setup.report.contains("Antigravity") || setup.busy {
+                        Toggle("Add a global rule for Antigravity to ask before heavy work", isOn: $rule)
+                    }
                     ScrollView {
                         Text(setup.busy ? "Checking profiles…" : setup.report)
                             .lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
@@ -97,11 +100,11 @@ struct MCPControls: View {
                     HStack {
                         Button("Refresh") { setup.run(.inspect) }
                         Button("Remove…") { confirmRemoval = true }
-                            .confirmationDialog("Remove matching TheGuard resource entries from all listed clients?", isPresented: $confirmRemoval) {
+                            .confirmationDialog("Remove matching entries and the unchanged Antigravity rule?", isPresented: $confirmRemoval) {
                                 Button("Remove entries", role: .destructive) { setup.run(.remove) }
                             }
                         Spacer()
-                        Button("Register all") { setup.run(.register) }.disabled(!sharing)
+                        Button("Register all") { setup.run(rule && setup.report.contains("Antigravity") ? .withRule : .register) }.disabled(!sharing)
                         Button("Done") { showing = false }.keyboardShortcut(.defaultAction)
                     }.disabled(setup.busy)
                 }.padding(24).frame(width: 480).onAppear { setup.run(.inspect) }

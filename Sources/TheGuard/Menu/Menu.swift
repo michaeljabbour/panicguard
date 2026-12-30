@@ -69,22 +69,17 @@ struct MenuBody: View {
                 readings.padding(.horizontal, 8).padding(.top, 6).zIndex(2)
             }
             if !state.wide {
-                button(.ai, SoftButton(full: true)) {
-                    HStack(spacing: 7) {
-                        Image(systemName: state.ai ? "chevron.left" : "waveform.path.ecg")
-                        Text(state.ai ? "Back to apps" : "AI pressure").fontWeight(.medium)
-                        Spacer()
-                        if !state.ai {
-                            let mb = watch.apps.filter { Privacy.isAI($0.name) }.reduce(0) { $0 + $1.memory_mb }
-                            Text(mb > 0 ? Words.size(UInt64(mb) << 20) : "Overview").foregroundStyle(p.quiet)
-                            if state.canExpand {
-                                Label("Large", systemImage: "sidebar.right").font(.system(size: 12, weight: .medium))
-                                    .padding(.horizontal, 8).frame(height: 26)
-                                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(p.edge) }
-                            } else { Image(systemName: "chevron.right").font(.caption) }
-                        }
-                    }.padding(.vertical, 3).frame(maxWidth: .infinity)
-                }.accessibilityHint(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) }).padding(.horizontal, 8).padding(.top, 6)
+                HStack(spacing: 4) {
+                    button(.ai, SoftButton(full: true, height: 44)) {
+                        if state.ai { Label("Back to apps", systemImage: "chevron.left").frame(maxWidth: .infinity, alignment: .leading) }
+                        else { MenuAIStatus(resources: watch.resources, demo: watch.demo, large: state.canExpand) }
+                    }.accessibilityHint(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) })
+                    if !state.ai {
+                        button(.connections, SoftButton(edge: true, height: 32)) { Image(systemName: "link") }
+                            .accessibilityLabel(state.says(.connections)).help("Connect agent apps and usage sources")
+                            .padding(.trailing, 6)
+                    }
+                }.background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 8).padding(.top, 6)
             }
             if state.ai {
                 PressureMenu(watch: watch).padding(.horizontal, 16)
@@ -95,9 +90,15 @@ struct MenuBody: View {
                 if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
                 scrolling(rows).zIndex(1)
             }
-            if let v = watch.newer { button(.update) { Label(watch.installing ? "Verifying update…" : "Install \(v) and restart", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
-            button(.feedback) { Text("Report an issue or suggest an idea") }
-                .buttonStyle(SoftButton()).font(.system(size: 12)).padding(.leading, 8)
+            HStack(spacing: 0) {
+                button(.feedback) { Label(watch.newer == nil ? "Report an issue" : "Feedback", systemImage: "bubble.left") }
+                    .accessibilityLabel(state.says(.feedback))
+                Spacer(minLength: 0)
+                button(.update) {
+                    Label(watch.updateTitle, systemImage: watch.newer != nil ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath")
+                }.accessibilityLabel(watch.updateTitle + ", installed version " + Watch.version).help("TheGuard " + Watch.version + " · Check GitHub for a stable release")
+                    .disabled(watch.checkingVersion || watch.installing)
+            }.padding(.horizontal, 7).font(.system(size: 12))
             footer.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 9)
         }.font(.system(size: 13)).animation(settle, value: state.key).animation(settle, value: state.day)
     }
@@ -258,7 +259,7 @@ struct MenuBody: View {
     // MARK: the list
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0))
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 375 - (state.day ? 220 : 0) - (state.key ? 115 : 0))
         let height = state.grouped && !state.wide ? min(room, 236) : room
         if h > height { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: height).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }

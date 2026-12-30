@@ -10,7 +10,7 @@ python3 -m http.server 8000 --directory site
 
 Then open <http://localhost:8000>. Opening `index.html` straight from the folder works too.
 
-The roadmap section uses sample data from the Mac snapshot tool in `access.png`. Run `gh api repos/michaeljabbour/theguard/releases/latest | python3 scripts/build-site.py dist/site` to preview the page with public download buttons. The build labels 0.5.4 as a preview until a stable release reaches that version. Unsigned Windows artifacts stay off the homepage.
+The roadmap section uses sample data from the Mac snapshot tool in `access.png`. Run `gh api repos/michaeljabbour/theguard/releases/latest | python3 scripts/build-site.py dist/site` to preview the page with public download buttons. The build labels 0.6.0 as a preview until a stable release reaches that version. Unsigned Windows artifacts stay off the homepage.
 
 ## Check the demos
 

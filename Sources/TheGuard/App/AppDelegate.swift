@@ -25,13 +25,15 @@ import SwiftUI
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
         saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
-        accessBadge = w.$access.combineLatest(w.$privacyWorks).map { access, works in
-            works ? MenuState.activeNames(access).count : 0
-        }.removeDuplicates().sink { [weak i] count in
-            i?.button?.imagePosition = count > 0 ? .imageLeading : .imageOnly
+        accessBadge = Publishers.CombineLatest4(w.$access, w.$privacyWorks, w.$agents, w.$newer).map { access, works, agents, newer in
+            let count = works ? MenuState.activeNames(access).count : 0
+            let claims = agents.sharing ? agents.turns.count : 0
+            return MenuState.badge(active: count, claims: claims, update: newer != nil)
+        }.removeDuplicates().sink { [weak i] badge in
+            i?.button?.imagePosition = badge.title.isEmpty ? .imageOnly : .imageLeading
             i?.button?.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            i?.button?.title = count > 0 ? " " + String(count) : ""
-            i?.button?.setAccessibilityValue(count > 0 ? "Active apps, " + String(count) : "")
+            i?.button?.title = badge.title
+            i?.button?.setAccessibilityValue(badge.spoken)
         }
         let p = MarkPainter(i.button)
         icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, h, a in Mark.of(l, paused: !h.isEmpty, watched: a.contains { [.camera, .microphone, .screen].contains($0.uses) }) }.removeDuplicates().sink { p.show($0) }
@@ -129,6 +131,10 @@ import SwiftUI
             var t = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+        }
+        Self.watch.openAgentSettings = { [weak self] in
+            self?.openConsole(.settings)
+            self?.model?.section = .agents
         }
         Self.watch.openAgents = { [weak self] page in
             self?.menu.performClose(nil)

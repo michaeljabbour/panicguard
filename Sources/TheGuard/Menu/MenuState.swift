@@ -67,6 +67,11 @@ struct Facts: Equatable {
     nonisolated static func activeNames(_ access: [Access]) -> [String] {
         Set(access.filter { $0.uses != .keyboard }.map(\.app)).sorted()
     }
+    struct Badge: Equatable { let title, spoken: String }
+    nonisolated static func badge(active: Int, claims: Int, update: Bool) -> Badge {
+        let title = (active > 0 ? " " + String(active) : "") + (claims > 0 ? " AI " + String(claims) : "") + (update ? " ↑" : "")
+        return Badge(title: title, spoken: "Active apps, \(active). Agent claims, \(claims)." + (update ? " Update available." : ""))
+    }
     var active: [String] { watch.privacyWorks ? Self.activeNames(watch.access) : [] }
     var accessTitle: String {
         guard watch.privacyWorks else { return "Access unavailable" }
@@ -164,7 +169,7 @@ struct Facts: Equatable {
         case .agents: watch.openAgents(.health)
         case .connections: watch.openAgents(.connections)
         case .feedback: watch.feedback.beginAtMenu()
-        case .update: watch.installUpdate()
+        case .update: watch.updateFromMenu()
         case .console: watch.openConsole()
         case .snooze: watch.snooze(!snoozed)
         case .sound: LineSound.turn(!LineSound.on); objectWillChange.send()
@@ -275,12 +280,12 @@ struct Facts: Equatable {
         if ai {
             s += [.ai, .connections, .agents]
         } else {
-            if !wide { s.append(.ai) }
+            if !wide { s += [.ai, .connections] }
             s += [.key, .kinds]
             s += rows().map(\.spot)
             if wide { s += [.ai, .connections, .agents] }
         }
-        if watch.newer != nil { s.append(.update) }
+        s.append(.update)
         s += [.feedback, .console, .snooze, .sound, .settings, .quit]
         return s
     }
@@ -317,10 +322,10 @@ struct Facts: Equatable {
         case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: return accessTitle + ", " + sentence(shown)
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
         case .ai: return wide ? "Small menu" : ai ? "Back to apps" : canExpand ? "Large menu with AI pressure" : "AI pressure"
-        case .connections: return "Open MCP connections"
+        case .connections: return "Open agent connections and AI sources"
         case .agents: return "Open Agents overview"
         case .feedback: return "Report an issue or suggest an idea"
-        case .update: return "Install update and restart"
+        case .update: return watch.updateTitle
         case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .sound: return "Strings sound when you touch them, \(LineSound.on ? "on" : "off")"; case .settings: return "Settings"; case .quit: return "Quit"
         }
     }

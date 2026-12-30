@@ -28,6 +28,8 @@ swift run TheGuard --snapshot .scratch/shots
 
 `.scratch/` is ignored by git. To keep a test copy away from your own records, set `THEGUARD_FOLDER` to a full path, and on the Mac build with `BUNDLE_ID` set too. [How it's built](docs/ARCHITECTURE.md#how-its-checked) says what each covers.
 
+After building a Mac bundle, run `python3 -B scripts/check-capacity.py dist/TheGuard.app` with Python 3.11 or later. It signs a temporary copy under a separate bundle ID and exercises registration, bids and command outcomes using a disposable profile.
+
 ## Where to make a change
 
 | To change | Look in |
@@ -45,7 +47,7 @@ If a rule or a sentence exists on both sides, change both.
 
 - **A test that fails without it.** Never remove a test or a signal to make something pass.
 - **Plain words.** [Design](docs/DESIGN.md) says how TheGuard speaks and looks.
-- **No new dependency** in the Mac app, no new permission, and no new use of the internet. The only two are asking GitHub for a new version and for what came of your reports. Tests never reach the real GitHub.
+- **No new dependency** in the Mac app, no new permission, and no new use of the internet. The app checks GitHub for updates and reports. Optional usage collectors may invoke a signed-in provider CLI only when the user requests or enables that source. Tests use local fixtures for both.
 - **Invented data only.** No real app lists, crash reports or names in tests, pictures or documents.
 
 GitHub runs the tests on all three systems for every pull request.

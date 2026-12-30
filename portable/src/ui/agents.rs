@@ -84,7 +84,7 @@ impl Ui {
 impl Ui {
     fn health_view(&mut self, ui: &mut Egui, body: Rect, a: &AgentsState) {
         if self.agents.health.as_ref().is_none_or(|(t,_)| t.elapsed().as_secs() >= 5) {
-            self.agents.health = Some((std::time::Instant::now(), crate::health::read().unwrap_or_default()));
+            self.agents.health = Some((std::time::Instant::now(), crate::budgets::summary(crate::now()).into_iter().chain(crate::health::read().unwrap_or_default()).collect()));
         }
         let rows = &self.agents.health.as_ref().unwrap().1;
         ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink2(vec2(40., 8.))), |ui| {

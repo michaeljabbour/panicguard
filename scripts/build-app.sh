@@ -4,12 +4,12 @@
 # shellcheck disable=SC2086  # the FLAGS are meant to split into words
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${VERSION:-0.5.4}"; APP=dist/TheGuard.app
+VERSION="${VERSION:-0.6.0}"; APP=dist/TheGuard.app
 swift build -c release ${SWIFT_FLAGS:-}
 BIN="$(swift build -c release ${SWIFT_FLAGS:-} --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TheGuard"; cp -R sounds/mac "$APP/Contents/Resources/sounds"
-cp scripts/connect-agents.py integrations/{health,setup_sessions}.py "$APP/Contents/Resources/"
+cp scripts/connect-agents.py integrations/{health,budgets,setup_sessions}.py "$APP/Contents/Resources/"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; SET="$WORK/AppIcon.iconset"; mkdir -p "$SET"
 "$BIN" --icon "$SET/full.png"
 for s in 16 32 128 256 512; do

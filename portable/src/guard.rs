@@ -282,10 +282,17 @@ impl Guard {
             "hello" => json!({"ok": true}), "status" => self.core().book.public(t),
             "send_feedback" | "feedback_status" => { let (who, total) = { let c = self.core(); (c.book.agents.get(&k).map_or(name, |a| a.name.clone()), c.book.mem.total) }; crate::feedback::received(q, &who, total, t) }
             "claim" => { let uses = match &q["uses"] { Value::Array(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
-                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid: n("bid").min(100) as u32, why: q["why"].as_str().unwrap_or("").into() }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.claim(k, &a, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
+                let mut bid = n("bid").min(100) as u32;
+                let advice = if self.core().set.share_advice && q["provider"].is_string() { crate::budgets::advice(q, bid, t) } else { Value::Null };
+                if q["preview"] == true { return json!({"answer":"preview","advice":advice}) }
+                if self.core().set.adjust_bids && !advice.is_null() {
+                    if advice["status"] == "defer" { return json!({"answer":"defer","advice":advice}) }
+                    bid = advice["suggested_bid"].as_u64().unwrap_or(bid as u64) as u32;
+                }
+                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid, why: q["why"].as_str().unwrap_or("").into() }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let mut r = c.book.claim(k, &a, t); if !advice.is_null() { r["advice"] = advice } if !ran && r["answer"] == "go" { c.begin(k) } r }
             "renew" => { let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.renew(k, id, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
-            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.release(k, id, t); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
-                for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} finished, and let {app} go.")); self.freed(&app, &format!("{n} is done with the memory it needed.")) } } r }
+            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.finish(k, id, t, q["outcome"].as_str()); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
+                for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} released its claim and let {app} go.")); self.freed(&app, &format!("{n} is done with the memory it needed.")) } } r }
             "pause" | "resume" => { let root = if program == "?" { family::stays(pid, &table).unwrap_or(root) } else { self.core().fam.root(k).unwrap_or(root) }; self.wants(call == "pause", (k, root, name, program), pid, &table, q) } _ => json!({"answer": "none", "ok": false, "status": "invalid", "message": "No such request."}),
         }; self.nudge(); self.publish(); r
     }

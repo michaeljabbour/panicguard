@@ -351,16 +351,19 @@ fn tools() -> Value {
     let tool = |n: &str, d: &str, p: Value, need: Value, reads: bool| json!({"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": need, "additionalProperties": false},
         "annotations": {"readOnlyHint": reads, "destructiveHint": false, "openWorldHint": false}});
     let app = json!({"app": {"type": "string", "description": "Exact name from mac_status."}, "reason": {"type": "string", "description": "One short sentence. The person sees it."}}); let id = json!({"claim": {"type": "integer", "description": "The number `claim` gave you."}});
+    let mut end = id.clone();
+    end["outcome"] = json!({"type":"string","enum":["succeeded","failed","cancelled"]});
     json!([
         tool("mac_status", "Memory, processor, who is using the camera or microphone, the busiest apps, and what other agents have claimed, with red/amber/green. Works on every system despite the name. Check this before starting heavy work such as builds, renders or local models.", json!({"limit": {"type": "integer", "minimum": 1, "maximum": 50}}), json!([]), true),
         tool("mac_reports", "Recent app and system crash reports.", json!({"days": {"type": "integer", "minimum": 1, "maximum": 30}}), json!([]), true),
         tool("mac_history", "Readings over time from the local record. m, c, g are percent of memory, processor and graphics; a is the biggest apps in MB.", json!({"hours": {"type": "number", "minimum": 0.1, "maximum": 72}}), json!([]), true),
         tool("claim", "Ask for room before heavy work. Answers go, wait or too_big. Start only on go, stay within the mb it gives you, and call renew every 30 seconds. After wait, keep calling renew: it says go when it's your turn.", json!({
+            "provider":{"type":"string","enum":["Codex","Claude","Gemini","Copilot","Antigravity"]},"slot":{"type":"string","enum":["default","personal","work"]},"bucket":{"type":"string"},"preview":{"type":"boolean"},
             "mb": {"type": "integer", "minimum": 1, "description": "Memory you need, in MB."}, "least_mb": {"type": "integer", "minimum": 1, "description": "The least you could manage."}, "minutes": {"type": "integer", "minimum": 1, "maximum": 240, "description": "About how long."},
             "uses": {"type": "array", "items": {"type": "string"}, "maxItems": 4, "description": "Tools you need to yourself, by plain name, such as simulator."}, "bid": {"type": "integer", "minimum": 0, "maximum": 100, "description": "How much it matters now. You have 100 points an hour, and the winner pays the best bid left waiting."},
             "why": {"type": "string", "description": "One short sentence, without paths or file names. The person and other agents see it."}}), json!(["mb", "why"]), false),
         tool("renew", "Say you're still working or waiting, every 30 seconds. Answers go, wait, use_less or stop: do what it says. A claim not renewed for 90 seconds ends.", id.clone(), json!(["claim"]), false),
-        tool("release", "Give the room back when you finish.", id, json!(["claim"]), false),
+        tool("release", "Give the room back when you finish.", end, json!(["claim"]), false),
         tool("pause_app", "Freeze an app the person isn't using, if your work needs its memory. The person is told at once, or asked first if they prefer, which can take two minutes. Its connections may drop while it's paused.", app.clone(), json!(["app", "reason"]), false),
         tool("resume_app", "Let an app you paused carry on.", app, json!(["app", "reason"]), false),
         tool("send_feedback", "Report a problem with TheGuard itself, an idea for it, or a question about it. You only write it. A person reads it, may change it, and sends it to the public GitHub page or doesn't. Leave out names, paths and anything private. The answer is 'asked' and a code to follow it with.", json!({
@@ -416,7 +419,7 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
     let say = |v: Value, bad: bool| json!({"content": [{"type": "text", "text": v.to_string()}], "isError": bad});
     let r = match m["method"].as_str().unwrap_or("") {
         "initialize" => { if !resources { greet(true); }      // so its work is known from the start. It's fine if nobody is there
-            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB and include a priority bid from 0 to 100. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion." } else { include_str!("agent-prompt.txt") }}) }
+            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB and include a priority bid from 0 to 100. Wait for go, renew every 30 seconds, follow reductions or stop, and release with outcome succeeded, failed or cancelled. Use claim with preview true before model work, name the billing provider and respect defer. Ask before switching or spending extra." } else { include_str!("agent-prompt.txt") }}) }
         "ping" => json!({}),
         "tools/list" if resources => json!({"tools":tools().as_array().unwrap().iter().filter(|t| matches!(t["name"].as_str(),Some("claim"|"renew"|"release"))).collect::<Vec<_>>() }),
         "tools/call" if resources && !matches!(name,"claim"|"renew"|"release") => return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"No such resource tool."}})),
@@ -429,7 +432,7 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
             "pause_app" | "resume_app" => { let r = request(name == "pause_app", a); let bad = r["ok"] != true; say(r, bad) }
             "send_feedback" | "feedback_status" => { let r = about_us(if name == "send_feedback" { json!({"call": name, "kind": a["kind"], "text": a["text"]}) } else { json!({"call": name}) }); let bad = r["ok"] != true; say(r, bad) }
             "claim" | "renew" | "release" => {
-                let mut q = json!({"call": name}); for k in ["mb", "least_mb", "minutes", "uses", "bid", "why", "claim"] { if let Some(v) = a.get(k) { q[k] = v.clone() } }
+                let mut q = json!({"call": name}); for k in ["mb", "least_mb", "minutes", "uses", "bid", "why", "claim", "provider", "slot", "bucket", "preview", "outcome"] { if let Some(v) = a.get(k) { q[k] = v.clone() } }
                 let r = match line::send(&q, 10) { None => json!({"answer": "none", "status": "not_running", "message": NOT_RUNNING}), Some(Value::Null) => json!({"answer": "none", "status": "no_answer", "message": "TheGuard didn't answer. Try again in a few seconds."}), Some(r) => r }; let bad = r["answer"] == "none"; say(r, bad)
             }
             _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool."}})),
@@ -507,3 +510,4 @@ fn main() {
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true, kept: false }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
 }
 mod health;
+mod budgets;

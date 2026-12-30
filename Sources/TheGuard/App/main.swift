@@ -20,20 +20,28 @@ MainActor.assumeIsolated {
     let every = CommandLine.arguments, cut = every.firstIndex(of: "--") ?? every.count, args = Array(every[..<cut]), command = Array(every.dropFirst(cut + 1))
     func value(_ f: String) -> String? { args.firstIndex(of: f).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil } }
     if args.contains("--help") {
-        print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp-resources     share only claim, renew and release\n  --mcp               speak Model Context Protocol, for AI agents\n  --claim <mb> [--least mb] [--minutes n] [--uses a,b] [--bid 0-100] [--reason why] [-- command]\n                      claim memory for heavy work; with a command, wait, run it and give it back\n  --renew <claim>, --release <claim>\n  --turns             who has claimed what\n  --feedback <text>   report a problem with TheGuard for a person to read and send (--kind problem|idea|question)\n  --feedback-status   what came of reports; add --json for programs\n  --drill             try every known trick on the alarms, with real programs\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds (--only menu|coming|agents|console)\n  --icon <file.png>   save the app icon"); exit(0)
+        print("TheGuard\n  --status            one reading, then exit\n  --json              the same for programs, with every app (add --reports for reports)\n  --pause <app>       ask to pause an app; --resume <app> to undo; --reason <why>\n  --mcp-resources     share only claim, renew and release\n  --mcp               speak Model Context Protocol, for AI agents\n  --claim <mb> [--least mb] [--minutes n] [--uses a,b] [--bid 0-100] [--reason why] [--provider name] [--bucket group] [--slot name] [--preview] [-- command]\n                      claim memory for heavy work; with a command, wait, run it and give it back\n  --renew <claim>, --release <claim> [--outcome succeeded|failed|cancelled]\n  --turns             who has claimed what\n  --feedback <text>   report a problem with TheGuard for a person to read and send (--kind problem|idea|question)\n  --feedback-status   what came of reports; add --json for programs\n  --drill             try every known trick on the alarms, with real programs\n  --console           open the console window\n  --reports           explain this week's crash reports\n  --report [hours]    what this Mac has been doing\n  --export [hours]    the same as raw data, app names removed (--with-names keeps them)\n  --open-at-login on|off\n  --demo [name|all]   show made-up alerts: \(Studio.names.joined(separator: ", "))\n  --rehearse <folder> test the live alert window by itself\n  --snapshot <folder> save pictures of every screen, and the sounds (--only menu|coming|agents|console)\n  --icon <file.png>   save the app icon"); exit(0)
     }
     StudioAgents.handle(args)
     let direct = DirectBackend()
     if args.contains("--mcp") || args.contains("--mcp-resources") {
         setvbuf(stdout, nil, _IOLBF, 0); let s = AgentServer(direct, sharing: { Prefs.agentsShare }, resourcesOnly: args.contains("--mcp-resources"))
-        var client: String?, marker: URL?
+        var client: String?, marker: URL?, activity = MCPActivity()
         while let line = readLine() {
             if line.isEmpty { continue }
             let result = s.handle(line, onInitialize: { client = MCPConnection.client($0) }, onReady: {
                 guard marker == nil, let client else { return }
                 marker = MCPConnection(name: client, scope: args.contains("--mcp-resources") ? "Resources" : "Full tools").mark()
             })
-            if let result { print(result) }
+            if let result {
+                if let marker, result.utf8.count < 16384, line.utf8.count < 65536,
+                   let request = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                   let params = request["params"] as? [String: Any], let tool = params["name"] as? String,
+                   ["claim","renew","release"].contains(tool) {
+                    activity.observe(result, renewing: tool == "renew", marker: marker, now: Int(Date().timeIntervalSince1970))
+                }
+                print(result)
+            }
         }
         if let marker { unlink(marker.path) }
         exit(0)
@@ -46,11 +54,12 @@ MainActor.assumeIsolated {
     if let mb = value("--claim").flatMap(Int.init), mb > 0 {
         var q = Line.Request(verb: "claim", reason: value("--reason") ?? ""); q.mb = mb; q.least_mb = value("--least").flatMap(Int.init); q.minutes = value("--minutes").flatMap(Double.init); q.bid = value("--bid").flatMap(Int.init)
         q.uses = value("--uses").map { $0.split(separator: ",").map(String.init) }
-        if !command.isEmpty { exit(direct.run(command, q)) }
-        let r = direct.turn(q); print(r.turn.map { AgentServer.json($0) } ?? r.message); exit(r.turn?.answer == "go" ? 0 : 1)
+        q.provider = value("--provider"); q.slot = value("--slot"); q.bucket = value("--bucket"); q.preview = args.contains("--preview")
+        if !command.isEmpty && q.preview != true { exit(direct.run(command, q)) }
+        let r = direct.turn(q); print(r.turn.map { AgentServer.json($0) } ?? r.message); exit(["go","preview"].contains(r.turn?.answer ?? "") ? 0 : 1)
     }
     for v in ["renew", "release"] { if let id = value("--" + v).flatMap(UInt32.init) {
-        var q = Line.Request(verb: v, reason: value("--reason") ?? ""); q.claim = id; let r = direct.turn(q); print(r.turn.map { AgentServer.json($0) } ?? r.message); exit(["go", "wait", "released"].contains(r.turn?.answer) ? 0 : 1)
+        var q = Line.Request(verb: v, reason: value("--reason") ?? ""); q.claim = id; q.outcome = value("--outcome"); let r = direct.turn(q); print(r.turn.map { AgentServer.json($0) } ?? r.message); exit(["go", "wait", "released"].contains(r.turn?.answer) ? 0 : 1)
     } }
     if args.contains("--turns") { let r = direct.turn(.init(verb: "turns")); print(AgentServer.json(r, pretty: true)); exit(r.ok ? 0 : 1) }
     if args.contains("--feedback-status") {

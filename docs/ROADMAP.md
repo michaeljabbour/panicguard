@@ -88,6 +88,19 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Keep portable recovery records when a program cannot resume or a saved record needs review.
 - [x] Reuse Cargo builds and run focused checks for documentation and website pull requests.
 
+## 0.6.0 release candidate
+
+- [x] Open Connections from Now, the small or large menu and Settings.
+- [x] Authorize or disconnect individual clients, usage sources and session hooks. Import local quota files and preserve custom profiles.
+- [x] Show current AI activity in Now and the compact menu. Keep manual update checks visible.
+
+- [x] Register Antigravity separately from Gemini CLI and optionally add coordination guidance.
+- [x] Distinguish live connections, participation and recent renewals on Mac.
+- [x] Show subscription windows, freshness, forecasts and history separately from context on Mac.
+- [x] Support quota advice, optional bid reductions, deferral and owner-selected alternatives.
+- [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
+- [x] Separate a released claim from reported success, failure, cancellation and expiration.
+
 ## Release and validation work
 
 - [ ] Verify client reload, approval and competing claims across supported clients.

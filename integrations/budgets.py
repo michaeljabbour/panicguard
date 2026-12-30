@@ -1,0 +1,267 @@
+"""Local quota snapshots. Only refresh subcommands contact provider CLIs."""
+import argparse
+import contextlib
+from datetime import datetime, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = Path.home() / ".theguard-health"
+SOURCES = ("Claude", "Codex", "Antigravity", "Gemini", "Copilot")
+SLOTS = ("default", "personal", "work")
+MAX = 1024 * 1024
+
+
+def number(n, high=10**12):
+    return type(n) in (float, int) and 0 <= n <= high and math.isfinite(n)
+
+
+def epoch(n):
+    if isinstance(n, str):
+        try:
+            d = datetime.fromisoformat(n.replace("Z", "+00:00"))
+            if d.tzinfo:
+                n = d.timestamp()
+        except (ValueError, OverflowError, OSError):
+            return None
+    return int(n) if number(n, 4102444800) and n else None
+
+
+def bucket(key):
+    # Avoid storing arbitrary model names, labels or account identifiers.
+    key = str(key).lower()
+    if re.fullmatch(r"(?:codex|gemini|claude|gpt|partner|default|code_review|copilot|credits|spend)(?:[-_](?:weekly|daily|5h|7d|pro|flash|spark|review|models|hourly|monthly)){0,3}", key):
+        return key
+    return "pool-" + hashlib.sha256(key.encode()).hexdigest()[:10]
+
+
+def normalize(source, data, now, slot="default"):
+    if source == "Antigravity":
+        # Accept structured CLI envelopes as well as the direct status-line map.
+        if isinstance(data, dict) and not {"quota","quotas","buckets"}.intersection(data):
+            data = data.get("result", data.get("response", data))
+            if isinstance(data, str):
+                try:
+                    data = json.loads(data)
+                except ValueError:
+                    return []
+        if isinstance(data, list):
+            data = {"buckets": data}
+    if source not in SOURCES or slot not in SLOTS or not isinstance(data, dict):
+        return []
+    result = {}
+
+    def add(key, window, remaining, reset=None, amount=None, spent=None):
+        if not number(window, 525600) or not any((number(remaining, 100), number(amount), number(spent))):
+            return
+        if reset is not None and epoch(reset) is None:
+            return
+        reset = epoch(reset)
+        if reset and reset <= now:
+            return
+        key = bucket(key)
+        row = dict(provider=source, slot=slot, bucket=key, minutes=int(window), seen=now)
+        for k, v in (("remaining", remaining), ("reset", reset), ("amount", amount), ("spent", spent)):
+            if number(v, 100 if k == "remaining" else 10**12):
+                row[k] = v
+        result[key, int(window)] = row
+
+    if source == "Claude":
+        limits = data.get("rate_limits") or {}
+        for name, minutes in (("five_hour", 300), ("seven_day", 10080), ("spend_limit", 0)):
+            w = limits.get(name) or {}
+            used = w.get("used_percentage")
+            if number(used, 100):
+                add("spend" if not minutes else "claude", minutes, 100-used, w.get("resets_at"))
+    elif source == "Codex":
+        payload = data.get("params") or data.get("result") or data
+        one = payload.get("rateLimits") or {}
+        groups = payload.get("rateLimitsByLimitId") or {one.get("limitId") or "codex": one}
+        for key, group in groups.items():
+            for name in ("primary", "secondary"):
+                w = (group or {}).get(name) or {}
+                used = w.get("usedPercent")
+                if number(used, 100):
+                    add(key, w.get("windowDurationMins") or 0, 100-used, w.get("resetsAt"))
+    elif source == "Copilot" and "usageItems" in data:
+        # Gross consumption alone cannot establish a plan balance.
+        rows = [i.get("grossQuantity") for i in data["usageItems"]
+                if i.get("unitType") == "ai-credits" and i.get("product") == "Copilot AI Credits"]
+        if rows and all(number(n) for n in rows):
+            add("credits", 0, None, spent=sum(rows))
+    else:
+        pools = data.get("quota") or data.get("quotas") or data.get("buckets") or {}
+        if isinstance(pools, list):
+            pools = {w.get("bucketId") or w.get("bucket_id") or w.get("modelId") or str(i): w
+                     for i, w in enumerate(pools) if isinstance(w, dict)}
+        for key, w in pools.items():
+            if not isinstance(w, dict) or w.get("disabled"):
+                continue
+            fraction = w.get("remaining_fraction", w.get("remainingFraction"))
+            remaining = fraction*100 if number(fraction, 1) else w.get("remaining_percent")
+            reset = w.get("reset_time") or w.get("resetTime")
+            if not reset and number(w.get("reset_in_seconds")):
+                reset = now + w["reset_in_seconds"]
+            minutes = w.get("minutes", 10080 if key.endswith(("-weekly", "-7d")) else
+                            300 if key.endswith("-5h") else 1440 if key.endswith("-daily") else 0)
+            # A group can have both a weekly and a five-hour window.
+            group = re.sub(r"-(weekly|daily|5h|7d)$", "", key) if minutes else key
+            amount = w.get("remaining_amount", w.get("remainingAmount"))
+            # A positive count gives no denominator. Zero remaining is exhausted.
+            if remaining is None and number(amount) and amount == 0:
+                remaining = 0
+            add(group, minutes, remaining, reset, amount)
+    return list(result.values())[:48]
+
+
+def save(root, rows, now):
+    if not rows:
+        return
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path = root / "budgets.db"
+    if root.is_symlink() or path.is_symlink():
+        raise ValueError("unsafe location")
+    with contextlib.closing(sqlite3.connect(path, timeout=1)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("CREATE TABLE IF NOT EXISTS samples (pool TEXT, seen INTEGER, data TEXT, PRIMARY KEY(pool,seen))")
+        db.execute("DELETE FROM samples WHERE seen < ? OR seen > ?", (now-604800, now+60))
+        for r in rows:
+            key = "/".join(str(r[k]) for k in ("provider", "slot", "bucket", "minutes"))
+            db.execute("DELETE FROM samples WHERE pool=? AND seen BETWEEN ? AND ?", (key, now//300*300, now))
+            db.execute("INSERT INTO samples VALUES(?,?,?)", (key, now, json.dumps(r)))
+        db.execute("DELETE FROM samples WHERE rowid IN (SELECT rowid FROM samples ORDER BY seen DESC LIMIT -1 OFFSET 16384)")
+        export = {}
+        for key, stamp, raw in db.execute("SELECT pool, seen, data FROM samples ORDER BY seen DESC"):
+            if key not in export:
+                if len(export) >= 96:
+                    continue
+                export[key] = json.loads(raw)
+                export[key]["history"] = []
+            top = export[key]
+            if stamp < top["seen"] and len(top["history"]) < 24 and "remaining" in top:
+                old = json.loads(raw)
+                if old.get("reset") != top.get("reset") or "remaining" not in old:
+                    continue
+                history = top["history"]
+                if stamp <= (history[-1][0] if history else top["seen"])-600:
+                    history.append([stamp, old["remaining"]])
+        with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as f:
+            json.dump(list(export.values()), f, allow_nan=False)
+        try:
+            os.replace(f.name, root / "budgets.json")
+            db.commit()
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def ingest(source, payload, root=ROOT, slot="default"):
+    now = int(time.time())
+    rows = normalize(source, payload, now, slot)
+    save(root, rows, now)
+    return len(rows)
+
+
+def executable(name):
+    for base in (Path.home()/".local/bin", Path.home()/".antigravity/bin",
+                 Path("/opt/homebrew/bin"), Path("/usr/local/bin")):
+        file = base / name
+        if file.is_file() and os.access(file, os.X_OK):
+            return str(file)
+    raise FileNotFoundError(name)
+
+
+def codex():
+    # One private stdio child. Never attach to or terminate an existing server.
+    import queue
+    import threading
+    replies = queue.Queue(4)
+    with subprocess.Popen([executable("codex"), "app-server", "--listen", "stdio://"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL, cwd=Path.home()) as child:
+        def read():
+            try:
+                for _ in range(128):
+                    raw = child.stdout.readline(MAX+1)
+                    if not raw or len(raw) > MAX:
+                        break
+                    msg = json.loads(raw)
+                    if msg.get("id") in (1, 2) and "method" not in msg:
+                        replies.put_nowait(msg)
+                        if msg["id"] == 2:
+                            return
+            except (OSError, ValueError, AttributeError, queue.Full):
+                pass
+
+        def send(request):
+            child.stdin.write((json.dumps(dict(jsonrpc="2.0", **request))+"\n").encode())
+            child.stdin.flush()
+            if "id" in request:
+                try:
+                    r = replies.get(timeout=8)
+                except queue.Empty:
+                    raise TimeoutError()
+                if r.get("id") != request["id"] or not isinstance(r.get("result"), dict):
+                    raise ValueError("unavailable")
+                return r["result"]
+
+        try:
+            threading.Thread(target=read, daemon=True).start()
+            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.0"), capabilities={})))
+            send(dict(method="initialized"))
+            return send(dict(id=2, method="account/rateLimits/read"))
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                child.kill()
+
+
+def fetch(source):
+    if source == "Codex":
+        return codex()
+    args = [executable("agy"), "usage", "--json"] if source == "Antigravity" else [
+        executable("gh"), "api", "--hostname", "github.com",
+        "/users/{owner}/settings/billing/ai_credit/usage"]
+    if source == "Copilot":
+        # gh's {owner} refers to a repository, never the account we want.
+        login = subprocess.check_output([args[0], "api", "--hostname", "github.com", "user", "--jq", ".login"],
+                                        stderr=subprocess.DEVNULL, timeout=8, cwd=Path.home()).decode().strip()
+        if not re.fullmatch("[a-zA-Z0-9_-]{1,100}", login):
+            raise ValueError("account")
+        args[-1] = args[-1].replace("{owner}", login) + datetime.now(timezone.utc).strftime("?year=%Y&month=%m")
+    raw = subprocess.check_output(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL, env=dict(os.environ, GH_PROMPT_DISABLED="1"))
+    return json.loads(raw) if len(raw) <= MAX else {}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", choices=SOURCES)
+    parser.add_argument("--refresh", action="store_true", help="contact a signed-in provider via its installed CLI")
+    parser.add_argument("--slot", choices=SLOTS, default="default")
+    args = parser.parse_args()
+    try:
+        if args.refresh and args.source not in ("Codex", "Antigravity", "Copilot"):
+            parser.error("use a forwarded usage report for this provider")
+        payload = fetch(args.source) if args.refresh else json.loads(sys.stdin.buffer.read(MAX+1))
+        count = ingest(args.source, payload, slot=args.slot)
+        print("Updated" if count else "No supported quota reported")
+        return 0 if count else 1
+    except FileNotFoundError:
+        print("CLI unavailable")
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
+        print("Unavailable. Check sign-in and permissions.")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

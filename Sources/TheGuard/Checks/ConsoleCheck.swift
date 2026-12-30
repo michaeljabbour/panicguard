@@ -39,6 +39,10 @@ import TheGuardCore
 
         // C1
         let free = parts().first { $0.value.contains("free of") || $0.name.contains("free of") }; say("now: says how much is free", (free.map { $0.name + $0.value } ?? "").contains("46 GB"), "\(String(describing: free))")
+        say("now: opens agent connections", await press("console.connections") && m.tab == .agents && m.agentPage == .connections)
+        m.tab = .now; await wait(0.5)
+        say("now: opens AI activity", await press("console.activity") && m.tab == .agents && m.agentPage == .health)
+        m.tab = .now; await wait(0.5)
         // C2, and the action table's rows for a bundle and the record
         let bundle = part("Music"); say("bundle: offers everything without a mouse", bundle.map { Set(["Pause", "Show in Finder", "Never pause it", "Quit it…"]).isSubset(of: offers($0)) } ?? false, "\(bundle?.actions ?? [])")
         say("bundle: a protected one offers no pause", part("Terminal").map { !offers($0).contains("Pause") } ?? false)

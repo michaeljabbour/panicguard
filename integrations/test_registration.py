@@ -113,3 +113,56 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(rows["Gemini CLI"]["status"], "Check profile")
         self.assertEqual(rows["Qwen Code"]["status"], "Ready")
         self.assertEqual(before, [f.read_bytes() for f in files])
+
+    def test_antigravity_empty_profile_and_optional_rule(self):
+        config = self.profile(".gemini/config/mcp_config.json", "")
+        rule = config.parent / "rules/theguard.md"
+        self.assertIn("Ready", self.invoke("--inventory"))
+        self.assertFalse(rule.exists())
+        self.invoke("--apply", "--rule")
+        for phrase in ("always_on", "local work omit provider", "On defer", "Renew", "Release"):
+            self.assertIn(phrase, rule.read_text())
+        self.assertIn("theguard", json.loads(config.read_text())["mcpServers"])
+        self.assertIn("Registered", self.invoke("--inventory"))
+        self.invoke("--apply", "--remove")
+        self.assertFalse(rule.exists())
+        rule.write_text("personal")
+        self.invoke("--apply", "--rule")
+        self.invoke("--apply", "--remove")
+        self.assertEqual("personal", rule.read_text())
+        self.assertNotIn("theguard", json.loads(config.read_text())["mcpServers"])
+
+    def test_selective_authorization_only_changes_one_profile(self):
+        a = self.profile(".gemini/config/mcp_config.json", "")
+        b = self.profile(".cursor/mcp.json", '{"other":true}')
+        self.invoke("--client","Antigravity","--apply","--rule")
+        self.assertEqual(b.read_text(), '{"other":true}')
+        row, = json.loads(self.invoke("--inventory","--client","Antigravity"))
+        self.assertTrue(row["managed"])
+        self.assertEqual(row["guidance"], "Installed")
+        self.invoke("--apply","--client","Cursor")
+        self.invoke("--remove","--apply","--client","Antigravity")
+        self.assertIn("theguard", b.read_text())
+        self.assertNotIn("theguard", a.read_text())
+        b.write_text(b.read_text().replace('"command":', '"note":"custom","command":'))
+        row, = json.loads(self.invoke("--inventory","--client","Cursor"))
+        self.assertFalse(row["managed"])
+        self.invoke("--remove","--apply","--client","Cursor")
+        self.assertIn("custom", b.read_text())
+
+class JSONRegistrationTests(unittest.TestCase):
+    def test_json_only_setup_does_not_require_toml(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for path in [root/".cursor/mcp.json", root/".codex/config.toml"]:
+                path.parent.mkdir()
+                path.write_text("{}" if path.suffix == ".json" else "")
+            call = [sys.executable, "-I", "-B", "-c",
+                    "import sys,runpy;sys.modules['tomllib']=None;sys.argv.pop(0);runpy.run_path(sys.argv[0],run_name='__main__')",
+                    str(SCRIPT), "--binary", sys.executable]
+            env = {"HOME":d,"USERPROFILE":d}
+            subprocess.check_output(call+["--apply"], env=env)
+            rows = json.loads(subprocess.check_output(call+["--inventory"], env=env))
+            self.assertEqual({r["name"]:r["status"] for r in rows},
+                             {"Cursor":"Registered","Codex":"Needs Python 3.11"})
+            self.assertEqual((root/".codex/config.toml").read_text(),"")

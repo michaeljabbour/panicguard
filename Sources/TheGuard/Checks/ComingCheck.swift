@@ -14,6 +14,7 @@ final class Scratch: UserDefaults {
 /// scripts/check-coming.sh runs it, and checks what only another program can see.
 @MainActor enum ComingCheck {
     static func run(_ app: AppDelegate, _ how: String) async {
+        guard Lit.shared.on else { print("Unlock the display before testing the welcome and quit windows."); exit(2) }
         var bad = 0; func say(_ t: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + t); fflush(stdout); if !ok { bad += 1 } }
         func wait(_ s: Double = 0.7) async { try? await Task.sleep(for: .seconds(s)) }
         func buttons() async -> [String] { for _ in 0..<12 { let l = Rehearsal.find(nil) + popover(nil); if !l.isEmpty { return l }; await wait(0.25) }; return [] }

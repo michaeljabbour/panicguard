@@ -9,11 +9,13 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 - **It keeps a runaway app from taking the computer down.** It names the app in plain words, and pauses it when memory is nearly gone. Pausing can be undone.
 - **It tells you who's watching.** You're told when an app uses your camera, microphone or screen, with AI apps marked.
 - **It makes AI agents take turns.** They claim memory before heavy work instead of all starting at once.
-- **It keeps to itself.** No account, no permissions on a Mac, and nothing about you leaves the computer unless you send it. [What it keeps and what it asks the internet](docs/PRIVACY.md).
+- **It keeps to itself.** No TheGuard account. Monitoring is local. Optional subscription refreshes use your signed-in provider tools. [What it keeps and what it asks the internet](docs/PRIVACY.md).
 
 ## Release status
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+
+**0.6.0 candidate** brings AI activity to Now and the compact menu. [Connections](docs/AGENTS.md#connect) lets you add one agent or usage source at a time. It adds [subscription usage and forecasts](docs/USAGE.md), optional quota-aware bidding, Antigravity onboarding and repeated startup diagnostics.
 
 **0.5.4** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 

@@ -9,6 +9,11 @@ import TheGuardCore
     @Published var agentPage = AgentsView.Page.health
     @Published var agentRequest = 0
     @Published var section = SettingsSection.general
+    func showAgents(_ page: AgentsView.Page) {
+        agentPage = page
+        agentRequest += 1
+        tab = .agents
+    }
     // The record
     @Published var period = Period.hour { didSet { if period != oldValue { toNow(); load() } } }
     @Published var range = Date().addingTimeInterval(-3600)...Date()

@@ -1,53 +1,54 @@
 import AppKit
 import SwiftUI
 
-/// Installed clients own the trust decision. Never edit approval flags or replace a status renderer.
+/// Local hooks only. Trust and activation remain in the client.
 @MainActor final class SessionSetup: ObservableObject {
     static let shared = SessionSetup()
-    @Published var busy = false
-    @Published var message = Prefs.d.string(forKey: "sessionSetupMessage") ?? ""
+    @Published private(set) var busy = false
+    @Published private(set) var profiles = [MCPProfile]()
+    @Published private(set) var message = ""
     static var available: Bool {
         Bundle.main.url(forResource: "setup_sessions", withExtension: "py") != nil &&
         Bundle.main.bundleIdentifier == "io.github.michaeljabbour.theguard" && !AppDelegate.watch.demo
     }
-    func apply(_ enable: Bool) {
+
+    func inspect() { run(nil) }
+    func apply(_ enable: Bool, client: String? = nil) { run(enable, client: client) }
+    private func run(_ enable: Bool?, client: String? = nil) {
         guard !busy, Self.available, let script = Bundle.main.url(forResource: "setup_sessions", withExtension: "py") else { return }
         busy = true
         Task {
             let result = await Task.detached(priority: .utility) {
-                let fm = FileManager.default
-                var paths = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3"]
-                if fm.fileExists(atPath: "/Library/Developer/CommandLineTools") || fm.fileExists(atPath: "/Applications/Xcode.app") { paths.append("/usr/bin/python3") }
-                guard let python = paths.first(where: { fm.isExecutableFile(atPath: $0) }) else { return "Python 3.9 or later needed" }
-                let task = Process(), output = Pipe()
-                task.executableURL = URL(fileURLWithPath: python)
-                task.arguments = ["-I","-B",script.path] + (enable ? [] : ["--remove"])
-                task.standardOutput = output
-                task.standardError = FileHandle.nullDevice
-                do { try task.run() } catch { return "Setup could not start" }
-                task.waitUntilExit()
-                guard task.terminationStatus == 0 else { return "Check Python and retry setup" }
-                let clients = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").joined(separator: ", ")
-                if clients.isEmpty { return "No Claude Code or Codex profile found" }
-                return enable ? "Hooks · " + clients : "Removed · " + clients
+                let args = client.map { ["--client", $0] } ?? []
+                let changed = enable.map { Self.execute(script, args + ($0 ? [] : ["--remove"])) }
+                return (changed, Self.execute(script, ["--inventory"]))
             }.value
-            message = result
-            Prefs.d.set(result, forKey: "sessionSetupMessage")
+            profiles = (try? JSONDecoder().decode([MCPProfile].self, from: Data(result.1.utf8))) ?? []
+            if let enable, let result = result.0 {
+                let name = client == "Claude" ? "Claude Code" : client ?? "your clients"
+                if result.isEmpty { message = "No compatible profile found. Open the client first." }
+                else if result.contains("skipped") || profiles.isEmpty { message = "Check the profile and Python installation, then retry." }
+                else if let client, profiles.first(where: { $0.name == client })?.managed != enable {
+                    message = "Couldn’t verify the change. Review the existing hooks in " + name + "."
+                } else {
+                    message = enable ? "Reload " + name + " and review the new hooks." : "Hooks removed. Reload " + name + "."
+                }
+                Prefs.d.set(profiles.contains { $0.managed == true }, forKey: "sessionHooks")
+            }
             busy = false
         }
     }
-}
 
-struct SessionControls: View {
-    @ObservedObject private var setup = SessionSetup.shared
-    @AppStorage("sessionHooks") private var enabled = false
-    var body: some View {
-        HStack {
-            if enabled { Button("Refresh") { setup.apply(true) }.buttonStyle(PillButton()) }
-            Button(enabled ? "Disconnect" : "Connect") {
-                enabled.toggle()
-                setup.apply(enabled)
-            }.buttonStyle(PillButton())
-        }.disabled(setup.busy || !SessionSetup.available)
+    nonisolated static func execute(_ script: URL, _ arguments: [String]) -> String {
+        guard let python = Resources.python else { return "Python 3.9 or later needed" }
+        let task = Process(), output = Pipe()
+        task.executableURL = URL(fileURLWithPath: python)
+        task.arguments = ["-I","-B",script.path] + arguments
+        task.standardOutput = output
+        task.standardError = FileHandle.nullDevice
+        do { try task.run() } catch { return "Setup could not start" }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return task.terminationStatus == 0 ? String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : "Setup failed"
     }
 }

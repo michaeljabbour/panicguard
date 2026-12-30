@@ -1,5 +1,17 @@
 # Changes
 
+## 0.6.0, release candidate
+
+- Connect one agent or usage source at a time from the compact menu, Now or Settings. Review access and disconnect each independently.
+- See AI memory, peak context, the lowest current allowance and claims on Now. The menu bar adds an AI claim count and an arrow when an update is available.
+- Check for updates directly from the menu, including when no update is pending. See download progress in the menu and Settings. Slow transfers can continue for up to 20 minutes.
+
+- See subscription balances and reset times separately from context. Check [what each provider reports](docs/USAGE.md).
+- Enable optional quota-aware bidding and preview a resource request before starting work.
+- Register Antigravity and see which Mac clients have requested and renewed turns.
+- Identify repeated startup crashes on Mac, including Blender failures during Metal initialization.
+- Report command outcomes and distinguish released reservations from successful runs.
+
 ## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.

@@ -9,7 +9,7 @@ struct HealthRow: Decodable, Identifiable {
     let started, failures, compactions, window, used, tokens, cached, bytes, vram, expiry, queue, requests: Int?
     let since_success, reloads: Int?
     let compact_times: [Int]?
-    let percent, growth, cost, quota, tps, first_ms, kv, load_ms: Double?
+    let percent, growth, cost, tps, first_ms, kv, load_ms: Double?
     static func sample() -> [HealthRow] {
         let t = Int(Date().timeIntervalSince1970)
         let sample = """
@@ -51,6 +51,7 @@ struct HealthRow: Decodable, Identifiable {
         }
         if (failures ?? 0) >= 3 { return "Repeated failures or retries" }
         if let started, started < now - 600, progress < now - 600, ["tool","working"].contains(state) {
+            if let since_success, since_success > 10000 { return "Possible loop · over 10k tokens without reported progress" }
             return "Possible stall · no progress reported for 10 min"
         }
         return state.capitalized
@@ -77,7 +78,6 @@ struct HealthRow: Decodable, Identifiable {
         if let tokens { bits.append("\(tokens) cumulative \(source == "Claude" ? "input " : "")tokens") }
         if let cached { bits.append("\(cached) cached") }
         if let cost { bits.append(String(format: "$%.2f estimated", cost)) }
-        if let quota { bits.append(String(format: "%.0f%% of 5h quota", quota)) }
         if ["unloaded", "unavailable"].contains(state) { return bits.joined(separator: " · ") }
         if let bytes { bits.append("\(bytes >> 20) MB resident") }
         if let vram { bits.append("\(vram >> 20) MB on GPU") }
@@ -97,7 +97,6 @@ struct HealthView: View {
     @ObservedObject var watch: Watch
     @State private var rows: [HealthRow] = []
     @State private var now = Int(Date().timeIntervalSince1970)
-    @ObservedObject private var setup = SessionSetup.shared
     @State private var ignored = Set<UInt64>()
     @Environment(\.palette) private var p
     let navigate: (AgentsView.Page) -> Void
@@ -130,7 +129,10 @@ struct HealthView: View {
                     metric("Awaiting approval", String(pending))
                     metric("Helpers left running", String(helpers.count))
                 }.padding(.vertical, 8)
+                LaunchWarnings(resources: watch.resources)
                 ContextMeter(rows: sessions, now: now)
+                BudgetView(resources: watch.resources, now: now, demo: watch.demo, connect: { navigate(.connections) })
+                    .padding(16).background(p.deep, in: RoundedRectangle(cornerRadius: 12))
                 if !issues.isEmpty {
                     Button { navigate(.signals) } label: { Label(issues[0].title + " · Review issues", systemImage: "exclamationmark.circle") }.buttonStyle(PillButton())
                 }
@@ -170,14 +172,7 @@ struct HealthView: View {
                 Divider()
                 Text("Session and model activity").font(.headline)
                 if sessions.isEmpty {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(setup.message.isEmpty ? "Local session reporting" : setup.message)
-                            Text("Review hooks in Claude Code or Codex, then start a new session.").font(.caption).foregroundStyle(p.quiet)
-                        }
-                        Spacer()
-                        SessionControls()
-                    }
+                    Button("Connect session reports") { navigate(.connections) }.buttonStyle(PillButton())
                     Link("Set up local monitoring", destination: Updates.home.appendingPathComponent("blob/main/docs/HEALTH.md"))
                 }
                 ForEach(sessions) { row in
@@ -235,7 +230,6 @@ struct ContextMeter: View {
     let rows: [HealthRow]
     let now: Int
     @Environment(\.palette) private var p
-    @ObservedObject private var setup = SessionSetup.shared
     var body: some View {
         let reports = rows.compactMap { row in row.context(now).map { (row.source, $0) } }
         if let peak = reports.max(by: { $0.1 < $1.1 }) {
@@ -244,7 +238,7 @@ struct ContextMeter: View {
         } else {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Context · unavailable").fontWeight(.medium)
-                Text(setup.message.isEmpty ? "Session usage is separate from CPU and memory." : setup.message)
+                Text("Session usage is separate from CPU and memory.")
                     .foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
                 Text("Needs a recent percentage or token count and window size.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
             }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)

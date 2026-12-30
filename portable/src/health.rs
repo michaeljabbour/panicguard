@@ -71,7 +71,6 @@ fn row(v: &Value, now: u64) -> Option<String> {
         "cached",
         "compactions",
         "failures",
-        "quota",
         "cost",
         "bytes",
         "vram",

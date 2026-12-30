@@ -1,4 +1,5 @@
 """Install local session hooks in existing CLI profiles. Never grant trust."""
+import argparse
 import json
 import os
 from pathlib import Path
@@ -12,8 +13,14 @@ import runpy
 hook_config = runpy.run_path(str(Path(__file__).resolve().with_name("health.py")))["hook_config"]
 
 
+def unique(items):
+    if len(dict(items)) != len(items):
+        raise ValueError("duplicate keys")
+    return dict(items)
+
+
 def updated(text, source, collector, remove=False):
-    doc = json.loads(text)
+    doc = json.loads(text, object_pairs_hook=unique)
     hooks = doc.setdefault("hooks", {})
     command = shlex.join([sys.executable, "-I", "-B", str(collector), source])
     changed = False
@@ -43,10 +50,29 @@ def updated(text, source, collector, remove=False):
     return json.dumps(doc, ensure_ascii=False, indent=2) + "\n" if changed else text
 
 
-def configure(path, source, remove=False):
-    if path.is_symlink() or (path.exists() and not path.is_file()):
+def profile(path):
+    if path.parent.is_symlink() or path.is_symlink() or (path.exists() and
+            (not path.is_file() or path.stat().st_size > 8 * 1024 * 1024)):
         raise ValueError("not a regular file")
-    old = path.read_bytes() if path.exists() else None
+    return path.read_bytes() if path.exists() else None
+
+
+def inventory(path, source):
+    data = profile(path)
+    text = (b"{}" if data is None else data).decode()
+    collector = Path(__file__).resolve().with_name("health.py")
+    active = updated(text, source, collector, True) != text
+    changed = updated(text, source, collector) != text
+    row = {"name": source, "managed": active,
+           "status": ("Partial" if changed else "Configured") if active else ("Ready" if changed else "Custom")}
+    if source == "Claude":
+        doc = json.loads(text)
+        row["customStatus"] = "statusLine" in doc and "statusLine" in json.loads(updated(text, source, collector, True))
+    return row
+
+
+def configure(path, source, remove=False):
+    old = profile(path)
     text = old.decode() if old is not None else "{}"
     new = updated(text, source, Path(__file__).resolve().with_name("health.py"), remove)
     if new == text:
@@ -67,14 +93,30 @@ def configure(path, source, remove=False):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--client", choices=("Claude", "Codex"))
+    parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--remove", action="store_true")
+    opts = parser.parse_args()
+    rows = []
     home = Path.home()
     clients = {"Claude": (Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude")), "settings.json", "settings.json"),
                "Codex": (Path(os.getenv("CODEX_HOME", home / ".codex")), "hooks.json", "config.toml")}
     for name, (folder, target, marker) in clients.items():
+        if opts.client and name != opts.client:
+            continue
         if not folder.is_absolute() or not ((folder / marker).is_file() or (folder / target).is_file()):
             continue
         try:
-            configure(folder / target, name, "--remove" in sys.argv)
+            if opts.inventory:
+                rows.append(inventory(folder / target, name))
+                continue
+            configure(folder / target, name, opts.remove)
             print(name)
-        except (OSError, ValueError, TypeError, AttributeError):
-            print(name + " skipped")
+        except (OSError, ValueError, TypeError, AttributeError, RecursionError):
+            if opts.inventory:
+                rows.append({"name":name, "status":"Check profile"})
+            else:
+                print(name + " skipped")
+    if opts.inventory:
+        print(json.dumps(rows))

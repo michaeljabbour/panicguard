@@ -2,11 +2,15 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.5.4. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
+This guide covers the 0.6.0 release candidate. [Check the roadmap](ROADMAP.md) to see what is included in the current download.
 
 ## Connecting agents
 
-For bidding and resource sharing, [register the MCP server](AGENTS.md#connect) and reload your clients. On an existing installation, open **Settings → AI agents → MCP registration → Review clients**. [Session reporting](HEALTH.md) provides activity and context independently.
+Choose the link icon beside **AI pressure** or open **Now → Connections**. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
+
+![Now with current AI activity and a shortcut to Connections, using sample data](pictures/now-activity.png)
+
+The Now dashboard shows current AI app memory, peak reported context, the lowest reported percentage left and active claims. Repeated launch failures take priority over the allowance. The live readings disappear while you replay the past. Choose **AI activity** for details and **Bidding and quota advice** to change the reserve.
 
 ## The menu
 
@@ -61,7 +65,7 @@ Open it from the menu, or right-click the icon.
 
 ## Updates
 
-Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+Choose **Check for updates** in the menu. An up arrow in the menu bar indicates that a newer version is available. The number after AI counts active claims. The separate app count tracks system access. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
 
 ## Feedback
 

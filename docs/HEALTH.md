@@ -4,6 +4,8 @@ Open **Console → Agents → Overview**. TheGuard measures participating proces
 
 On Mac, expand a surviving helper to inspect its PID, memory, processor use and elapsed time since the agent closed. **Expected until exit** hides it until the process exits or TheGuard restarts. **Hide for now** lasts for the current view. TheGuard remembers up to 256 observed helpers in memory and checks process identity on each sample. Windows and Linux show surviving work grouped by agent. Work started outside the observed tree, including jobs inside a container, may be missed.
 
+See [Subscription usage](USAGE.md) for billing windows, reset times, optional provider refreshes and quota-aware bidding.
+
 ## Reading the signals
 
 - A claim renewal reserves resources. Only separate harness events provide evidence of progress. Completing a tool can count as progress even if its result was unhelpful.
@@ -14,7 +16,7 @@ On Mac, expand a surviving helper to inspect its PID, memory, processor use and 
 
 ## Mac setup
 
-Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Settings → AI agents → Session reporting**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
+Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Connections → AI sources** and choose **Connect** beside Claude Code or Codex sessions, then **Allow reports**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
 
 Review new hooks in your clients, then start a session. Codex offers Settings → Hooks or `/hooks`. Its model events can report input counts without a context window. TheGuard shows the count without inferring a percentage. The desktop app and CLI may expose different events. Resource negotiation is configured separately.
 

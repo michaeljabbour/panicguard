@@ -5,6 +5,7 @@ struct PressureMenu: View {
     @ObservedObject var watch: Watch
     var wide = false
     @State private var rows: [HealthRow] = []
+    @ObservedObject private var setup = MCPSetup.shared
     @State private var live: [MCPConnection] = []
     @State private var now = Int(Date().timeIntervalSince1970)
     @Environment(\.palette) private var p
@@ -89,12 +90,16 @@ struct PressureMenu: View {
         let groups = Dictionary(grouping: bridges, by: \.name)
         return VStack(alignment: .leading, spacing: 9) {
             heading("MCP connections", bridges.isEmpty ? "None observed" : "\(bridges.count) live")
+            if !watch.demo, groups["Antigravity"] == nil, let profile = setup.profiles.first(where: { $0.name == "Antigravity" && $0.status != "Registered" }) {
+                Button("Antigravity · " + (profile.status == "Ready" ? "Review registration" : profile.status)) { watch.openAgents(.connections) }
+                    .buttonStyle(PlainWords())
+            }
             ForEach(groups.keys.sorted(), id: \.self) { name in
                 HStack {
                     Circle().fill(Color.teal).frame(width: 6, height: 6)
                     Text(name)
                     Spacer()
-                    Text(ConnectionsView.description(groups[name] ?? [])).foregroundStyle(p.quiet)
+                    Text(ConnectionsView.summary(groups[name] ?? [])).foregroundStyle(p.quiet)
                 }.accessibilityElement(children: .combine)
             }
         }
@@ -107,9 +112,7 @@ struct PressureMenu: View {
         return VStack(alignment: .leading, spacing: 10) {
             if let issue = watch.agents.signals.first { Text(issue.title).foregroundStyle(p.heavy) }
             if !helpers.isEmpty { heading("Helpers left running", String(helpers.count)) }
-            if !estimates.isEmpty {
-                ContextMeter(rows: sessions, now: now)
-            } else {
+            if sessions.isEmpty {
                 heading("Context", "No recent estimate")
                 Text("A session needs to report its context usage.").font(.system(size: 12)).foregroundStyle(p.quiet)
             }
@@ -118,7 +121,7 @@ struct PressureMenu: View {
                     let status = row.status(now)
                     Text(row.source + " · " + (row.model ?? String(row.id.prefix(6)))).fontWeight(.medium)
                     if status != "Context reported" {
-                        Text(status).foregroundStyle(status == "Needs approval" || status.hasPrefix("Possible stall") ? p.heavy : p.ink)
+                        Text(status).foregroundStyle(status == "Needs approval" || status.hasPrefix("Possible") ? p.heavy : p.ink)
                     }
                     if estimates.count > 1, let value = row.context(now) { ContextBar(value: value, label: "Context") }
                     Text(row.detail(now)).font(.caption).foregroundStyle(p.quiet).lineLimit(2)
@@ -135,7 +138,7 @@ struct PressureMenu: View {
         func priority(_ row: HealthRow) -> Int {
             let state = row.status(now)
             if state == "Needs approval" { return 0 }
-            if state.hasPrefix("Possible stall") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
+            if state.hasPrefix("Possible") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
             if state == "Finished" || state.hasPrefix("Stale") { return 3 }
             return 2
         }
@@ -150,16 +153,34 @@ struct PressureMenu: View {
         let sessions = rows.filter { $0.seen > now - 86400 && $0.state != "online" }
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                usage(apps)
+                HStack(spacing: 6) {
+                    metric("Memory", "\(watch.reading.usedPercent)%")
+                    metric("CPU", "\(Int(watch.reading.cpu))%")
+                    metric("GPU", "\(Int(watch.reading.gpu))%")
+                    metric("Heat", ["Cool", "Warm", "Hot", "Critical"][min(3,max(0,watch.reading.heat))])
+                }
                 Divider()
-                reports(sessions)
+                LaunchWarnings(resources: watch.resources, compact: true)
+                BudgetView(resources: watch.resources, now: now, compact: true, demo: watch.demo)
+                Divider()
+                if !sessions.isEmpty { ContextMeter(rows: sessions, now: now) }
+                if let urgent = Self.highlights(sessions, now: now).first {
+                    let state = urgent.status(now)
+                    if state.hasPrefix("Possible") || state == "Rate limited" || state.hasPrefix("Repeated") || state == "Needs approval" {
+                        Text(urgent.source + " · " + state).foregroundStyle(p.heavy)
+                    }
+                }
+                connections(watch.demo ? MCPConnection.sample : live)
                 Divider()
                 turns
                 Divider()
-                connections(watch.demo ? MCPConnection.sample : live)
+                usage(apps)
+                Divider()
+                reports(sessions)
             }.padding(.vertical, 14)
         }.font(.system(size: 13)).frame(height: wide ? nil : 318).task {
             guard !watch.demo else { return }
+            if setup.profiles.isEmpty { setup.run(.inventory) }
             while !Task.isCancelled {
                 (rows, live) = await Task.detached(priority: .utility) { (HealthRow.read(), MCPConnection.live()) }.value
                 now = Int(Date().timeIntervalSince1970)

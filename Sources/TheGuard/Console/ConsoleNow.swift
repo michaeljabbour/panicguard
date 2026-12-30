@@ -27,12 +27,13 @@ struct ConsoleNow: View {
 
     var body: some View {
         GeometryReader { g in
-            let area = CGSize(width: g.size.width, height: g.size.height - Self.record), then = model.pos.map { model.moment($0, totalMB: totalMB) }
+            let area = CGSize(width: g.size.width, height: max(0, g.size.height - Self.record - 54)), then = model.pos.map { model.moment($0, totalMB: totalMB) }
             // One arrangement for the whole period, so nothing jumps while moving through it.
             let roomy = ([Bundle256.group(watch.apps.map { ($0.name, $0.memory_mb) }, usedMB: usedMB, totalMB: totalMB)] + probes).allSatisfy { HarpPlan.fits(area, $0, width: width) }
             let most = HarpPlan.rows(area, crowded: !roomy), b = then.map { $0?.bundles(most) ?? [] } ?? Bundle256.group(watch.apps.map { ($0.name, $0.memory_mb) }, usedMB: usedMB, totalMB: totalMB, most: most)
             let plan = HarpPlan(area, b, crowded: !roomy, width: width)
             VStack(spacing: 0) {
+                NowAgents(model: model, watch: watch, resources: watch.resources)
                 top(area, b, plan, then).frame(width: area.width, height: area.height, alignment: .topLeading)
                 ConsoleRecord(model: model, watch: watch, totalMB: totalMB).frame(height: Self.record)
             }

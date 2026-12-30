@@ -15,6 +15,7 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
     public var program: String           // what macOS calls it
     public var amount: String?           // "2.1 GB", "90 seconds"
     public var span: Int?                // seconds
+    public var startup: StartupFailure?
     public var stopped = false           // macOS stepped in
 
     public init(file: String, date: Date, kind: Kind, name: String, program: String, amount: String? = nil, span: Int? = nil) {
@@ -46,6 +47,8 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
                 defer { try? h.close() }
                 var t = String(decoding: (try? h.read(upToCount: 6000)) ?? Data(), as: UTF8.self)     // the start says enough...
                 if n.hasPrefix("JetsamEvent"), let rest = try? h.readToEnd() { t += String(decoding: rest, as: UTF8.self) }     // ...except here
+                if n.hasSuffix(".ips"), t.prefix(1536).contains("309"),
+                   let rest = try? h.read(upToCount: 524288) { t += String(decoding: rest, as: UTF8.self) }
                 return parse(t, file: p, date: m)
             }
         }.filter { seen.insert(($0.file as NSString).lastPathComponent).inserted }.sorted { $0.date > $1.date }
@@ -77,6 +80,9 @@ public struct Diagnostic: Identifiable, Equatable, Sendable {
             } else if e.contains("cpu") {
                 d.kind = .heavyProcessor; d.amount = field("CPU used").flatMap { Int($0.prefix { $0.isNumber }) }.map { "\($0) seconds" }
             }
+        }
+        if d.kind == .appCrash {
+            d.startup = StartupFailure.parse(text, program: program, version: head["app_version"] as? String)
         }
         d.span = field("Duration").flatMap { Double($0.prefix { $0.isNumber || $0 == "." }) }.map { Int($0) }
         if let a = field("Action taken") { d.stopped = a.lowercased() != "none" }
@@ -135,6 +141,9 @@ public extension Words {
     }
     static func explain(_ g: DiagnosticGroup) -> Message {
         let d = g.latest, n = g.all.count, often = n > 1 ? " This happened \(times(n)); the numbers are from the latest." : ""
+        if let detail = g.startupSummary(samples: []) {
+            return Message("\(d.name) crashed at startup", detail)
+        }
         switch d.kind {
         case .macCrash: return Message("Your Mac crashed", "macOS itself failed, and the Mac restarted. One crash is usually a bug in macOS. If it keeps happening, install macOS updates and run Apple Diagnostics.")
         case .outOfMemory: return Message("Memory ran short", "macOS closed background programs to free some. Apps with your work in them are closed last.\(n > 1 ? " This happened \(times(n))." : "")")
