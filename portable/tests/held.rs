@@ -86,8 +86,8 @@ fn end(exe: &Path) {
 }
 #[test] fn the_biggest_app_is_paused_before_anything_is_written() {
     let _one = alone(); let d = folder("first"); let app = App::new(&d, "biggest", 0); let g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", &app.name)]); let mut a = Agent::new(&d); let id = a.claim(100); ms(1500);
-    // The disk is as slow as it gets when memory is moved out to it.
-    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
+    // The disk is as slow as it gets when memory is moved out to it. A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
+    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || std::fs::read_to_string(d.join("kept/paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
     let r = a.app("resume_app", &app.name); assert_eq!(r["ok"], false); assert!(r["message"].as_str().unwrap().contains("Only the person can resume it"), "{r}"); assert!(app.still()); drop(g);
 }
 #[test] fn nothing_is_frozen_that_cant_be_written_down() {
