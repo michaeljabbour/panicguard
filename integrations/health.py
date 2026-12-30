@@ -174,8 +174,11 @@ def reduce_event(row, event, metrics, now):
         row["compactions"] = row.get("compactions", 0) + 1
         for k in ("percent", "used", "growth"):
             row.pop(k, None)
+    was = row["state"]
     if event not in ("usage", "heartbeat"):
         row["state"] = "working" if event in ("progress", "compact") else event
+    if row["state"] != was or "since" not in row:
+        row["since"] = now
     if event == "tool" or (event == "working" and "started" not in row):
         row["started"] = now
     elif event not in ("usage", "heartbeat", "working"):

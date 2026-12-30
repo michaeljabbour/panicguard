@@ -50,12 +50,12 @@ final class InsightTests: XCTestCase {
     }
     private var programs: [Running] {
         func r(_ p: Int32, _ up: Int32, _ n: String, _ mb: UInt64, _ a: [String] = []) -> Running { Running(pid: p, ppid: up, name: n, bytes: mb << 20, args: a) }
-        return [r(10, 1, "claude", 300), r(11, 10, "npm", 40, ["npm", "exec", "@playwright/mcp@latest"]), r(12, 11, "node", 200, ["node", "/x/node_modules/@playwright/mcp/cli.js", "--token=secret"]), r(13, 10, "swift-build", 900), r(14, 13, "swiftc", 500), r(15, 13, "swiftc", 400),
+        return [r(10, 1, "claude", 300), r(11, 10, "npm", 40, ["npm", "exec", "@playwright/mcp@latest"]), r(12, 11, "node", 200, ["node", "/x/node_modules/@playwright/mcp/cli.js", "--token=secret"]), r(13, 10, "swift-build", 900), r(14, 13, "swiftc", 500), r(15, 13, "swiftc", 450),
                 r(20, 1, "claude", 300), r(21, 20, "npm", 40, ["npm", "exec", "@playwright/mcp@latest"]), r(22, 21, "node", 100, ["node", "/x/node_modules/@playwright/mcp/cli.js"]), r(30, 1, "vim", 5, ["vim", "notes about mcp server.txt"])]
     }
     private let two: [(pid: Int32, name: String)] = [(10, "site · Claude"), (20, "theguard · Claude")]
     func testWorkersAreTracedToTheirSession() {
-        let w = WorkerTree.of(two, programs, before: [10: 1840]); XCTAssertEqual(w.map(\.pid), [10, 20]); XCTAssertEqual(w[0].kinds.map(\.name), ["swiftc", "swift-build", "node", "npm"]); XCTAssertEqual(w[0].kinds[0].count, 2); XCTAssertEqual(w[0].totalMB, 2340); XCTAssertEqual(w[0].grewMB, 500); XCTAssertNil(w[1].grewMB)
+        let w = WorkerTree.of(two, programs, before: [10: 1890]); XCTAssertEqual(w.map(\.pid), [10, 20]); XCTAssertEqual(w[0].kinds.map(\.name), ["swiftc", "swift-build", "node", "npm"]); XCTAssertEqual(w[0].kinds[0].count, 2); XCTAssertEqual(w[0].totalMB, 2390); XCTAssertEqual(w[0].grewMB, 500); XCTAssertNil(w[1].grewMB)
         XCTAssertEqual(WorkerTree.of(two + [(pid: 10, name: "other · Claude")], programs)[0].name, "site · Claude and 1 more")
     }
     func testTheSameServerTwiceIsCounted() {
@@ -81,5 +81,21 @@ final class InsightTests: XCTestCase {
     func testAFolderIsANameAndNothingElse() {
         XCTAssertEqual(Insight.folder("theguard"), "theguard"); XCTAssertNil(Insight.folder("/Users/someone/theguard")); XCTAssertNil(Insight.folder("C:\\x")); XCTAssertNil(Insight.folder(" \n")); XCTAssertEqual(Insight.folder("a\u{202E}b\n"), "ab"); XCTAssertEqual(Insight.folder(String(repeating: "x", count: 90))?.count, 48)
         XCTAssertEqual([5, 125, 3700, 7200, 90_000, 400_000].map(Insight.span), ["5 s", "2 min", "1 h 1 min", "2 h", "25 h", "4 days"])
+    }
+}
+
+extension InsightTests {
+    func testWhoIsOnTheSimulatorAndTheGraphics() {
+        let all = [Running(pid: 10, ppid: 1, name: "claude", bytes: 0), Running(pid: 11, ppid: 10, name: "simctl", bytes: 0), Running(pid: 12, ppid: 1, name: "Simulator", bytes: 0), Running(pid: 13, ppid: 1, name: "ollama", bytes: 0)]
+        var t = AgentTurn(id: 1, agent: "Codex", why: "", mb: 1, state: .running), w = AgentTurn(id: 2, agent: "Gemini", why: "", mb: 1, state: .waiting); t.tools = ["the simulator"]; w.tools = ["gpu"]
+        let x = SharedTool.find(all, gpu: [13: 70, 10: 2], sessions: [(10, "site · Claude")], turns: [t, w])
+        XCTAssertEqual(x.map(\.words), ["In use: Simulator, started by site · Claude. Reserved by Codex.", "In use: ollama (70%). Nobody reserved it. Gemini is waiting."]); XCTAssertEqual(x.map(\.outside), [true, true])
+    }
+    func testWhichFoldersAreMeasured() throws {
+        let fm = FileManager.default, home = fm.temporaryDirectory.appendingPathComponent("tg-disk-\(UUID().uuidString)").path; defer { try? fm.removeItem(atPath: home) }
+        for d in ["work/site/node_modules", "work/site/src", "work/site/.git/worktrees/a", "work/site-a", ".cache", "other/node_modules"] { try fm.createDirectory(atPath: home + "/" + d, withIntermediateDirectories: true) }
+        try (home + "/work/site-a/.git\n").write(toFile: home + "/work/site/.git/worktrees/a/gitdir", atomically: true, encoding: .utf8); try "gitdir: \(home)/work/site/.git/worktrees/a\n".write(toFile: home + "/work/site-a/.git", atomically: true, encoding: .utf8)
+        XCTAssertEqual(DiskPlaces.list(home: home, folders: [home + "/work/site/src", home, "/"]).map(\.name), ["Tool caches", "site · node_modules", "site-a · worktree of site"], "the home folder itself is never taken for a project")
+        XCTAssertEqual(DiskPlaces.trees(home + "/work/site-a", fm), [home + "/work/site-a"])
     }
 }

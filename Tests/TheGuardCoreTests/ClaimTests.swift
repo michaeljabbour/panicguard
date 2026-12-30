@@ -45,6 +45,7 @@ final class ClaimTests: XCTestCase {
         let g = edit(codex, "/app", ["src", "docs/a.md"]); XCTAssertEqual(g.answer, "go"); XCTAssertNil(g.warning); XCTAssertNil(g.overlaps)
         let w = edit(claude, "/app", ["src/Secret.swift", "tests"]); XCTAssertEqual(w.answer, "go", "a warning, not a wait"); XCTAssertEqual(w.overlaps, [Overlap(agent: "Codex", paths: ["src/Secret.swift"])]); XCTAssertEqual(w.warning?.hasPrefix("You are working on the same files as Codex."), true)
         let r = a.renew(codex, g.claim!, now: now); XCTAssertEqual(r.answer, "go"); XCTAssertEqual(r.overlaps, [Overlap(agent: "Claude Code", paths: ["src"])], "the first one hears at its next renewal, in its own words")
+        XCTAssertEqual(a.state().overlaps, [SharedFiles(agents: ["Claude Code", "Codex"], paths: ["src", "src/Secret.swift"])], "the person sees the pair once")
         XCTAssertFalse(AgentServer.json(r).contains("Secret")); XCTAssertFalse(AgentServer.json(a.notes(for: 1)).contains("Secret")); XCTAssertEqual(said.filter { $0 == "Claude Code and Codex are working on the same files." }.count, 1)
         XCTAssertNil(edit(aider, "/app", ["src2", "docs/b.md"]).warning); XCTAssertEqual(edit(codex, "/app", ["src/secret.swift"]).overlaps?.count, 1, "its own claims are no surprise")
         _ = a.release(claude, w.claim!, now: now); XCTAssertNil(a.renew(codex, g.claim!, now: now).warning)

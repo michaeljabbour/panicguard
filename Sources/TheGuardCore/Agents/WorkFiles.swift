@@ -52,4 +52,12 @@ public struct WorkFile: Codable, Equatable, Sendable {
     }
 }
 /// Another agent on the same files. `paths` are the asking agent's own, so nobody learns what the other one named.
+/// Two agents on the same files, as the person sees it.
+public struct SharedFiles: Equatable, Identifiable, Sendable {
+    public var id: String { agents.joined(separator: "\0") }
+    public var agents: [String], paths: [String]
+    public init(agents: [String], paths: [String]) { self.agents = agents; self.paths = paths }
+    public var title: String { "\(Words.list(agents)) are working on the same files" }
+    public var words: String { paths.prefix(4).map { $0 == "." ? "the whole worktree" : $0 }.joined(separator: ", ") + (paths.count > 4 ? " and \(paths.count - 4) more" : "") }
+}
 public struct Overlap: Codable, Equatable, Sendable { public var agent: String, paths: [String] }

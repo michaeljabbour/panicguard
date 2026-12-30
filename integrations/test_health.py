@@ -95,6 +95,7 @@ class HealthTests(unittest.TestCase):
         h.reduce_event(row, "usage", {"used": 1000}, 150)
         self.assertEqual(row["growth"], 200)
         self.assertEqual(row["state"], "approval")
+        self.assertEqual(row["since"], 112, "how long someone has been waited for")
         h.reduce_event(row, "compact", {}, 151)
         self.assertNotIn("used", row)
         self.assertEqual(row["compactions"], 1)

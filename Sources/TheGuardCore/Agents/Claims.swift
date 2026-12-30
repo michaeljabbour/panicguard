@@ -498,6 +498,11 @@ public final class Agents {
             var a = AgentTurn(id: t.c.id, agent: p.id.name, why: t.why, mb: t.c.mb, state: p.hold != nil ? .held : t.running ? .running : .waiting, startsIn: t.running ? 0 : t.about, lasts: t.running ? max(0, t.ends - last) : t.c.secs, bid: t.c.bid, because: because(p, t))
             a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; return a
         } }.sorted { a, b in let o: [AgentTurn.State] = [.running, .held, .waiting], x = o.firstIndex(of: a.state)!, y = o.firstIndex(of: b.state)!; return x != y ? x < y : a.startsIn != b.startsIn ? a.startsIn < b.startsIn : a.id < b.id }
+        var pairs: [String: SharedFiles] = [:]
+        for p in parties.values { for t in p.turns { for (q, paths) in shared(t, p) {
+            let who = [p.id.name, q.id.name].sorted(), k = who.joined(separator: "\0"); pairs[k] = SharedFiles(agents: who, paths: Array(Set((pairs[k]?.paths ?? []) + paths)).sorted())
+        } } }
+        s.overlaps = pairs.values.sorted { $0.id < $1.id }
         // What the person has already judged makes room for what they haven't.
         // Trouble that is still going on comes before trouble that is over, and both before what the person has already judged.
         let open = worst.values.filter { $0.worth == nil }, more = max(0, Rubric.shortlist(open.map(\.f), .max).shown.count - rubric.show_at_most); var shown: [Finding] = []

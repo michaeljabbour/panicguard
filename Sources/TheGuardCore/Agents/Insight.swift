@@ -328,3 +328,59 @@ public enum Insight {
         return k.isEmpty || k.contains("/") || k.contains("\\") ? nil : k
     }
 }
+
+extension SharedTool {
+    /// Who is on the simulator and the graphics processor, and which agent asked for them. `gpu` is each program's share in percent.
+    public static func find(_ all: [Running], gpu: [Int32: Double], sessions: [(pid: Int32, name: String)], turns: [AgentTurn]) -> [SharedTool] {
+        let by = Dictionary(all.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a }), roots = Set(sessions.map(\.pid))
+        func session(_ p: Int32) -> String? { WorkerTree.root(of: p, roots, by).flatMap { r in sessions.first { $0.pid == r }?.name } }
+        func asked(_ words: [String], _ s: AgentTurn.State) -> [String] {
+            var out: [String] = []
+            for t in turns where t.state == s && t.tools.contains(where: { x in words.contains { x.lowercased().contains($0) } }) && !out.contains(t.agent) { out.append(t.agent) }
+            return out
+        }
+        func tool(_ name: String, _ users: [User], _ words: [String]) -> SharedTool {
+            var seen: [User] = []; for u in users where !seen.contains(where: { $0.name == u.name && $0.session == u.session }) { seen.append(u) }
+            return SharedTool(name: name, users: Array(seen.prefix(3)), holders: asked(words, .running), waiting: asked(words, .waiting))
+        }
+        let sims = all.filter { ["Simulator", "simctl", "launchd_sim"].contains($0.name) }.sorted { $0.pid < $1.pid }.map { User(name: "Simulator", session: session($0.pid)) }
+        let known = sims.contains { $0.session != nil } ? sims.filter { $0.session != nil } : sims
+        let draws = gpu.filter { $0.value >= 5 }.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.compactMap { p, v in by[p].map { User(name: $0.name, session: session(p), share: Int(min(100, v))) } }
+        return [tool("Simulator", known, ["simulator"]), tool("Graphics processor", draws, ["gpu", "graphics"])]
+    }
+}
+
+/// Which folders are worth measuring. Only names are shown and kept.
+public enum DiskPlaces {
+    public struct Place: Equatable, Sendable { public var name: String, kind: DiskPlace.Kind, path: String }
+    static let builds = ["node_modules", "target", ".build", "build", "dist", ".next", "DerivedData", ".venv", "venv"]
+    public static func list(home: String, folders: [String], fm: FileManager = .default) -> [Place] {
+        var out: [Place] = [], seen = Set<String>()
+        func add(_ name: String, _ kind: DiskPlace.Kind, _ path: String) {
+            var d: ObjCBool = false
+            guard fm.fileExists(atPath: path, isDirectory: &d), d.boolValue, (try? fm.destinationOfSymbolicLink(atPath: path)) == nil, seen.insert(path).inserted else { return }
+            out.append(Place(name: out.contains { $0.name == name } ? "\(name) (\(out.count + 1))" : name, kind: kind, path: path))
+        }
+        add("Xcode build output", .build, home + "/Library/Developer/Xcode/DerivedData"); add("Simulators", .build, home + "/Library/Developer/CoreSimulator")
+        add("App caches", .cache, home + "/Library/Caches"); add("Tool caches", .cache, home + "/.cache"); add("npm cache", .cache, home + "/.npm"); add("Cargo downloads", .cache, home + "/.cargo/registry"); add("Gradle cache", .cache, home + "/.gradle/caches")
+        add("App logs", .log, home + "/Library/Logs"); add("Claude Code records", .agent, home + "/.claude/projects"); add("Codex records", .agent, home + "/.codex/sessions")
+        for f in Set(folders).sorted() {
+            guard let root = root(f, home: home, fm) else { continue }; let name = (root as NSString).lastPathComponent
+            for b in builds { add("\(name) · \(b)", .build, root + "/" + b) }
+            for t in trees(root, fm) where t != root { add("\((t as NSString).lastPathComponent) · worktree of \(name)", .tree, t) }
+        }
+        return out
+    }
+    /// The git worktree a folder is in. Never the home folder or anything above it.
+    static func root(_ f: String, home: String, _ fm: FileManager) -> String? {
+        var p = f; while p.count > 1, p != home, !home.hasPrefix(p + "/") { if fm.fileExists(atPath: p + "/.git") { return p }; p = (p as NSString).deletingLastPathComponent }; return nil
+    }
+    /// The other worktrees of the same repository, which git lists in its own folder.
+    static func trees(_ root: String, _ fm: FileManager) -> [String] {
+        var git = root + "/.git", d: ObjCBool = false
+        if fm.fileExists(atPath: git, isDirectory: &d), !d.boolValue, let s = try? String(contentsOfFile: git, encoding: .utf8), let r = s.range(of: "gitdir: ") { git = (String(s[r.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines) as NSString).deletingLastPathComponent; git = (git as NSString).deletingLastPathComponent }
+        return ((try? fm.contentsOfDirectory(atPath: git + "/worktrees")) ?? []).sorted().prefix(40).compactMap { n in
+            (try? String(contentsOfFile: git + "/worktrees/\(n)/gitdir", encoding: .utf8)).map { ($0.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).deletingLastPathComponent }.flatMap { $0.hasPrefix("/") ? $0 : nil }
+        }
+    }
+}
