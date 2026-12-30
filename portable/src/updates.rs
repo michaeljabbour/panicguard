@@ -119,7 +119,7 @@ fn check() -> Option<String> {
     }
 }
 /// Whether this is the first start of a newer version, and from now on it isn't. `known`: TheGuard ran here before. Versions before 0.6.3 didn't write theirs down.
-pub fn arrived(path: &Path, known: bool) -> bool {
+pub fn arrived(path: &std::path::Path, known: bool) -> bool {
     let mine = env!("CARGO_PKG_VERSION");
     let ran = fs::read_to_string(path).ok();
     if ran.as_deref() != Some(mine) {
