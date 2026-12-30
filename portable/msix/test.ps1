@@ -24,7 +24,7 @@ Add-Type -Namespace Win -Name Id -MemberDefinition '
 
 try {
   $cert = New-SelfSignedCertificate -Type Custom -Subject $id.publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}') -NotAfter (Get-Date).AddDays(2)
-  Export-Certificate $cert -FilePath "$tmp\test.cer" | Out-Null; Import-Certificate "$tmp\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+  Export-Certificate -Cert $cert -FilePath "$tmp\test.cer" | Out-Null; Import-Certificate "$tmp\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
   $signed = foreach ($b in $Bundle, $Newer) { $to = "$tmp\$(Split-Path $b -Leaf)"; if (Test-Path $to) { $to = "$tmp\newer.msixbundle" }; Copy-Item $b $to; & $signtool.FullName sign /fd SHA256 /sha1 $cert.Thumbprint $to | Out-Host; if ($LASTEXITCODE) { throw 'signtool failed' }; $to }
 
   Add-AppxPackage $signed[0]; $p = Get-AppxPackage $id.name; if (-not $p) { throw 'It is not installed' }; $family = $p.PackageFamilyName
@@ -32,12 +32,12 @@ try {
 
   # As a person: from Start.
   Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"
-  Until 'opened from Start, it watches from the tray' { (Guards).Count -eq 1 }
-  $guard = (Guards)[0].ProcessId; if ([Win.Id]::Family($guard) -ne $family) { throw "The guard runs outside its package: '$([Win.Id]::Family($guard))'" }; Say 'the guard has the package''s identity'
+  Until 'opened from Start, it watches from the tray' { @(Guards).Count -eq 1 }
+  $guard = @(Guards)[0].ProcessId; if ([Win.Id]::Family($guard) -ne $family) { throw "The guard runs outside its package: '$([Win.Id]::Family($guard))'" }; Say 'the guard has the package''s identity'
   if (Get-Process theguardw -ErrorAction SilentlyContinue) { throw 'The opener stayed' }; Say 'the opener has gone'
   Until 'its records are in the package''s own folder' { Test-Path "$data\settings.json" }
   if (-not $before -and (Test-Path $plain)) { throw 'It wrote outside its package' }
-  Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Start-Sleep 4; if ((Guards).Count -ne 1) { throw "Opened twice, there are $((Guards).Count)" }; Say 'opened twice, there is still one'
+  Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Start-Sleep 4; if (@(Guards).Count -ne 1) { throw "Opened twice, there are $(@(Guards).Count)" }; Say 'opened twice, there is still one'
 
   # As an agent: by name, from outside the package.
   $see = & $alias --json | ConvertFrom-Json; if ($see.schema -ne 1 -or -not $see.apps) { throw 'No reading' }; Say 'it reads this computer from a terminal'
@@ -57,14 +57,14 @@ try {
   Add-AppxPackage $signed[1] -ForceApplicationShutdown; $new = Get-AppxPackage $id.name; if ([version]$new.Version -le [version]$p.Version) { throw "Still $($new.Version)" }
   Write-Host "    closed in good order: $(-not (Test-Path "$data\running"))"
   if ((Get-Content "$data\kept.txt") -ne 'kept') { throw 'An update lost the records' }; Say "updated to $($new.Version), with its records"
-  Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Until 'it opens after the update' { (Guards).Count -eq 1 }
+  Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Until 'it opens after the update' { @(Guards).Count -eq 1 }
 
   Get-Process theguard -ErrorAction SilentlyContinue | Where-Object Path -like '*\WindowsApps\*' | Stop-Process -Force; Start-Sleep 1
   Remove-AppxPackage $new.PackageFullName
   Until 'removed, it leaves nothing behind' { -not (Test-Path $data) -and -not (Test-Path $alias) -and ($before -or -not (Test-Path $plain)) }
 } finally {
   Get-Process theguard -ErrorAction SilentlyContinue | Where-Object Path -like '*\WindowsApps\*' | Stop-Process -Force -ErrorAction SilentlyContinue
-  Get-AppxPackage $id.name | Remove-AppxPackage -ErrorAction SilentlyContinue
+  Get-AppxPackage $id.name | ForEach-Object { Remove-AppxPackage $_.PackageFullName -ErrorAction SilentlyContinue }
   if ($cert) { Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)", "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue }
   Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 }
