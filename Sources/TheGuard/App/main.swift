@@ -51,7 +51,7 @@ MainActor.assumeIsolated {
     } }
     if args.contains("--drill-part") { Drill.part(Array(args.drop { $0 != "--drill-part" }.dropFirst())) }
     if args.contains("--drill") { exit(Drill.run(quick: args.contains("--quick"))) }
-    if let mb = value("--claim").flatMap(Int.init), mb > 0 {
+    if let mb = value("--claim").flatMap(Int.init), mb >= 0 {
         var q = Line.Request(verb: "claim", reason: value("--reason") ?? ""); q.mb = mb; q.least_mb = value("--least").flatMap(Int.init); q.minutes = value("--minutes").flatMap(Double.init); q.bid = value("--bid").flatMap(Int.init)
         q.uses = value("--uses").map { $0.split(separator: ",").map(String.init) }
         let here = FileManager.default.currentDirectoryPath, paths = value("--paths").map { $0.split(separator: ",").map(String.init) } ?? []
