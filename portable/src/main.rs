@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod claims; mod desk; mod drill; mod family; mod feedback; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates;
+mod claims; mod desk; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use state::{AppView, Level, Readings};
@@ -358,7 +358,8 @@ fn tools() -> Value {
         tool("claim", "Ask for room before heavy work. Answers go, wait or too_big. Start only on go, stay within the mb it gives you, and call renew every 30 seconds. After wait, keep calling renew: it says go when it's your turn.", json!({
             "mb": {"type": "integer", "minimum": 1, "description": "Memory you need, in MB."}, "least_mb": {"type": "integer", "minimum": 1, "description": "The least you could manage."}, "minutes": {"type": "integer", "minimum": 1, "maximum": 240, "description": "About how long."},
             "uses": {"type": "array", "items": {"type": "string"}, "maxItems": 4, "description": "Tools you need to yourself, by plain name, such as simulator."}, "bid": {"type": "integer", "minimum": 0, "maximum": 100, "description": "How much it matters now. You have 100 points an hour, and the winner pays the best bid left waiting."},
-            "why": {"type": "string", "description": "One short sentence, without paths or file names. The person and other agents see it."}}), json!(["mb", "why"]), false),
+            "why": {"type": "string", "description": "One short sentence, without paths or file names. The person and other agents see it."},
+            "worktree": {"type": "string", "description": "The full path of the git worktree you are changing files in. By itself it means all of it."}, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": files::MOST, "description": "Files or folders you will change, inside `worktree` or as full paths. Another agent on the same ones is a warning, never a wait. Other agents don't see them."}}), json!(["mb", "why"]), false),
         tool("renew", "Say you're still working or waiting, every 30 seconds. Answers go, wait, use_less or stop: do what it says. A claim not renewed for 90 seconds ends.", id.clone(), json!(["claim"]), false),
         tool("release", "Give the room back when you finish.", id, json!(["claim"]), false),
         tool("pause_app", "Freeze an app the person isn't using, if your work needs its memory. The person is told at once, or asked first if they prefer, which can take two minutes. Its connections may drop while it's paused.", app.clone(), json!(["app", "reason"]), false),
@@ -416,7 +417,7 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
     let say = |v: Value, bad: bool| json!({"content": [{"type": "text", "text": v.to_string()}], "isError": bad});
     let r = match m["method"].as_str().unwrap_or("") {
         "initialize" => { if !resources { greet(true); }      // so its work is known from the start. It's fine if nobody is there
-            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB and include a priority bid from 0 to 100. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion." } else { include_str!("agent-prompt.txt") }}) }
+            json!({"protocolVersion": m["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": {"tools": {}}, "serverInfo": {"name": "theguard", "version": env!("CARGO_PKG_VERSION")}, "instructions": if resources { "Before memory-intensive tasks claim memory in MB and include a priority bid from 0 to 100. Wait for go, renew every 30 seconds, follow reductions or stop, and release on completion. When changing files include worktree and paths, and if a warning says another agent is on them, split them up or use a separate worktree." } else { include_str!("agent-prompt.txt") }}) }
         "ping" => json!({}),
         "tools/list" if resources => json!({"tools":tools().as_array().unwrap().iter().filter(|t| matches!(t["name"].as_str(),Some("claim"|"renew"|"release"))).collect::<Vec<_>>() }),
         "tools/call" if resources && !matches!(name,"claim"|"renew"|"release") => return Some(json!({"jsonrpc":"2.0","id":id,"error":{"code":-32602,"message":"No such resource tool."}})),
@@ -430,7 +431,9 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
             "send_feedback" | "feedback_status" => { let r = about_us(if name == "send_feedback" { json!({"call": name, "kind": a["kind"], "text": a["text"]}) } else { json!({"call": name}) }); let bad = r["ok"] != true; say(r, bad) }
             "claim" | "renew" | "release" => {
                 let mut q = json!({"call": name}); for k in ["mb", "least_mb", "minutes", "uses", "bid", "why", "claim"] { if let Some(v) = a.get(k) { q[k] = v.clone() } }
-                let r = match line::send(&q, 10) { None => json!({"answer": "none", "status": "not_running", "message": NOT_RUNNING}), Some(Value::Null) => json!({"answer": "none", "status": "no_answer", "message": "TheGuard didn't answer. Try again in a few seconds."}), Some(r) => r }; let bad = r["answer"] == "none"; say(r, bad)
+                let (named, missed) = if name == "claim" { files::find(a) } else { (Value::Null, 0) }; q["files"] = named;
+                let mut r = match line::send(&q, 10) { None => json!({"answer": "none", "status": "not_running", "message": NOT_RUNNING}), Some(Value::Null) => json!({"answer": "none", "status": "no_answer", "message": "TheGuard didn't answer. Try again in a few seconds."}), Some(r) => r }; let bad = r["answer"] == "none";
+                if missed > 0 && r["claim"].is_number() { r["warning"] = json!(r["warning"].as_str().map(|w| format!("{w} ")).unwrap_or_default() + &files::missed(missed)) } say(r, bad)
             }
             _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool."}})),
         } },

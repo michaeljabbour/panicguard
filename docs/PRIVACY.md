@@ -46,6 +46,7 @@ It all fits in 100 MB: 60 for readings, 20 for crash reports, 15 for agents and 
 
 Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network.
 
+An agent can name the files it is changing, to be warned when another agent is on them. TheGuard keeps those paths in memory while the claim lasts, and never writes them down or shows them to another agent.
 
 ### Resource registration
 

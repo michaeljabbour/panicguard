@@ -82,7 +82,7 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 
 ## Taking turns
 
-1. `claim` before heavy work, with the memory you need in MB. Add `least_mb` if you could manage with less, `minutes`, a `why`, a `bid`, and up to four tools you need to yourself in `uses`.
+1. `claim` before heavy work, with the memory you need in MB. Add `least_mb` if you could manage with less, `minutes`, a `why`, a `bid`, and up to four tools you need to yourself in `uses`. If you will change files, add `worktree` and `paths`, [below](#working-on-the-same-files).
 2. `renew` every 30 seconds, waiting or working, and do what it answers. A claim not renewed for 90 seconds ends.
 3. `release` when you finish.
 
@@ -108,6 +108,26 @@ TheGuard --claim 12000 --minutes 20 --uses simulator --reason "Running the tests
 **What is always kept free.** A tenth of a large computer's memory and a fifth of a small one's: 1.6 GB of 8, 6.4 of 64. No bid can buy it. The person can choose 10, 15 or 20%.
 
 **Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents, scripts and several sessions in one app share one set of points. A name given in the call is ignored. A command you type yourself counts as that one command, never as your terminal and everything else you run in it.
+
+### Working on the same files
+
+Name the files you will change when you claim, and TheGuard warns you if another agent has claimed any of them.
+
+```json
+{ "mb": 2000, "why": "Reworking sign-in", "worktree": "/Users/you/app", "paths": ["src/login", "docs/LOGIN.md"] }
+```
+
+- `worktree` is the full path of the git worktree. By itself it means all of it. `paths` are up to 32 files or folders, inside `worktree` or as full paths. A folder covers everything in it.
+- **It is a warning, never a wait.** `answer` stays what it was. `warning` says who else is there, and `overlaps` lists each agent with those of your own `paths` that it touches. The agent that was there first gets the same at its next `renew`.
+- Split up the files, or use a separate worktree. Agents in separate worktrees aren't warned, even when one worktree is inside the other.
+- Other agents see your name, never your paths. The person sees that two of you are on the same files, once, under recent decisions.
+
+```json
+{ "answer": "go", "claim": 12, "mb": 2000, "warning": "You are working on the same files as Codex. Nothing is blocked, …",
+  "overlaps": [{ "agent": "Codex", "paths": ["src/login"] }] }
+```
+
+On a Mac, `--claim` takes `--worktree` and `--paths a,b` too, from the folder you are in. TheGuard goes by what agents claim. It doesn't watch who edits what, and sessions that [count as one agent](#taking-turns) aren't warned about each other.
 
 ## What is measured
 

@@ -34,7 +34,7 @@ public final class Desk {
         case "claim":
             if !c.families.isEmpty { agents.look(c.families, .init(usedMB: c.usedMB, short: agents.world?.short ?? false, freeMB: agents.world?.freeMB ?? 0)) }
             guard let mb = q.mb, mb > 0 else { return Reply(false, "invalid", "Say how much memory you need, in MB.") }
-            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: q.bid ?? 0, why: q.reason), now: now)
+            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: q.bid ?? 0, why: q.reason, files: q.files ?? []), now: now)
         case "renew", "release":
             guard let id = q.claim else { return Reply(false, "invalid", "Say which claim.") }
             r = q.verb == "renew" ? agents.renew(c.agent, id, why: q.reason, now: now) : agents.release(c.agent, id, now: now)

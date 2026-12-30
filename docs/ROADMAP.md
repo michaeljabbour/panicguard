@@ -31,6 +31,7 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 
 - [x] Expose local status, reports and resource requests through MCP and the command line.
 - [x] Let cooperating agents claim, renew and release memory.
+- [x] Warn agents that claim the same files in one worktree.
 - [x] Keep a configurable memory reserve for the person using the computer.
 - [x] Queue requests for the same declared tool, such as a simulator.
 - [x] Schedule turns by bid or arrival order, with limits on bidding.

@@ -1,6 +1,6 @@
 //! The book of who holds what. It answers claims, keeps the points, judges what was measured, and says whose work must be held.
 //! It never looks at the computer itself: everything measured is handed to it, and what an agent writes is only ever shown.
-use crate::{clean, family::Key, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
+use crate::{clean, family::Key, files::WorkFile, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -10,7 +10,7 @@ pub const LAPSE: u64 = 90; const HOUR: u64 = 3600; const POINTS: u32 = 100; cons
 /// What was measured about one agent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Size { pub work_mb: Option<u64>, pub loose_mb: Option<u64> }
 
-pub struct Work { pub claim: Claim, granted: Option<u64>, ends: u64, renewed: u64, pub why: String, price: u32, less: Option<Less>, gave: Option<u64> }      // gave: when it did use less, so it isn't asked over and over
+pub struct Work { pub claim: Claim, granted: Option<u64>, ends: u64, renewed: u64, pub why: String, price: u32, less: Option<Less>, gave: Option<u64>, files: Vec<WorkFile>, met: Vec<Key> }      // gave: when it did use less, so it isn't asked over and over. met: whose overlap is written down
 #[derive(Clone, Copy)] struct Less { mb: u64, at: u64, told: Option<u64>, short: bool }
 pub struct Agent {
     pub name: String, pub program: String, pub size: Size, pub gone: bool, pub never_bid: bool, says: String,
@@ -20,7 +20,7 @@ pub struct Agent {
 }
 struct Note { finding: Finding, t: u64, claimed: Option<u64>, used: Option<u64>, says: String, outcome: String, worth: Option<(bool, u64)>, seen: Measured, name: String }
 #[derive(Clone, Copy, Debug, Default)] pub struct Memory { pub total: u64, pub used: u64, pub short: bool }
-#[derive(Clone, Debug, Default)] pub struct Asked { pub mb: u64, pub least_mb: u64, pub minutes: u64, pub uses: Vec<String>, pub bid: u32, pub why: String }
+#[derive(Clone, Debug, Default)] pub struct Asked { pub mb: u64, pub least_mb: u64, pub minutes: u64, pub uses: Vec<String>, pub bid: u32, pub why: String, pub files: Vec<WorkFile> }
 
 pub struct Book {
     pub agents: BTreeMap<Key, Agent>, pub work: Vec<Work>, next: u32, next_agent: Key, notes: Vec<Note>, pub said: Vec<AgentDecision>, fresh: usize, pub settled: (i64, usize),
@@ -99,8 +99,23 @@ impl Book {
         let Some(a) = self.agents.get_mut(&k) else { return off("failed", "TheGuard doesn't know who is asking.") }; a.says = why.clone(); a.no.0 = if now.saturating_sub(a.no.1) >= TEN { 0 } else { a.no.0 }; if same.is_some() || a.refused { a.no = (a.no.0 + 1, now) }
         let id = match same { Some(i) => { let w = &mut self.work[i]; w.renewed = now; w.why = why; w.claim.mb = mb; w.claim.least_mb = least; w.claim.secs = secs; w.claim.bid = q.bid.min(POINTS); w.claim.uses = uses; w.claim.id } None => {
             a.jobs.retain(|j| now.saturating_sub(*j) < TEN); a.jobs.push(now); let id = self.next; self.next += 1;
-            self.work.push(Work { claim: Claim { id, mb, least_mb: least, secs, bid: q.bid.min(POINTS), asked: now, first: false, uses, by: k }, granted: None, ends: 0, renewed: now, why, price: 0, less: None, gave: None }); id } };
-        let r = self.settle(k, id, now); let a = self.agents.get_mut(&k).unwrap(); a.refused = r["answer"] == "too_big"; if r["answer"] == "go" { a.no = (0, now) } r
+            self.work.push(Work { claim: Claim { id, mb, least_mb: least, secs, bid: q.bid.min(POINTS), asked: now, first: false, uses, by: k }, granted: None, ends: 0, renewed: now, why, price: 0, less: None, gave: None, files: vec![], met: vec![] }); id } };
+        let r = self.settle(k, id, now); self.works(k, id, &q.files, now); let r = self.warn(k, id, r); let a = self.agents.get_mut(&k).unwrap(); a.refused = r["answer"] == "too_big"; if r["answer"] == "go" { a.no = (0, now) } r
+    }
+    /// Everyone else whose claims, waiting or running, name a file this one does, with this one's own words for it.
+    fn shared(&self, k: Key, id: u32) -> Vec<(Key, Vec<&str>)> {
+        let Some(w) = self.work.iter().find(|w| w.claim.id == id && w.claim.owner(k)).filter(|w| !w.files.is_empty()) else { return vec![] };
+        self.agents.keys().filter(|o| **o != k).filter_map(|o| { let theirs: Vec<&WorkFile> = self.work.iter().filter(|x| x.claim.owner(*o)).flat_map(|x| &x.files).collect(); let mine: Vec<&str> = w.files.iter().filter(|f| theirs.iter().any(|t| f.meets(t))).map(|f| f.shown()).collect(); (!mine.is_empty()).then_some((*o, mine)) }).collect()
+    }
+    fn works(&mut self, k: Key, id: u32, files: &[WorkFile], now: u64) {
+        let Some(i) = self.work.iter().position(|w| w.claim.id == id) else { return }; self.work[i].files = files.to_vec();
+        let with: Vec<Key> = self.shared(k, id).into_iter().map(|s| s.0).filter(|o| !self.work[i].met.contains(o)).collect(); for o in with { self.work[i].met.push(o); self.say(now, format!("{} and {} are working on the same files.", self.name(k), self.name(o))) }
+    }
+    /// Adds who else is on the same files. The answer itself stays as it was.
+    fn warn(&self, k: Key, id: u32, mut r: Value) -> Value {
+        let s = self.shared(k, id); if s.is_empty() || !r["claim"].is_number() { return r } let names: Vec<String> = s.iter().map(|s| self.name(s.0)).collect();
+        r["overlaps"] = s.iter().zip(&names).map(|(s, n)| json!({"agent": n, "paths": s.1})).collect();
+        r["warning"] = json!(format!("You are working on the same files as {}. Nothing is blocked, but your changes could collide. Split up the files, or use a separate worktree.", names.join(" and "))); r
     }
     fn settle(&mut self, k: Key, id: u32, now: u64) -> Value {
         let name = self.name(k);
@@ -121,7 +136,8 @@ impl Book {
     }
     /// It called, so it's there.
     pub fn spoke(&mut self, k: Key) { if let Some(a) = self.agents.get_mut(&k) { a.late = None; if a.owed.1.is_none() { a.owed.0 = 0 } a.quiet = false; } }
-    pub fn renew(&mut self, k: Key, id: u32, now: u64) -> Value {
+    pub fn renew(&mut self, k: Key, id: u32, now: u64) -> Value { let r = self.carry_on(k, id, now); self.warn(k, id, r) }
+    fn carry_on(&mut self, k: Key, id: u32, now: u64) -> Value {
         if !self.sharing { return json!({"answer": "none", "status": "off", "message": "The person has turned off sharing, so there are no turns. Keep your work small."}) } self.spoke(k);
         let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "stop", "claim": id, "message": "That claim has ended, or was never yours. Stop that work, then claim again."}) };
         self.work[i].renewed = now; if self.work[i].granted.is_none() { return self.settle(k, id, now) }
@@ -287,6 +303,18 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         let mut b = book(); let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 80), 1); b.claim(y, &q(8_000, 60), 1); let zc = b.work[0].claim.id; b.release(z, zc, 2);
         let r = b.renew(x, id(&w), 2); assert_eq!((a(&r), &r["price"]), ("go", &json!(60))); assert_eq!(b.points(x, 3), 40); assert!(has(&b, "A won with 80 points and paid 60."));
         assert_eq!(b.points(x, 3_603), 100, "back after an hour"); assert_eq!(b.points(x, 99_999), 100, "and they don't pile up"); b.release(x, id(&w), 4); b.left(x, true, 5); let again = b.meet("A", "/a", false); assert_eq!(b.points(again, 6), 40, "closing and opening doesn't bring them back");
+    }
+    #[test] fn two_agents_on_the_same_files_are_both_warned() {
+        let on = |root: &str, paths: &[&str]| Asked { files: paths.iter().map(|p| WorkFile::new(root, p).unwrap()).collect(), ..q(100, 0) }; let mut b = book(); let (x, y, z) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false), b.meet("Goose", "/g", false));
+        let r = b.claim(x, &on("/app", &["src", "docs/a.md"]), 0); assert_eq!((a(&r), &r["warning"], &r["overlaps"]), ("go", &Value::Null, &Value::Null)); let w = b.claim(y, &on("/app", &["src/secret.rs", "tests"]), 1);
+        assert_eq!((a(&w), &w["overlaps"]), ("go", &json!([{"agent": "Codex", "paths": ["src/secret.rs"]}])), "a warning, not a wait"); assert!(w["warning"].as_str().unwrap().starts_with("You are working on the same files as Codex."));
+        let r2 = b.renew(x, id(&r), 2); assert_eq!((a(&r2), &r2["overlaps"]), ("go", &json!([{"agent": "Aider", "paths": ["src"]}])), "the first one hears at its next renewal, in its own words"); assert!(!r2.to_string().contains("secret") && !b.public(2).to_string().contains("secret"));
+        assert_eq!(b.said.iter().filter(|d| d.text == "Aider and Codex are working on the same files.").count(), 1); assert!(b.claim(z, &on("/app", &["src2", "docs/b.md"]), 3)["warning"].is_null());
+        assert!(b.claim(x, &on("/app", &["src/secret.rs"]), 4)["overlaps"].as_array().is_some_and(|o| o.len() == 1), "its own claims are no surprise"); b.release(y, id(&w), 5); assert!(b.renew(x, id(&r), 6)["warning"].is_null());
+    }
+    #[test] fn agents_in_separate_worktrees_are_left_alone() {
+        let on = |root: &str| Asked { files: vec![WorkFile::new(root, "src/a.rs").unwrap(), WorkFile::new(root, "").unwrap()], ..q(100, 0) }; let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false));
+        let r = b.claim(x, &on("/app"), 0); let w = b.claim(y, &on("/app/.claude/worktrees/fix"), 1); assert!(w["warning"].is_null() && w["overlaps"].is_null() && b.renew(x, id(&r), 2)["warning"].is_null()); assert!(!has(&b, "the same files"));
     }
     #[test] fn one_tool_one_agent() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let t = |n: &str| Asked { uses: vec![n.into()], why: "Testing /Users/me/secret/plan.md now".into(), ..q(100, 0) }; b.claim(x, &t("Simulator"), 0); let w = b.claim(y, &t("/dev/simulator"), 0);

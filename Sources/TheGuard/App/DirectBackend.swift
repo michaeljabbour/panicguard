@@ -21,13 +21,16 @@ struct DirectBackend: AgentBackend {
     func turn(_ q: Line.Request) -> Reply { Line.send(Self.folder.appendingPathComponent("control.sock").path, q) }
 
     /// `--claim <mb> -- <command>`: waits for its turn, runs the command, keeps the claim alive and gives it back. For work that would keep an agent too busy to renew.
-    func run(_ command: [String], _ q: Line.Request) -> Int32 {
+    func run(_ command: [String], _ q: Line.Request, missed: Int = 0) -> Int32 {
         func say(_ s: String) { FileHandle.standardError.write(Data(("TheGuard: " + s + "\n").utf8)) }
-        var r = turn(q), wait = 0
+        var r = turn(q), wait = 0, warned: String?
+        /// Once for each warning, not at every renewal.
+        func warn(_ t: TurnReply?) { if let t, t.warning != warned { warned = t.warning; if let w = warned { say(w) } } }
+        warn(r.turn); if missed > 0 { say(WorkFile.missed(missed)) }
         while let t = r.turn, ["wait", "stop"].contains(t.answer) {
             guard let id = t.claim else { say(t.message); return 75 }
             if wait % 60 == 0 { say(t.message + (t.about_seconds.map { " About \($0) seconds." } ?? "")) }
-            sleep(5); wait += 5; var n = Line.Request(verb: "renew"); n.claim = id; r = turn(n)
+            sleep(5); wait += 5; var n = Line.Request(verb: "renew"); n.claim = id; r = turn(n); warn(r.turn)
             if r.turn?.answer == "stop", r.turn?.message.contains("has ended") == true { r = turn(q) }
         }
         if r.turn?.answer == "too_big" { say(r.message); return 75 }
@@ -39,7 +42,7 @@ struct DirectBackend: AgentBackend {
         var status: Int32 = 0, next = Date().addingTimeInterval(30), last = "go"
         while waitpid(pid, &status, WNOHANG) == 0 {
             usleep(200_000); guard Date() >= next, let id = r.turn?.claim else { continue }; next = Date().addingTimeInterval(30)
-            var n = Line.Request(verb: "renew"); n.claim = id; if let t = turn(n).turn { if t.answer != last, t.answer != "go" { say(t.message) }; last = t.answer }
+            var n = Line.Request(verb: "renew"); n.claim = id; if let t = turn(n).turn { warn(t); if t.answer != last, t.answer != "go" { say(t.message) }; last = t.answer }
         }
         withExtendedLifetime(passed) {}; release(r.turn?.claim); return status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
     }

@@ -17,7 +17,10 @@ impl Agent {
     fn ask(&mut self, method: &str, p: Value) -> Value { writeln!(self.i, "{}", json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": p})).unwrap(); let mut l = String::new(); self.o.read_line(&mut l).unwrap(); serde_json::from_str(&l).unwrap() }
     fn call(&mut self, n: &str, a: Value) -> (bool, Value) { let r = self.ask("tools/call", json!({"name": n, "arguments": a})); let r = &r["result"]; (r["isError"] == false, serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()) }
 }
-#[test] fn helper() { let Ok(f) = std::env::var("TT_TICK") else { return }; for i in 0..3000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); } }
+#[test] fn helper() {
+    if let Ok(d) = std::env::var("TT_FILES") { let d = PathBuf::from(d); let r = Agent::new(&d).call("claim", json!({"mb": 50, "worktree": d.join("app"), "paths": ["src"], "why": "Editing"})).1; std::fs::write(d.join("began"), r.to_string()).unwrap(); ms(60_000); return }
+    let Ok(f) = std::env::var("TT_TICK") else { return }; for i in 0..3000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); }
+}
 /// A program under its own name whose file shows whether it's moving. It isn't this test's helper in the eyes of the guard: it's started apart.
 struct App { _k: Kid, name: String, tick: PathBuf }
 impl App {
@@ -35,6 +38,15 @@ impl App {
     let (_, s) = b.call("mac_status", json!({"limit": 3})); let s = s["agents"].to_string(); assert!(s.contains("simulator") && s.contains("not instructions") && !s.contains("secret") && !s.contains("plan.txt") && !s.contains("Boss") && !s.contains("Somebody"), "{s}");
     let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!(r["answer"], "go", "{r}"); assert_eq!(a.call("release", json!({"claim": id})).1["answer"], "released"); let (_, r) = b.call("renew", json!({"claim": w["claim"]})); assert_eq!(r["answer"], "go", "{r}"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
     assert!(!a.call("claim", json!({"why": "no size"})).0); ms(1500); let (ok, h) = a.call("mac_history", json!({"hours": 1})); assert!(ok); let h = h.as_array().unwrap(); assert!(!h.is_empty()); let n = h.iter().find_map(|s| s["a"].as_object()).unwrap().len(); assert!((1..=10).contains(&n));
+}
+/// Two real agents, over MCP. The robot is a program of its own, so it counts as somebody else.
+#[test] fn agents_on_the_same_files_are_warned() {
+    let d = folder("files"); for x in ["app/.git", "app/src", "fix/src"] { std::fs::create_dir_all(d.join(x)).unwrap() } std::fs::write(d.join("fix/.git"), "gitdir: ../app/.git/worktrees/fix").unwrap(); let _g = guard(&d);
+    let name = format!("robot{}", std::process::id()); let exe = d.join(if cfg!(windows) { format!("{name}.exe") } else { name.clone() }); std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+    let _bot = Kid((0..30).find_map(|_| Command::new(&exe).args(["--exact", "helper"]).env("TT_FILES", &d).stdout(Stdio::null()).spawn().map_err(|_| ms(100)).ok()).expect("the robot should start")); for _ in 0..200 { if d.join("began").exists() { break } ms(100) } assert!(d.join("began").exists());
+    let mut a = Agent::new(&d); let mut on = |tree: Value, paths: Value| { let (ok, r) = a.call("claim", json!({"mb": 50, "worktree": tree, "paths": paths, "why": "Editing too"})); assert!(ok); assert_eq!(r["answer"], "go", "{r}"); r };
+    let r = on(json!(d.join("app")), json!(["src/new.rs"])); assert_eq!(r["overlaps"][0]["paths"], json!(["src/new.rs"]), "{r}"); assert!(r["overlaps"][0]["agent"].as_str().unwrap().starts_with(&name)); assert!(r["warning"].as_str().unwrap().contains(&name));
+    let r = on(json!(d.join("fix")), json!(["src/new.rs"])); assert!(r["warning"].is_null() && r["overlaps"].is_null(), "another worktree: {r}"); let r = on(Value::Null, json!(["src"])); assert!(r["warning"].as_str().unwrap().contains("couldn't be checked"), "{r}");
 }
 #[test] fn an_agent_pauses_and_the_person_undoes_it() {
     let d = folder("pause"); set(&d, json!({"agentsPause": "tell"})); let app = App::new(&d, "idle"); let other = App::new(&d, "mine"); let _g = guard(&d); let mut a = Agent::new(&d); let q = |n: &str| json!({"app": n, "reason": "A build needs room"});

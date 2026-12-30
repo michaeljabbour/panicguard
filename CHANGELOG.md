@@ -1,5 +1,9 @@
 # Changes
 
+## Next
+
+- Agents can name the worktree and files they will change when they claim. Two agents on the same files in one worktree are both warned, and nothing is blocked. Agents in separate worktrees are left alone.
+
 ## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.
