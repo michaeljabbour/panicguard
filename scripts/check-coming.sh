@@ -11,7 +11,7 @@ say() { if [ "$2" = yes ]; then echo "ok    $1"; else echo "FAIL  $1"; bad=1; fi
 set +m
 gone() { for _ in $(seq 1 "$2"); do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
 # These are only for this run. The person's own settings aren't read or changed.
-Q=(-autoPause NO -privacy never -updates NO -captureCheck NO -sounds NO -speak NO -agentsPause tell -welcomed YES)
+Q=(-autoPause NO -privacy never -updates NO -captureCheck NO -sounds NO -speak NO -agentsPause tell -welcomed YES -ranVersion 999)
 
 printf '#include <unistd.h>\nint main(){for(;;)sleep(1);}' > "$T/d.c"; cc -o "$T/Dummy" "$T/d.c" || exit 1
 cat > "$T/see.swift" <<'S'

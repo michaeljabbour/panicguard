@@ -64,7 +64,7 @@ public struct AgentNeed: Equatable, Identifiable, Sendable {
         let t = Insight.span(now - since)
         switch kind {
         case .approval: return "Waited \(t) for approval"
-        case .stall: return "No progress for \(t). It may be a long build"
+        case .stall: return "No progress for \(t)"
         case .failures: return "Keeps failing or retrying"
         case .limited: return "Rate limited for \(t)"
         }

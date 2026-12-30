@@ -6,6 +6,14 @@
 - Each day with a crash says what happened under its name, such as "Mac crashed" or "3 app crashes". Clicking the day, or on Mac the line above it, shows its reports.
 - On Mac, a restart nobody asked for that left no crash report now counts as the Mac going down. Before, it was among the routine notes.
 - On Mac, an app crash is shown on the day it happened, also when macOS files its report again later. On Windows and Linux, an app that crashed on several days is shown on each of them.
+- When agents wait for you, the menu, the console and the icon say so first, instead of "Your Mac is fine". Trouble with the computer and paused apps still come before that.
+- After an update, a note says which version you have now. "Up to date" names the version, and goes away after a minute.
+- Windows and Linux have a **Check now** button for new versions in Settings, General.
+- Every section of Settings on Mac scrolls when the window is short. The last row under Sound and movement was cut off.
+- The same things have the same names everywhere: Setup, Issues and Rules under Agents, Send feedback, and four choices for camera and microphone notices (first time, AI apps, every time, never).
+- While warnings are snoozed, the menu says until when.
+- Token counts are short, such as "48K of 272K". "Copied" changes back after a moment. The first-run choices say what they do for you.
+- The Windows program no longer needs Microsoft's C++ runtime to be installed.
 - When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
 
 ## 0.6.2, December 30, 2026

@@ -31,6 +31,7 @@ import TheGuardCore
     @Published private(set) var pos: Date?               // the moment being looked at; nil is now
     @Published private(set) var playing = false
     @Published var follow: String?                       // an app kept in view while moving through time
+    var keyed: String?                                   // the app the keyboard is on
     // Reports
     @Published var reports: [Diagnostic] = []
     @Published var picked: DiagnosticGroup.ID?
@@ -142,12 +143,14 @@ private struct FeedbackButton: View {
 private struct ConsoleHeader: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
+    @ObservedObject var feed: Feed
+    init(model: ConsoleModel, watch: Watch) { self.model = model; self.watch = watch; feed = watch.feed }
     @Environment(\.palette) private var p
     var body: some View {
         let past = model.tab == .now ? model.pos : nil
         ZStack {
             HStack(spacing: 8) {
-                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
+                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow, needs: feed.needs.count).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
                 if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
                 Spacer()
                 FeedbackButton(desk: watch.feedback)

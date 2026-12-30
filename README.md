@@ -83,7 +83,7 @@ The most important one is open, and the rest wait under it as lines: emergencies
 
 ![Feedback](docs/pictures/feedback.png)
 
-Choose **Report an issue or suggest an idea** from the menu, press **Feedback** in the console, or right-click any notice. You see exactly what goes, then send it yourself on GitHub, where anyone can read it. TheGuard finds your report again by a short code and shows what came of it, including replies.
+Choose **Send feedback** from the menu, press **Feedback** in the console, or right-click any notice. You see exactly what goes, then send it yourself on GitHub, where anyone can read it. TheGuard finds your report again by a short code and shows what came of it, including replies.
 
 ## Updates
 

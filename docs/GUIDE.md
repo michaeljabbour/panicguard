@@ -6,7 +6,7 @@ This guide covers version 0.6.2. [Check the roadmap](ROADMAP.md) to see what is 
 
 ## Connecting agents
 
-Open **Connections** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
+Open **Setup** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
 
 Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup. On Windows and Linux they are in **Settings → Subscriptions**, with the limit checks.
 
@@ -63,7 +63,7 @@ Open it from the menu, or right-click the icon.
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
-  - On Mac, **Setup** has connections and rules. On Windows and Linux, **Signals** and **Rubric** have their own pages.
+  - On Mac, **Setup** has connections and rules. On Windows and Linux, **Issues** and **Rules** have their own pages.
 - **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. The week's line breaks on a day the whole computer went down, and only dips on a day an app crashed. Each such day says what happened, and clicking it shows its reports. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
@@ -73,11 +73,11 @@ Open it from the menu, or right-click the icon.
 
 ## Updates
 
-Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually on any system, in Settings → General. After an update, a note says which version you have now. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
 
 ## Feedback
 
-Choose **Report an issue or suggest an idea** to open the form beside the menu, or press Feedback in the console. The optional seven-day summary shows hardware and how often known apps appeared among the ten biggest memory users. Review the exact text before continuing to GitHub. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
+Choose **Send feedback** to open the form beside the menu, or press Feedback in the console. The optional seven-day summary shows hardware and how often known apps appeared among the ten biggest memory users. Review the exact text before continuing to GitHub. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
 
 **Continue on GitHub** opens GitHub with it filled in. You send it there with your own account, and anyone can read it. If someone reported the same thing, press **Me too** to open theirs.
 
