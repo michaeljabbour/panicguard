@@ -1,52 +1,89 @@
 import Foundation
 
 /// A plucked string, for lines that sound when they're touched. Everything else TheGuard plays is a recording.
-/// A soft finger pulls a string a fifth of the way along, two strands a hair apart in pitch ring together, and high notes fade sooner than low ones.
+/// Each overtone is its own small vibration. High ones die first, so a note starts bright and turns warm, as on a real string.
+/// A wooden body colours it and a small room carries it on after it fades. Pulled harder, a string is brighter as well as louder.
 public enum PluckedString {
-    public static let rate = 44_100.0
-    /// Open D major voicing. Simple frequency ratios minimize beating when adjacent strings ring together.
-    public static let notes = [440.0, 366.667, 293.333, 220, 183.333, 146.667, 110]
-    /// Thick lines sound lower.
-    public static func note(width: Double) -> Int { min(notes.count - 1, max(0, Int(((width - 0.8) * 1.35).rounded()))) }
+    public static let rate = 32_000.0
+    /// Five notes to the octave, D major without its two tense ones, so any strings sound well together. In D, like the recordings.
+    public static let notes: [Double] = [2, 5.0 / 3, 3.0 / 2, 5.0 / 4, 9.0 / 8, 1, 5.0 / 6, 3.0 / 4, 5.0 / 8, 9.0 / 16, 1.0 / 2, 5.0 / 12, 3.0 / 8].map { $0 * 880 / 3 }
+    /// How many ways a string can be pulled: with a fingertip, plainly, and hard.
+    public static let pulls = 3
+    public static func pull(force: Double) -> Int { force < 0.55 ? 0 : force < 0.8 ? 1 : 2 }
 
-    /// `take` gives the same note played again, never quite the same way twice.
-    public static func samples(hz: Double, take: Int = 0) -> [Float] {
-        let ring = min(2.45, 2.15 * pow(220 / hz, 0.35)), n = Int(ring * 0.8 * rate)
-        let a = strand(hz: hz * 0.9997, ring: ring, count: n, seed: UInt64(take * 2 + 1)), b = strand(hz: hz * 1.0004, ring: ring * 0.8, count: n, seed: UInt64(take * 2 + 2))
-        var out = [Float](repeating: 0, count: n), warm = 0.0, low = 0.0, rest = 0.0; let soften = 1 - exp(-2 * Double.pi * 2_150 / rate), under = 1 - exp(-2 * Double.pi * 60 / rate)
-        for i in 0..<n { warm += (a[i] + 0.6 * b[i] - warm) * soften; low += (warm - low) * soften; rest += (low - rest) * under; out[i] = Float(low - rest) }
-        // It starts and ends at nothing, so it never clicks.
-        let rise = Int(0.024 * rate), fall = n * 2 / 5, top = out.reduce(Float(0)) { max($0, abs($1)) }
-        for i in 0..<n { let up = i < rise ? 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(rise)) : 1, down = i > n - fall ? 0.5 + 0.5 * cos(Double.pi * Double(i - (n - fall)) / Double(fall - 1)) : 1; out[i] *= Float(up * down) * 0.5 / max(top, 1e-6) }
+    /// Thick lines sound lower.
+    public static func note(width: Double) -> Int { min(notes.count - 1, max(0, Int((log(max(0.1, width) / 0.6) / log(20) * Double(notes.count - 1)).rounded()))) }
+    /// The note of every line in a view. Lines of nearly the same thickness get neighbouring notes, so a sweep is a run and not one note over and over.
+    public static func tune(_ widths: [Double]) -> [Int] {
+        let order = widths.indices.sorted { (widths[$0], $0) < (widths[$1], $1) }, n = order.count, top = notes.count - 1
+        var out = [Int](repeating: 0, count: n), last = -1
+        guard n <= notes.count else { for (i, w) in order.enumerated() { out[w] = i * top / (n - 1) }; return out }
+        for (i, w) in order.enumerated() { last = min(top - (n - 1 - i), max(last + 1, note(width: widths[w]))); out[w] = last }
         return out
     }
-    /// The string itself: a pull runs round a loop one wave long, and loses a little of its brightness each time. The loop's length is exact, so it's in tune.
-    private static func strand(hz: Double, ring: Double, count: Int, seed: UInt64) -> [Double] {
-        let s = 0.3, period = rate / hz, whole = Int(period - s - 0.1), part = period - s - Double(whole), pass = (1 - part) / (1 + part), keep = pow(10, -3 * period / rate / ring)
-        // The shape of a string pulled aside at one point and let go: strong low, gently less above. Each take differs by a few percent.
-        var x = seed &* 0x9E37_79B9_7F4A_7C15 | 1, pull = [Double](repeating: 0, count: whole)
-        func about(_ by: Double) -> Double { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return 1 + by * Double(Int64(bitPattern: x)) / Double(Int64.max) }
-        let at = 0.21 * about(0.08), first = sin(Double.pi * at)
-        for k in 1...max(1, min(40, Int(9_000 / hz))) {
-            let n = Double(k), size = abs(sin(n * Double.pi * at)) / first / pow(n, 1.38) * exp(-(n - 1) * hz / 1_650) * about(0.12), turn = 2 * Double.pi * n / Double(whole), start = n * 0.7 * about(0.1)
-            for i in 0..<whole { pull[i] += size * sin(turn * Double(i) + start) }
+
+    /// Left and right, one after the other.
+    public static func samples(hz: Double, pull: Int = 1) -> [Float] {
+        let hard = Double(pull) / Double(pulls - 1), ring = min(4.2, 3.4 * pow(220 / hz, 0.45)), n = Int(min(2.7, ring * 0.8) * rate)
+        var dry = [Double](repeating: 0, count: n), x = UInt64(hz * 1000) | 1
+        func chance() -> Double { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return Double(x >> 11) / Double(1 << 53) }
+        let at = 0.21 - 0.06 * hard, bright = 1_700 + 2_300 * hard
+        for k in 1...max(1, Int(8_500 / hz)) {
+            let o = Double(k), f = o * hz * (1 + 0.00003 * o * o).squareRoot()                      // a stiff string's overtones run a little sharp
+            let size = sin(o * Double.pi * at) / pow(o, 0.85) * exp(-(f - hz) / bright) * wood(f) * (0.92 + 0.16 * chance())
+            let fade = 6.9 / ring * (1 + pow(f / 1_900, 1.25))
+            // A string swings two ways at once. One dies sooner, and the two drift slowly apart: that is the shimmer.
+            for (share, drift, haste) in [(0.62, -0.00022, 1.7), (0.38, 0.00026, 0.8)] { add(&dry, f * (1 + drift), size * share, fade * haste) }
         }
-        var y = [Double](repeating: 0, count: count), last = 0.0, lastOut = 0.0
-        for i in 0..<count {
-            if i < whole { y[i] = pull[i]; continue }
-            let new = y[i - whole], old = i > whole ? y[i - whole - 1] : 0, bright = keep * ((1 - s) * new + s * old), z = pass * bright + last - pass * lastOut
-            last = bright; lastOut = z; y[i] = z
+        // The fingertip leaving the string: a soft knock in the wood, more felt than heard.
+        var low = 0.0, soft = 0.0; let knock = 0.05 + 0.07 * hard
+        for i in 0..<min(n, Int(0.045 * rate)) { let t = Double(i) / rate; low += (chance() * 2 - 1 - low) * 0.16; soft += (low - soft) * 0.16; dry[i] += soft * knock * 4 * exp(-t * 110) }
+        let rise = Int((0.0045 - 0.0025 * hard) * rate); for i in 0..<rise { dry[i] *= 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(rise)) }
+        let left = room(dry, [1_153, 1_327, 1_559, 1_801], [241, 83]), right = room(dry, [1_187, 1_361, 1_523, 1_847], [229, 89])
+        // It starts and ends at nothing, so it never clicks.
+        var out = [Float](repeating: 0, count: n * 2), top = 1e-9; let fall = n / 2
+        for i in 0..<n {
+            let end = i > n - fall ? 0.5 + 0.5 * cos(Double.pi * Double(i - (n - fall)) / Double(fall - 1)) : 1, l = (dry[i] + left[i]) * end, r = (dry[i] + right[i]) * end
+            out[i * 2] = Float(l); out[i * 2 + 1] = Float(r); top = max(top, abs(l), abs(r))
         }
-        return y
+        let level = Float(0.5 / top); for i in out.indices { out[i] *= level }
+        return out
+    }
+    /// One overtone. It turns by a fixed step each sample, so there is no sine to work out, and stops once nobody could hear it.
+    private static func add(_ y: inout [Double], _ f: Double, _ size: Double, _ fade: Double) {
+        let turn = 2 * Double.pi * f / rate, keep = exp(-fade / rate), a = 2 * keep * cos(turn), b = keep * keep
+        let n = min(y.count, Int(max(0, log(max(abs(size), 1e-9) / 0.00002)) / fade * rate))
+        var one = 0.0, two = -size * sin(turn) / keep
+        y.withUnsafeMutableBufferPointer { y in for i in 0..<n { y[i] += one; let next = a * one - b * two; two = one; one = next } }
+    }
+    /// What the body of the instrument lifts: the air inside it, then the top.
+    private static func wood(_ f: Double) -> Double {
+        var out = 0.75; for (at, wide, lift) in [(112.0, 40.0, 0.25), (215, 60, 0.55), (410, 130, 0.3), (2_300, 900, 0.18)] { let d = (f - at) / wide; out += lift / (1 + d * d) }
+        return out
+    }
+    /// A small warm room: four echoes that feed themselves and lose their brightness, blurred together.
+    private static func room(_ dry: [Double], _ loops: [Int], _ blurs: [Int]) -> [Double] {
+        var out = [Double](repeating: 0, count: dry.count)
+        dry.withUnsafeBufferPointer { dry in out.withUnsafeMutableBufferPointer { out in
+            for d in loops {
+                var line = [Double](repeating: 0, count: d), dull = 0.0, j = 0; let keep = pow(10, -3 * Double(d) / rate / 1.5)
+                line.withUnsafeMutableBufferPointer { line in for i in 0..<dry.count { let y = line[j]; dull += (y - dull) * 0.55; line[j] = dry[i] + dull * keep; out[i] += y * 0.075; j += 1; if j == d { j = 0 } } }
+            }
+            for d in blurs {
+                var line = [Double](repeating: 0, count: d), j = 0
+                line.withUnsafeMutableBufferPointer { line in for i in 0..<out.count { let was = line[j], new = out[i] + was * 0.6; line[j] = new; out[i] = was - new * 0.6; j += 1; if j == d { j = 0 } } }
+            }
+        } }
+        return out
     }
 
     public static func wav(_ s: [Float]) -> Data {
-        let r = UInt32(rate); var d = Data()
+        let r = UInt32(rate); var d = Data(); d.reserveCapacity(44 + s.count * 2)
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { d.append(contentsOf: $0) } }
         d.append(contentsOf: Array("RIFF".utf8)); put(UInt32(36 + s.count * 2)); d.append(contentsOf: Array("WAVEfmt ".utf8))
-        put(UInt32(16)); put(UInt16(1)); put(UInt16(1)); put(r); put(r * 2); put(UInt16(2)); put(UInt16(16))
+        put(UInt32(16)); put(UInt16(1)); put(UInt16(2)); put(r); put(r * 4); put(UInt16(4)); put(UInt16(16))
         d.append(contentsOf: Array("data".utf8)); put(UInt32(s.count * 2))
-        for x in s { put(Int16(max(-1, min(1, x)) * 32767)) }
+        s.map { Int16(max(-1, min(1, $0)) * 32767).littleEndian }.withUnsafeBytes { d.append(contentsOf: $0) }
         return d
     }
 }
@@ -56,15 +93,19 @@ public struct StringSweep {
     public init() {}
     private var played = [Int: Double]()
     private var next = 0.0
+    private var last = 0.0
     private var energy = 0.0
+    private var count = 0
     public mutating func strike(note: Int, force: Double, now: Double) -> (delay: Double, gain: Double)? {
         let start = max(now, next)
         guard start - now < 0.100, start - (played[note] ?? -.infinity) >= 0.110 else { return nil }
         // Estimate the tails of earlier notes without touching players that are still ringing.
-        energy *= exp(-max(0, start - (next - 0.030)) / 0.32)
-        let gain = 0.26 * sqrt(min(1, max(0, force))) / sqrt(1 + energy)
-        energy += 1
-        next = start + 0.030
+        energy *= exp(-max(0, start - last) / 0.4)
+        // A hand is never a clock: the gaps and the weight wander a little, in an order that takes long to come round.
+        count += 1; let wander = (Double(count) * 0.618_034).truncatingRemainder(dividingBy: 1)
+        let gain = 0.32 * (0.88 + 0.12 * wander) * sqrt(min(1, max(0, force))) / sqrt(1 + energy)
+        energy += 1; last = start
+        next = start + 0.015 + 0.011 * wander
         played[note] = start
         return (start - now, gain)
     }

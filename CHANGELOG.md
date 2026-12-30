@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Strings on Mac sound like a plucked guitar. Every line in a view has its own note, a harder pull is brighter, and a sweep no longer repeats one note on a fixed beat.
+- Touched strings stay quiet while an alert or a voice is playing.
+
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.

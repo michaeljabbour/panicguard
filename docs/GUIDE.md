@@ -85,7 +85,7 @@ Choose **Report an issue or suggest an idea** to open the form beside the menu, 
 
 ## Sound and voice
 
-On Mac, turn on **Lines sound when you touch them** in Settings → Sound and movement. Drag across a few lines to try it. Thick lines play lower notes. Sweeping quickly softens overlapping notes. The Volume slider also controls these strings.
+On Mac, turn on **Lines sound when you touch them** in Settings → Sound and movement. Drag across a few lines to try it. Thick lines play lower notes, and lines close in thickness play neighbouring ones. Pull harder for a brighter note. The strings stay quiet while an alert or a voice is playing. The Volume slider also controls these strings.
 
 Alerts use six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
 

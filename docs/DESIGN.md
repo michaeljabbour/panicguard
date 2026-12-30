@@ -118,7 +118,7 @@ Six recordings of plucked strings and felt, all in D, told apart by rhythm as we
 
 The voice is three recorded lines, in a choice of three voices: Marshall, Kimberly and Chris. It speaks only about running out of memory, and never names an app. The system's speech engine isn't used. The voice is off by default, and stays quiet when VoiceOver is on or the Mac isn't set to English. If a recording is missing, there's silence.
 
-A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
+A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower, and every line in a view has its own note as far as the notes go, from a scale of five in D, so any sweep is in tune with itself and with the recordings. The timing and weight wander a little, as a hand does. Strings never sound over an alert or a voice. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
 
 ## Accessibility
 
