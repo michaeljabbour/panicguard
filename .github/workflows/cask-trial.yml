@@ -1,0 +1,15 @@
+name: Cask trial
+on: { push: { branches: [claude/project-thread-d0fp8y] } }
+permissions: { contents: read }
+jobs:
+  trial:
+    strategy: { fail-fast: false, matrix: { os: [macos-15, macos-26] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: brew update && brew --version
+      - run: cd trial && bash check.sh
+        env: { HOMEBREW_NO_AUTO_UPDATE: "1" }
+      - if: always()
+        run: bash trial/update.sh
