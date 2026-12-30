@@ -96,8 +96,6 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 
 - [x] Put who needs you first in the menu, in the console and on the icon.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
-- [x] Open the waiting session's window with a click on Mac, Windows and Linux, where the desktop allows it.
-- [x] Keep subscription limits in the history, and say when one was used up and which sessions it held up.
 - [x] Warn when agents edit the same files, without collecting file contents.
 - [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
 - [x] Find MCP servers running more than once and estimate the memory in extra copies.
@@ -116,6 +114,15 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Support quota advice, optional bid reductions, deferral and owner-selected alternatives.
 - [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
 - [x] Separate a released claim from reported success, failure, cancellation and expiration.
+
+## 0.6.2: fewer missed moments
+
+- [x] Read the reports of Claude Code 2.1.345 and later, so approvals, failures and finished turns show again.
+- [x] Keep connected agents working while TheGuard updates.
+- [x] Keep subscription limits in the history, and say when one was used up and how many sessions it held up.
+- [x] Open the waiting session's window with a click on Mac, Windows and Linux, where the desktop allows it.
+- [x] Say emergencies in short sentences, one thing at a time.
+- [x] Make touched strings on Mac sound like a harp, nylon or steel.
 
 ## Release and validation work
 

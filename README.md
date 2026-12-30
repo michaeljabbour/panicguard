@@ -15,7 +15,7 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
-**0.6.1** starts the menu and console with the agents that need you, then context and subscription limits. It also adds History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
+**0.6.2** fixes missed Claude Code approvals and agents losing their connection after an update. It also keeps subscription limits in the history and gives the voice shorter sentences. **0.6.1** started the menu and console with the agents that need you, then context and subscription limits, and added History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
 
 **0.5.4** added Small and Large menus on Mac. Open **Agents → Setup** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
