@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- The browser itself refuses anything that isn't part of this page. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-<title>TheGuard, a steady hand on a busy machine</title>
-<meta name="description" content="See what’s using your computer, and who’s watching or listening. Coordinate AI agents and pause runaway apps before your computer gives way. Free and open source, for Mac, Windows and Linux.">
+<title>TheGuard: run every agent you’ve got</title>
+<meta name="description" content="See what every AI agent is using, let them bid for memory, and pause a runaway app before your computer gives way. Free and open source, for Mac, Windows and Linux.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#1B1C1E">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="TheGuard">
-<meta property="og:title" content="A steady hand on a busy machine">
-<meta property="og:description" content="See which apps are working, which are listening, and how much room your AI agents have left.">
+<meta property="og:title" content="Run every agent you’ve got">
+<meta property="og:description" content="See what every AI agent is using, let them bid for memory, and pause the runaway before your computer gives way.">
 <!-- Social sites need a full address, so this one points at the repository. The page never loads it. -->
 <meta property="og:image" content="https://raw.githubusercontent.com/michaeljabbour/theguard/main/site/social.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A steady hand on a busy machine, above six lines of different thickness">
+<meta property="og:image:alt" content="Run every agent you’ve got, above six lines of different thickness">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -27,7 +27,7 @@
 
 <header>
   <a class="brand" href="#main"><svg viewBox="0 0 20 14" aria-hidden="true"><path d="M1 7c1.500-4.600 3-4.600 4.400 0s2.900 4.600 4.200.6M15.600 7H19"/><rect x="10.200" y="2.600" width="4" height="8.800" rx="1"/></svg>TheGuard</a>
-  <nav aria-label="Page"><a href="#agents">AI agents</a><a href="#install">Install</a><a href="https://github.com/michaeljabbour/theguard">GitHub</a></nav>
+  <nav aria-label="Page"><a href="#bids">Bidding</a><a href="#agents">Agents</a><a href="#install">Install</a><a href="https://github.com/michaeljabbour/theguard">GitHub</a></nav>
 </header>
 
 <main id="main">
@@ -38,15 +38,15 @@
   </div>
   <div class="opening">
     <div class="words">
-      <h1>A steady hand on a busy machine</h1>
-      <p>See which apps are working, which are listening, and how much room your AI agents have left.</p>
+      <h1>Run every agent you’ve got</h1>
+      <p>Claude Code, Codex, Gemini, a simulator, nine containers and a local model, all on one computer. TheGuard shows what each one is using, gives them turns, and pauses the runaway before your computer gives way.</p>
       <a class="button" href="#install">Install</a>
-      <a class="road-link" href="#agents">Designed for AI Maximalists ↓</a>
-      <a class="road-link" href="#roadmap">What’s built and what’s next ↓</a>
+      <a class="road-link" href="#bids">Watch them bid for memory ↓</a>
+      <p class="terms">Free and open source, for Mac, Windows and Linux.</p>
     </div>
     <div class="try">
       <section id="menu" class="panel" data-finish="black" aria-label="The menu, live, on an invented computer">
-        <p class="title">Your Mac is fine</p>
+        <p class="title">2 agents need you</p>
         <p class="plain">Sample data · 28% of 64 GB in use. ChatGPT is listening. Claude is using the screen.</p>
         <ul class="plain"><li>Xcode <span>4.2 GB</span></li><li>Preview <span>2.9 GB</span></li><li>Music <span>2.2 GB</span></li><li>Claude <span>1.8 GB</span></li><li>ChatGPT <span>1.4 GB</span></li><li>Microsoft Edge <span>1.3 GB</span></li><li>Spotlight <span>1.2 GB</span></li><li>Terminal <span>1.1 GB</span></li></ul>
         <noscript><p class="plain">This is a picture of the menu. Turn JavaScript on to try it.</p></noscript>
@@ -57,12 +57,61 @@
   </div>
 </div>
 
-<section class="light">
-  <h2>Every line is an app</h2>
-  <div class="three">
-    <div><div class="figure" role="img" aria-label="Three lines: thin, medium and thick"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58H100" stroke-width="4"/><path class="navy thick" d="M0 104H100"/></svg><canvas id="thick"></canvas></div><p>Thicker holds more memory.</p></div>
-    <div><div class="figure" role="img" aria-label="Three lines: still, moving, and moving hard"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58C20 54 35 55 50 58S80 61 100 58"/><path d="M0 104C15 90 32 90 50 104S85 116 100 104"/></svg><canvas id="work"></canvas></div><p>Moving is working.</p></div>
-    <div><div class="figure" role="img" aria-label="A bead runs along a line"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 58H100"/><path class="bead" d="M19 58h.01"/></svg><canvas id="bead"></canvas></div><p>A bead is watching or listening.</p></div>
+<section class="pot" id="bids">
+  <div class="intro">
+    <div><p class="tag" data-preview>0.6.3 preview</p><h2>Your memory is the pot</h2></div>
+    <p>Every agent gets 100 points an hour. The highest bid goes first and pays the best bid left waiting. Waiting adds a point every ten seconds, so nobody waits forever. The house keeps some memory free for you, and no bid can buy it.</p>
+  </div>
+  <div id="table" class="table">
+    <p>In the app you watch real bids. Here, five sample agents would play for 64 GB. Turn JavaScript on to see them.</p>
+  </div>
+  <p class="demo-label">Sample agents, playing by the app’s rules at a minute a second. Choose one to put it first.</p>
+</section>
+
+<section class="light beside" id="agents">
+  <div>
+    <h2>Know which one needs you</h2>
+    <h3>Approvals come first</h3>
+    <p>Claude Code is waiting for permission. Codex hasn’t made progress in 12 minutes. They top the menu, with the reason and how long.</p>
+    <h3>Two fuel gauges</h3>
+    <p>See how full each context is and how much of your subscription is used, with the time it resets.</p>
+    <h3>No silent collisions</h3>
+    <p>When two agents claim the same files, both are warned before their changes meet.</p>
+    <p><a class="go" href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect your agents →</a></p>
+    <p class="quiet">Claude Code, Codex, Gemini CLI, Qwen Code, Copilot CLI, OpenCode, Cursor, Antigravity and Amplifier can connect through MCP. What you see depends on what each one reports.</p>
+  </div>
+  <figure class="shot">
+    <img loading="lazy" width="2160" height="1330" src="agents.png" alt="The Agents page: two agents that need you, two agents on the same files, then each session’s context beside the subscription limits.">
+    <figcaption>Agents in 0.6.3, with sample data</figcaption>
+  </figure>
+</section>
+
+<section class="left-running">
+  <h2>See everything they left running</h2>
+  <p class="lead">Compilers, dev servers, MCP servers. TheGuard sorts them by the session behind them.</p>
+  <figure class="shot">
+    <img loading="lazy" width="2160" height="1370" src="workload.png" alt="The Workload page: programs by session, shared tools, repeated MCP servers, open ports and disk use.">
+    <figcaption>Workload in 0.6.3, with sample data</figcaption>
+  </figure>
+  <div class="trio">
+    <div><h3>Who has the simulator</h3><p>See which session is using it, who reserved it and who is waiting. The same goes for the graphics processor. Open ports are listed too.</p></div>
+    <div><h3>MCP servers, times three</h3><p>Every session can start its own copy. TheGuard counts them and shows the memory the extra ones cost.</p></div>
+    <div><h3>Where the disk went</h3><p>Measure worktrees, caches and build output, and see what grew. TheGuard never deletes any of it.</p></div>
+  </div>
+</section>
+
+<section class="light beside other">
+  <figure class="shot">
+    <img loading="lazy" width="2160" height="1372" src="computer.png" alt="The Computer page: battery, disk space, proxy and last restart flagged as things that can slow agents, beside the processor, graphics and memory.">
+    <figcaption>Computer in 0.6.3, with sample data</figcaption>
+  </figure>
+  <div>
+    <p class="tag" data-preview>0.6.3 preview</p>
+    <h2>Is it the agent, or your laptop?</h2>
+    <p class="lead">Running on battery. A full disk. A wrong clock. An agent running through Intel translation. The Computer page finds what slows your agents down, and says why it matters.</p>
+    <h3>See inside Docker</h3>
+    <p>Each running container, with its memory, its limit and the agent working in its folder. And how much more Docker holds than its containers use.</p>
+    <p class="quiet">It looks by itself while the console is open, and you can turn that off. Nothing it finds is saved or sent. It never reads serial numbers or accounts.</p>
   </div>
 </section>
 
@@ -70,8 +119,7 @@
   <div class="head">
     <div>
       <h2>It holds an app before your computer gives way</h2>
-      <p>Its windows stay as they were. You decide what happens next.</p>
-
+      <p>When memory is nearly gone, TheGuard pauses what is growing. Its windows stay as they were, and you decide what happens next. Agents give way before your apps do.</p>
     </div>
     <button id="flip" class="button live" type="button">Let go</button>
   </div>
@@ -81,24 +129,19 @@
   </div>
 </section>
 
-<section class="light install" id="agents">
-  <div>
-    <h2>Designed for AI Maximalists</h2>
-    <p>Claude Code is waiting for approval. Codex hasn’t reported progress in 12 minutes. Ollama has a model in memory. The menu puts whoever needs you first.</p>
-    <p class="quiet">Monitoring runs locally. Optional balance refreshes use your signed-in provider tools. This demo uses sample data and can’t see your apps. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/DESIGN.md">Read the design guide →</a></p>
-  </div>
-  <div>
-    <h3>Is it stuck or just waiting?</h3>
-    <p>Check context, subscription limits, retries and approvals alongside CPU and memory. Session details come from optional hooks. Local collectors can show which models Ollama has loaded.</p>
-    <button class="live" id="try-health" type="button">Explore the sessions ↓</button>
-    <h3>Two agents. One simulator.</h3>
-    <p>Through MCP, agents can reserve memory or take turns with a shared tool. Try pausing a request in Turns and see how the queue changes.</p>
-    <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/AGENTS.md#connect">Connect an agent →</a>
+<section class="light">
+  <h2>Every line is an app</h2>
+  <div class="three">
+    <div><div class="figure" role="img" aria-label="Three lines: thin, medium and thick"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58H100" stroke-width="4"/><path class="navy thick" d="M0 104H100"/></svg><canvas id="thick"></canvas></div><p>Thicker holds more memory.</p></div>
+    <div><div class="figure" role="img" aria-label="Three lines: still, moving, and moving hard"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 18H100"/><path d="M0 58C20 54 35 55 50 58S80 61 100 58"/><path d="M0 104C15 90 32 90 50 104S85 116 100 104"/></svg><canvas id="work"></canvas></div><p>Moving is working.</p></div>
+    <div><div class="figure" role="img" aria-label="A bead runs along a line"><svg class="still" viewBox="0 0 100 130" preserveAspectRatio="none"><path d="M0 58H100"/><path class="bead" d="M19 58h.01"/></svg><canvas id="bead"></canvas></div><p>A bead is watching or listening.</p></div>
   </div>
 </section>
 
 <section class="record">
-  <h2>Explore the console</h2>
+  <p class="tag" data-preview>0.6.3 preview</p>
+  <h2>Take the console for a spin</h2>
+  <p class="lead">Drag the time record to any moment of the last week and see what was running. Sage marks show when an app used your microphone, camera or screen. Amber means strain.</p>
   <div id="console" class="console" data-finish="black" role="region" aria-label="The console, live, on an invented computer">
     <div class="plain">
       <p class="big">55 GB</p>
@@ -109,33 +152,54 @@
   </div>
 </section>
 
+<section class="light open" id="privacy">
+  <div>
+    <h2>No account. No analytics. No server.</h2>
+    <p>Monitoring runs on your computer, and its history stays there. TheGuard never records what you type or the titles of your windows.</p>
+    <p>It asks GitHub about new versions at most once a day, and you can turn that off. It asks a provider about your subscription only after you allow it, through the tool you already signed in to.</p>
+    <p>An agent you connect gets answers from TheGuard. If its model is online, those answers can go to its maker.</p>
+    <p><a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Read exactly what it keeps and sends →</a></p>
+  </div>
+  <table class="where">
+    <caption>What works where</caption>
+    <thead><tr><td></td><th scope="col">Mac</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Pause a runaway app</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Agents bid and take turns</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Camera and microphone use</th><td class="yes">Yes</td><td class="yes">Yes</td><td class="yes">Yes</td></tr>
+      <tr><th scope="row">Screen use</th><td class="yes">Yes</td><td>For apps Windows records</td><td>Not yet</td></tr>
+      <tr><th scope="row">Graphics use and heat</th><td class="yes">Yes</td><td>Not yet</td><td>On most hardware</td></tr>
+      <tr><th scope="row">Crash reports</th><td>Explained</td><td>Listed</td><td>Listed</td></tr>
+      <tr><th scope="row">Get it</th><td>Download or Homebrew</td><td>Build from source</td><td>Download</td></tr>
+    </tbody>
+  </table>
+</section>
+
 <section class="road" id="roadmap" aria-labelledby="road-title">
   <div>
     <h2 id="road-title">What’s built and what’s next</h2>
-    <div class="milestone">
-      <h3>Shipped through 0.6.2</h3>
-      <p>Pause a runaway app, replay a slowdown and see which apps used the camera or microphone. Agents that wait for you come first, then context and subscription limits. Agents can reserve memory, take turns with shared tools and hear when two of them edit the same files. The time record keeps your subscription limits.</p>
-    </div>
+    <a class="road-link" href="https://github.com/michaeljabbour/theguard/blob/main/docs/ROADMAP.md">See the full roadmap →</a>
+  </div>
+  <div>
     <div class="milestone">
       <h3 data-preview>0.6.3 preview</h3>
-      <p>Look inside Docker and see which container uses the memory. Watch your agents bid for this computer live. See when an app used your camera or screen in the last week, and what about your computer slows your agents down.</p>
+      <p>Watch agents bid at the table. Look inside Docker. Get a page about the computer itself. See camera and screen use for a week. Crash reports tell an app that crashed from a computer that went down.</p>
+    </div>
+    <div class="milestone">
+      <h3>Shipped through 0.6.2</h3>
+      <p>Pause a runaway app and replay a slowdown. See who needs you, your context and your subscription limits, now and in the past. Let agents reserve memory, take turns with shared tools and hear when two of them claim the same files.</p>
     </div>
     <div class="milestone">
       <h3>Exploring</h3>
       <p>Signed downloads for Windows, and reports from more kinds of computers.</p>
     </div>
-    <a class="road-link" href="https://github.com/michaeljabbour/theguard/blob/main/docs/ROADMAP.md">See the full roadmap →</a>
   </div>
-  <figure>
-    <img loading="lazy" src="access.png" alt="The Large menu on Mac: an agent that needs approval first, then the apps beside context, subscription limits and sessions.">
-    <figcaption>Large on Mac · Sample data · 0.6.1</figcaption>
-  </figure>
 </section>
 
 <section class="light install" id="install">
   <div>
     <h2>Install</h2>
-    <p>Free and open source. No account required. Your system history stays on your computer.</p>
+    <p>Free, and the code is open. Then start all of them.</p>
     <p class="quiet">You can turn off GitHub update checks. TheGuard checks at most once every 24 hours. If you sent feedback, it also looks there for the answer. <a href="https://github.com/michaeljabbour/theguard/blob/main/docs/PRIVACY.md">Privacy</a></p>
   </div>
   <div id="systems">
@@ -152,7 +216,7 @@ cd theguard && ./scripts/install.sh</code></pre></div>
 cd theguard\portable
 cargo build --release
 .\target\release\theguard.exe --guard</code></pre></div>
-      <p class="quiet">Needs Git and Rust. It sits in the tray. <a href="https://github.com/michaeljabbour/theguard#readme">Some parts are only on Mac so far.</a></p>
+      <p class="quiet">There is no Windows download yet. Building it needs Git and Rust, and it sits in the tray. <a href="https://github.com/michaeljabbour/theguard#readme">Some parts are only on Mac so far.</a></p>
     </div>
     <div class="system" data-system="Linux">
       <h3>Linux</h3>
