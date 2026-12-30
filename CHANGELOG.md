@@ -10,6 +10,7 @@
 - While warnings are snoozed, the menu says until when.
 - Token counts are short, such as "48K of 272K". "Copied" changes back after a moment. The first-run choices say what they do for you.
 - The Windows program no longer needs Microsoft's C++ runtime to be installed.
+- When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
 
 ## 0.6.2, December 30, 2026
 
