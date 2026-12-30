@@ -370,6 +370,28 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DayLog.self, from: JSONEncoder().encode(d)), d)
     }
     func testEachDayStartsEmpty() { var d = DayLog(); d.began(a("Old", .camera, noon), noon); d.roll(noon.addingTimeInterval(86_400)); XCTAssertTrue(d.items.isEmpty) }
+    func testTheRecordKeepsEveryUseForAWeek() {
+        var d = DayLog(); let then = noon.addingTimeInterval(-86_400)
+        for (n, s) in [("Zoom", Sense.camera), ("Claude", .screen), ("Zoom", .microphone)] { d.began(a(n, s, then), then); d.ended(a(n, s, then), then.addingTimeInterval(600)) }
+        d.roll(noon); XCTAssertTrue(d.items.isEmpty); let t = Int(then.timeIntervalSince1970)
+        XCTAssertEqual(d.stretches(.camera, until: noon), [Span(app: "Zoom", uses: .camera, from: t, to: t + 600)]); XCTAssertEqual(d.who(.screen, at: then.addingTimeInterval(300)), ["Claude"]); XCTAssertEqual(d.who(.screen, at: noon), [])
+        d.roll(noon.addingTimeInterval(8 * 86_400)); XCTAssertTrue(d.spans.isEmpty)
+    }
+    func testWhatIsStillGoingOnReachesNow() {
+        let t = Int(noon.timeIntervalSince1970); XCTAssertEqual(DayLog().stretches(.camera, now: [a("Zoom", .camera, noon.addingTimeInterval(-900)), a("Talk", .microphone, noon)], until: noon), [Span(app: "Zoom", uses: .camera, from: t - 900, to: t)])
+    }
+    func testManyScreenshotsLeaveTheCameraAlone() {
+        var d = DayLog(); d.began(a("Zoom", .camera, noon), noon); for i in 0..<(DayLog.most + 50) { let t = noon.addingTimeInterval(Double(i) * 0.001 + Double(i % 2)); d.began(a("Shot \(i)", .screen, t), t) }
+        XCTAssertEqual(d.spans.filter { $0.uses == .screen }.count, DayLog.most); XCTAssertEqual(d.spans.filter { $0.uses == .camera }.count, 1)
+    }
+    func testAFirstStartKeepsTheDaysBefore() {
+        var d = DayLog(), new = DayLog(); let then = noon.addingTimeInterval(-86_400); d.began(a("Zoom", .camera, then), then); d.roll(noon); new.began(a("Talk", .microphone, noon), noon); d.take(new)
+        XCTAssertEqual(d.items.map(\.app), ["Talk"]); XCTAssertEqual(d.spans.map(\.app), ["Zoom", "Talk"])
+    }
+    func testLinesTakeAColorOnlyUnderStrain() {
+        func s(_ m: Int, _ c: Int, _ p: Int = 1) -> Sample { try! JSONDecoder().decode(Sample.self, from: Data("{\"t\":0,\"m\":\(m),\"p\":\(p),\"s\":0,\"c\":\(c),\"g\":0,\"h\":0}".utf8)) }
+        XCTAssertEqual(Track.allCases.map { s(60, 50).strain($0) }, [.green, .green, .green]); XCTAssertEqual(Track.allCases.map { s(85, 90).strain($0) }, [.amber, .green, .amber]); XCTAssertEqual(s(60, 0, 4).strain(.memory), .red)
+    }
     func testRebuildsTheDayFromTheLog() {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"; func l(_ s: Double, _ x: String) -> String { "\(f.string(from: noon.addingTimeInterval(s))) Df ControlCenter[1:2] [x:y] Active activity attributions changed to [\(x)]" }
         let d = DayLog.replay([l(-86_400, #""cam:yesterday""#), l(0, #""mic:talk", "loc:System Services""#), l(5, #""mic:talk", "scr:com.apple.systemuiserver""#), l(9, ""), "noise"].joined(separator: "\n"), now: noon) { $0 }

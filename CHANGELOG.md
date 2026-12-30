@@ -1,15 +1,12 @@
 # Changes
 
-## Next
+## 0.6.3, unreleased
 
 - This computer has its own page, Computer, and a line on Now. It looks by itself while the console is open. You can turn that off.
 - It also finds an agent that runs through Intel translation, a wrong clock, a hosts file that sends an AI provider elsewhere, and a computer that hasn't restarted for two weeks.
 - It shows much more of the machine: model, system, processor and its cores, work in line, heat, graphics, memory, and how worn the battery is. Nothing is saved or sent, and nothing that identifies you or the computer is read.
 - Your AI tools are connected when you start TheGuard for the first time, unless you switch that off. If you update, TheGuard asks once. Windows and Linux can now connect and disconnect them in the app.
 - Quota advice and bid adjustment are on by default. What you turned off stays off. On Windows and Linux, an earlier install keeps its saved setting, so turn them on in Settings, Subscriptions.
-
-## Unreleased
-
 - Crash reports tells app crashes apart from the computer going down. The week's line breaks only when the whole computer crashed. An app crash is a small dip in a line that holds, and the marks on the time record follow the same rule.
 - Each day with a crash says what happened under its name, such as "Mac crashed" or "3 app crashes". Clicking the day, or on Mac the line above it, shows its reports.
 - On Mac, a restart nobody asked for that left no crash report now counts as the Mac going down. Before, it was among the routine notes.
@@ -27,6 +24,10 @@
 - When Docker is why memory runs low, the notice names the container that uses the most.
 - **Disk use** includes Docker images, build cache, volumes and stopped containers, Colima and Lima machines, and Ollama and LM Studio models. It says how much no container uses. TheGuard never deletes any of it.
 - `--containers` prints the same list, and `--json` with it does so for programs.
+- The time record shows when an app used your camera or screen, not only the microphone. Point at a mark to see which app. Linux doesn't report who records the screen, and the row says so.
+- Those marks stay for a week. Before, they were cleared at midnight, so yesterday always looked empty.
+- The time record has some color: sage where an app watched or listened, amber where the processor, graphics, memory or a context was nearly full.
+- A thin line shows which moment the time and readings above the record belong to while you point at it. On Mac, they no longer stay on a crash after the pointer has left its mark.
 - When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
 
 ## 0.6.2, December 30, 2026

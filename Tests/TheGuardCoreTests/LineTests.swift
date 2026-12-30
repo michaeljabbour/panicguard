@@ -39,6 +39,7 @@ final class LineTests: XCTestCase {
         for f in Finish.allCases { let c = f.colors
             for (n, x) in [("ink", c.ink), ("quiet", c.quiet), ("heavy", c.heavy), ("very heavy", c.veryHeavy)] { XCTAssertGreaterThanOrEqual(Finish.contrast(x, c.ground), 4.5, "\(f) \(n)") }
             for (n, x) in [("ink", c.ink), ("quiet", c.quiet)] { XCTAssertGreaterThanOrEqual(Finish.contrast(x, c.deep), 4.5, "\(f) \(n) on deep") }
+            for (n, x) in [("felt", c.felt), ("heavy", c.heavy), ("very heavy", c.veryHeavy)] { XCTAssertGreaterThanOrEqual(Finish.contrast(x, c.deep), 3, "\(f) \(n) as a mark on the time record") }
             XCTAssertGreaterThanOrEqual(Finish.contrast(c.ink, c.card), 4.5, "\(f) ink on card") }
     }
     func testEmberIsNeverAChoice() {

@@ -89,6 +89,8 @@ See [Privacy](PRIVACY.md) for file locations, retention and network controls. A 
 | Twisted strands | Apps grouped by kind |
 | Amber triangle or ember dot | Strain or danger |
 
+The time record has two colors, and both also show without color. Sage marks when an app used the microphone, camera or screen, each in its own named row. Amber marks strain: a processor or graphics line at 90%, memory at 85% or under pressure, or a context at 75%. The line is higher and heavier there. Ember marks critical memory pressure or a context at 90%. A thin line follows the pointer, because the time and readings at the top are of that moment and not of the handle's.
+
 An expanded group keeps its apps on a lighter field under its name. On Mac, a right-click opens the facts first, followed by available actions. The four finishes are black, stone, navy and rust. Reserve a full ember menu for a memory emergency. With Reduce Motion, keep lines straight and use numbers to convey activity.
 
 ## Notices

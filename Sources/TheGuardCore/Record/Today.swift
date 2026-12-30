@@ -12,16 +12,28 @@ public struct DayUse: Codable, Equatable, Sendable, Identifiable {
 /// One stretch of use, for drawing the day.
 public struct Span: Codable, Equatable, Sendable { public var app: String, uses: Sense, from: Int, to: Int }
 
-/// Who used the camera, microphone and screen today. Starts afresh at midnight.
+/// Who used the camera, microphone and screen. The day's list starts afresh at midnight. The stretches stay for a week, as far back as the time record goes.
 public struct DayLog: Codable, Equatable, Sendable {
     public private(set) var day = "", items: [DayUse] = [], spans: [Span] = []
-    /// Close together counts as one. Only the latest few hundred are kept.
+    public static let kept = 7 * 86_400, most = 500
+    /// Close together counts as one. Each sense has its own limit, so an agent taking screenshots all week can't push out the one time the camera was on.
     private mutating func mark(_ a: Access, _ f: Int, _ t: Int) {
-        if let i = spans.lastIndex(where: { $0.app == a.app && $0.uses == a.uses }), f - spans[i].to <= 90 { spans[i].to = max(spans[i].to, t) } else { spans.append(Span(app: a.app, uses: a.uses, from: f, to: t)); if spans.count > 400 { spans.removeFirst(100) } }
+        if let i = spans.lastIndex(where: { $0.app == a.app && $0.uses == a.uses }), f - spans[i].to <= 90 { spans[i].to = max(spans[i].to, t) } else { spans.append(Span(app: a.app, uses: a.uses, from: f, to: t)); if spans.lazy.filter({ $0.uses == a.uses }).count > Self.most, let i = spans.firstIndex(where: { $0.uses == a.uses }) { spans.remove(at: i) } }
     }
     public init() {}
     public static func name(_ d: Date, _ c: Calendar = .current) -> String { let x = c.dateComponents([.year, .month, .day], from: d); return "\(x.year!)-\(x.month!)-\(x.day!)" }
-    public mutating func roll(_ now: Date) { let d = Self.name(now); if d != day { day = d; items = []; spans = [] } }
+    public mutating func roll(_ now: Date) { let d = Self.name(now); if d != day { day = d; items = []; let old = Int(now.timeIntervalSince1970) - Self.kept; spans.removeAll { $0.to < old } } }
+    /// Today as rebuilt from macOS's log. What was kept from the days before stays.
+    public mutating func take(_ d: DayLog) { guard items.isEmpty, d.day == day else { return }; items = d.items; spans += d.spans }
+    /// When one of them was in use, with what is still going on drawn up to `until`.
+    public func stretches(_ s: Sense, now: [Access] = [], until: Date) -> [Span] {
+        let end = Int(until.timeIntervalSince1970)
+        return spans.filter { $0.uses == s } + now.filter { $0.uses == s }.map { Span(app: $0.app, uses: s, from: $0.since > 0 ? min($0.since, end) : end, to: end) }
+    }
+    /// Who used it at a moment, give or take a few seconds.
+    public func who(_ s: Sense, at t: Date, now: [Access] = [], within: Double = 5, until: Date = Date()) -> [String] {
+        let x = t.timeIntervalSince1970; return Array(Set(stretches(s, now: now, until: until).filter { Double($0.from) - within <= x && Double($0.to) + within >= x }.map(\.app))).sorted()
+    }
     public mutating func began(_ a: Access, _ now: Date) {
         roll(now); let t = Int(now.timeIntervalSince1970)
         if let i = items.firstIndex(where: { $0.id == a.id }) { items[i].count += 1; items[i].last = t } else { items.append(DayUse(app: a.app, uses: a.uses, ai: a.ai, count: 1, seconds: 0, last: t)) }

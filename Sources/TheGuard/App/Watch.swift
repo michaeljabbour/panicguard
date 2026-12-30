@@ -184,7 +184,7 @@ import TheGuardCore
         if had?.day != today.day {       // first start today: ask macOS what happened before we arrived
             DispatchQueue.global(qos: .background).async { [weak self] in
                 let h = Calendar.current.component(.hour, from: Date()) + 1, d = DayLog.replay(Processes.run("/usr/bin/log", ["show", "--last", "\(h)h", "--style", "compact", "--predicate", Privacy.activity])) { Self.appName($0).0 }
-                Task { @MainActor in if let self, self.today.items.isEmpty { self.today = d; self.saveToday() } }
+                Task { @MainActor in if let self, self.today.items.isEmpty { self.today.take(d); self.saveToday() } }
             }
         }
         privacy = PrivacyWatch(changed: { [weak self] a, pid in
