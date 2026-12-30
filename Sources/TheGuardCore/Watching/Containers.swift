@@ -113,11 +113,15 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
     struct Disk: Decodable {
         struct Usage: Decodable { var TotalSize, Reclaimable: UInt64? }
         var LayersSize: UInt64?, ImageUsage, BuildCacheUsage, VolumeUsage, ContainerUsage: Usage?
+        /// Older engines list every piece instead of a total. A size they don't know is -1.
+        struct Piece: Decodable { struct Used: Decodable { var Size: Int64? }; var Size, SizeRw: Int64?, UsageData: Used? }
+        var BuildCache, Volumes, Containers: [Lenient<Piece>]?
+        private func sum(_ all: [Lenient<Piece>]?, _ f: (Piece) -> Int64?) -> UInt64? { all.map { $0.compactMap { $0.it.flatMap(f) }.filter { $0 > 0 }.reduce(0) { $0 + UInt64($1) } } }
         /// What an engine keeps on the disk. Its volumes hold people's data, so they are never called spare.
         func places(_ name: String) -> [DiskPlace] {
             func one(_ n: String, _ b: UInt64?, _ spare: UInt64?, _ say: (String) -> String) -> DiskPlace? { b.map { DiskPlace(name: "\(name) \(n)", kind: .container, mb: Int($0 >> 20), note: (spare ?? 0) >= 1 << 30 ? say(Words.size(spare!)) : nil) } }
-            return [one("images", ImageUsage?.TotalSize ?? LayersSize, ImageUsage?.Reclaimable) { "\($0) in images no container uses" }, one("build cache", BuildCacheUsage?.TotalSize, nil) { $0 },
-                    one("volumes", VolumeUsage?.TotalSize, VolumeUsage?.Reclaimable) { "\($0) in volumes no container uses. They can hold data" }, one("containers", ContainerUsage?.TotalSize, ContainerUsage?.Reclaimable) { "\($0) in containers that have stopped" }].compactMap { $0 }
+            return [one("images", ImageUsage?.TotalSize ?? LayersSize, ImageUsage?.Reclaimable) { "\($0) in images no container uses" }, one("build cache", BuildCacheUsage?.TotalSize ?? sum(BuildCache) { $0.Size }, nil) { $0 },
+                    one("volumes", VolumeUsage?.TotalSize ?? sum(Volumes) { $0.UsageData?.Size }, VolumeUsage?.Reclaimable) { "\($0) in volumes no container uses. They can hold data" }, one("containers", ContainerUsage?.TotalSize ?? sum(Containers) { $0.SizeRw }, ContainerUsage?.Reclaimable) { "\($0) in containers that have stopped" }].compactMap { $0 }
         }
     }
 
@@ -126,7 +130,11 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
         guard let at = mark(raw, 0, [13, 10, 13, 10]) else { return nil }
         let head = String(decoding: raw[..<at], as: UTF8.self).lowercased(), words = head.split(separator: " "); guard words.count > 1, words[1] == "200" else { return nil }
         var i = at + 4
-        guard head.components(separatedBy: "\r\n").contains(where: { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }) else { return Data(raw[i...]) }
+        guard head.components(separatedBy: "\r\n").contains(where: { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }) else {
+            // One that says how long it is must be all there.
+            let long = head.components(separatedBy: "\r\n").lazy.compactMap { $0.hasPrefix("content-length:") ? Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) : nil }.first
+            return raw.count - i < long ?? 0 ? nil : Data(raw[i...])
+        }
         var out = Data()
         while let e = mark(raw, i, [13, 10]) {
             guard let n = Int(String(decoding: raw[i..<e], as: UTF8.self).prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces), radix: 16), n >= 0 else { return nil }
