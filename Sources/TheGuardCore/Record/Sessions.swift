@@ -87,10 +87,33 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
     static func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 999_500 ? "\(Int((Double(n) / 1000).rounded()))K" : String(format: "%.1fM", Double(n) / 1_000_000) }
 }
 
+/// How far one subscription limit was used at one moment.
+public struct LimitNote: Codable, Equatable, Identifiable, Sendable {
+    public var id: String { "\(s)/\(m ?? 0)" }
+    public var s: String                   // whose it is, such as "Claude" or "Codex · work"
+    public var m: Int?                     // how many minutes it runs. Missing when the provider didn't say
+    public var u: Int                      // percent used, rounded down, so 100 means that nothing was left
+    public var r: Int?                     // when it starts again
+    public init(s: String, m: Int? = nil, u: Int, r: Int? = nil) { self.s = s; self.m = m; self.u = u; self.r = r }
+    public static func from(_ all: [PlanLimit]) -> [LimitNote] { all.prefix(12).map { LimitNote(s: $0.source, m: $0.minutes == 0 ? nil : $0.minutes, u: Int(min(100, max(0, $0.used))), r: $0.resets) } }
+    public var title: String { "\(s) · \(PlanLimit.term(m ?? 0))" }
+    fileprivate func same(_ o: LimitNote) -> Bool { s == o.s && m == o.m && u == o.u && abs((r ?? 0) - (o.r ?? 0)) <= 600 }
+    /// Whether to write them now: when one has changed, and otherwise every ten minutes.
+    static func due(_ last: (t: Int, l: [LimitNote]), _ t: Int, _ now: [LimitNote]) -> Bool { !now.isEmpty && (t - last.t >= 600 || last.l.count != now.count || !zip(last.l, now).allSatisfy { $0.same($1) }) }
+}
+
 /// Every session at one moment. An empty list says that the last of them had gone.
 public struct SessionMoment: Codable, Equatable, Sendable {
     public var t: Int, x: [SessionNote]
-    public init(t: Int, x: [SessionNote]) { self.t = t; self.x = x }
+    /// The subscription limits, when one of them changed or ten minutes have passed.
+    public var l: [LimitNote]?
+    public init(t: Int, x: [SessionNote], l: [LimitNote]? = nil) { self.t = t; self.x = x; self.l = l }
+    /// The limits as last written at or before `d`. Empty when nothing was written for eleven minutes. One that had started again by then is left out.
+    public static func limits(at d: Date, _ all: [SessionMoment]) -> [LimitNote] {
+        let t = Int(d.timeIntervalSince1970)
+        for m in all.reversed() where m.t <= t { if t - m.t > 660 { break }; if let l = m.l, !l.isEmpty { return l.filter { $0.r.map { $0 > t } ?? true } } }
+        return []
+    }
     /// The last look at or before `d`. Empty when nobody looked within two and a half minutes: no session was reporting, or TheGuard wasn't running.
     public static func at(_ d: Date, _ all: [SessionMoment]) -> [SessionNote] {
         let t = Int(d.timeIntervalSince1970); var lo = 0, hi = all.count
@@ -103,9 +126,14 @@ public struct SessionMoment: Codable, Equatable, Sendable {
 public final class SessionRecord: @unchecked Sendable {      // safe from any thread
     private let ledger: Ledger, lock = NSLock()
     private var had = true                 // some were reporting at the last look
+    private var limits: (t: Int, l: [LimitNote]) = (0, [])       // as last written, and when
     public convenience init(folder: URL) { self.init(folder: folder, limit: Keep.sessionsMB << 20) }
     init(folder: URL, limit: Int) { ledger = Ledger(file: folder.appendingPathComponent("sessions.jsonl"), limit: limit) }
     /// Nothing is written while there are none, except once, when the last has gone.
-    public func add(_ m: SessionMoment) { lock.lock(); let write = had || !m.x.isEmpty; had = !m.x.isEmpty; lock.unlock(); if write { ledger.add(m) } }
+    public func add(_ m: SessionMoment) {
+        var m = m; lock.lock(); let write = had || !m.x.isEmpty; had = !m.x.isEmpty
+        if write, let l = m.l { if LimitNote.due(limits, m.t, l) { limits = (m.t, l) } else { m.l = nil } }
+        lock.unlock(); if write { ledger.add(m) }
+    }
     public func read(since: Date) -> [SessionMoment] { let t = Int(since.timeIntervalSince1970) - 150; return ledger.read(SessionMoment.self, since: since.addingTimeInterval(-150)).filter { $0.t >= t } }
 }

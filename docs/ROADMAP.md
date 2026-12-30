@@ -96,6 +96,7 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 
 - [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
+- [x] Keep subscription limits in the history, and say when one was used up and which sessions it held up.
 - [x] Warn when agents edit the same files, without collecting file contents.
 - [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
 - [x] Find MCP servers running more than once and estimate the memory in extra copies.
@@ -129,7 +130,6 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 | --- | --- | --- |
 | Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
 | Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
-| Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 
 ## Longer-term milestones
 

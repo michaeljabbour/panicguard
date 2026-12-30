@@ -15,7 +15,9 @@ public struct PlanLimit: Equatable, Identifiable, Sendable {
     public var id: String { "\(source)/\(minutes)" }
     public init(source: String, minutes: Int, used: Double, resets: Int?, seen: Int, runsOut: Int? = nil) { self.source = source; self.minutes = minutes; self.used = used; self.resets = resets; self.seen = seen; self.runsOut = runsOut }
 
-    public var title: String {
+    public var title: String { Self.term(minutes) }
+    /// What a limit that runs for so many minutes is called.
+    public static func term(_ minutes: Int) -> String {
         switch minutes {
         case 0: return "Current limit"
         case 300: return "5-hour limit"
@@ -139,15 +141,56 @@ public struct SessionStory: Equatable, Identifiable, Sendable {
         let s = w.isEmpty ? "seen, nothing finished" : w.joined(separator: ", "); return s.prefix(1).uppercased() + s.dropFirst()
     }
     /// The whole stretch in a sentence or two.
-    public static func summary(_ all: [SessionStory], helpers: Int, crashes: Int) -> String {
+    public static func summary(_ all: [SessionStory], limits: [LimitStory] = [], helpers: Int, crashes: Int) -> String {
         guard !all.isEmpty || crashes > 0 || helpers > 0 else { return "No agent session reported in this time." }
         var w: [String] = []; let turns = all.reduce(0) { $0 + $1.turns }, blocked = all.filter { $0.waited >= 600 }, failed = all.filter { $0.failures > 0 }.count
         if !all.isEmpty { w.append((all.count == 1 ? "1 session worked" : "\(all.count) sessions worked") + (turns == 0 ? "" : " and finished \(turns == 1 ? "1 turn" : "\(turns) turns")") + ".") }
         if let worst = blocked.max(by: { $0.waited < $1.waited }) { w.append(blocked.count == 1 ? "\(worst.name) waited \(Insight.span(worst.waited)) for you." : "\(blocked.count) waited for you, \(worst.name) the longest at \(Insight.span(worst.waited)).") }
+        let ran = limits.filter { $0.full != nil }
+        if ran.count == 1 { let t = PlanLimit.term(ran[0].minutes); w.append("The \(ran[0].source) \(t.prefix(1).lowercased() + t.dropFirst()) was used up.") } else if ran.count > 1 { w.append("Subscription limits were used up \(ran.count) times.") }
         if failed > 0 { w.append(failed == 1 ? "1 reported failures or retries." : "\(failed) reported failures or retries.") }
         if helpers > 0 { w.append(helpers == 1 ? "1 helper is still running after its agent closed." : "\(helpers) helpers are still running after their agents closed.") }
         if crashes > 0 { w.append(crashes == 1 ? "1 crash was recorded." : "\(crashes) crashes were recorded.") }
         return w.joined(separator: " ")
+    }
+}
+
+/// One subscription limit over a stretch of the record: when it was used up and starts again, or how close it came.
+public struct LimitStory: Equatable, Identifiable, Sendable {
+    public var id: String { "\(source)/\(minutes)/\(from)" }
+    public var source: String, minutes: Int, peak = 0, full: Int?, resets: Int?, from: Int, to: Int
+    public var held = 0                    // sessions of that client that said they were rate limited meanwhile
+    /// Every time a limit was used up, the newest first. Then the highest point of each one that wasn't.
+    public static func all(_ moments: [SessionMoment]) -> [LimitStory] {
+        var v: [LimitStory] = []
+        for m in moments { for k in m.l ?? [] {
+            let same: (LimitStory) -> Bool = { c in
+                if let a = c.resets, let b = k.r { return a > m.t && abs(a - b) <= 600 }
+                return c.resets == nil && k.r == nil && k.u + 20 >= c.peak
+            }
+            var i = v.lastIndex { $0.source == k.s && $0.minutes == k.m ?? 0 }
+            if let j = i, !same(v[j]) { i = nil }
+            let at = i ?? v.count; if i == nil { v.append(LimitStory(source: k.s, minutes: k.m ?? 0, resets: k.r, from: m.t, to: m.t)) }
+            v[at].peak = max(v[at].peak, k.u); v[at].resets = k.r; v[at].to = m.t; if k.u >= 100, v[at].full == nil { v[at].full = m.t }
+        } }
+        for i in v.indices { guard let full = v[i].full else { continue }
+            let span = (full - 600)...max(full, v[i].resets ?? v[i].to), client = v[i].source.components(separatedBy: " · ")[0]; var who = Set<String>()
+            for m in moments where span.contains(m.t) { for n in m.x where n.e == "limited" && n.s == client { who.insert(n.i) } }
+            v[i].held = who.count
+        }
+        func key(_ s: LimitStory) -> String { "\(s.source)/\(s.minutes)" }
+        let ran = v.filter { $0.full != nil }.sorted { ($0.full!, $1.id) > ($1.full!, $0.id) }, names = Set(ran.map(key))
+        let rest = Dictionary(grouping: v.filter { !names.contains(key($0)) }, by: key).values.compactMap { $0.max { $0.peak < $1.peak } }.sorted { ($0.peak, $1.id) > ($1.peak, $0.id) }
+        return ran + rest
+    }
+    public var title: String { "\(source) · \(PlanLimit.term(minutes))" }
+    /// `clock` writes a time the way the window does.
+    public func words(now: Int, clock: (Int) -> String) -> String {
+        guard let full else { return "Highest recorded use was \(peak)%." }
+        var w = "Used up by \(clock(full))."
+        if let r = resets { w += " \(r <= now ? "Started again" : "Starts again") at \(clock(r))." }
+        if held > 0 { w += held == 1 ? " 1 session was rate limited meanwhile." : " \(held) sessions were rate limited meanwhile." }
+        return w
     }
 }
 

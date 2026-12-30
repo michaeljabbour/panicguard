@@ -169,7 +169,7 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 #[test] fn sessions_at_a_slowdown_last_week() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); assert!(!w.names().iter().any(|n| n.ends_with(" sessions")), "only for a moment that has passed"); w.click("Week"); let r = w.rect("Moment to look at"); let at = |x: f32| pos2(r.left() + r.width() * x, r.center().y);
     w.press(at(0.1), PointerButton::Primary); let t = w.u().console.at.unwrap(); assert!((6 * 86_400..7 * 86_400).contains(&(w.u().v.time - t))); w.click("Two sessions"); w.go(3); let n = w.names();
-    assert!(n.iter().any(|n| n.starts_with("theguard \u{b7} Claude, Running a tool, Context 69K of 200K tokens") && n.contains("input tokens so far, 1.2 GB")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("site \u{b7} Codex, Waiting for approval, last heard 9 min before, Context 48K tokens") && n.ends_with("1.3 GB shared with 1 more")), "{n:?}");
+    assert!(n.iter().any(|n| n.starts_with("theguard \u{b7} Claude, Running a tool, Context 69K of 200K tokens") && n.contains("input tokens so far, 1.2 GB")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("site \u{b7} Codex, Waiting for approval, last heard 9 min before, Context 48K tokens") && n.ends_with("1.3 GB shared with 1 more")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("Claude \u{b7} Weekly limit, ")), "{n:?}");
     w.press(at(0.8), PointerButton::Primary); w.go(3); assert!(w.find("Three sessions").is_some() && w.names().iter().any(|n| n.starts_with("notes \u{b7} Codex, ")), "it follows the moment");
     w.click("Three sessions"); w.go(3); assert!(!w.names().iter().any(|n| n.starts_with("notes \u{b7} Codex, "))); w.click("Back to now"); assert!(w.find("Three sessions").is_none());
 }
@@ -179,6 +179,6 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 }
 #[test] fn work_and_history_say_what_was_found() {
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Work); let all = w.names().join("\n"); for n in ["Workers by session", "@playwright/mcp", "Open ports, 1 held twice", "Disk use", "Nobody reserved it"] { assert!(all.contains(n), "{n} is missing from {all}") }
-    let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); assert!(w.names().iter().any(|n| n.starts_with("theguard"))); w.click("History: Crash reports"); assert!(w.u().console.crashes);
+    let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); let all = w.names().join("\n"); for n in ["theguard", "Subscription limits", "Claude \u{b7} 5-hour limit, ", "Used up by ", "Highest recorded use was"] { assert!(all.contains(n), "{n} is missing from {all}") } w.click("History: Crash reports"); assert!(w.u().console.crashes);
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, N); assert!(w.names().iter().any(|n| n.contains("are working on the same files")));
 }

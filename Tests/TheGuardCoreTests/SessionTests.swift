@@ -43,6 +43,15 @@ final class SessionTests: XCTestCase {
         let x = at(slow + 30); XCTAssertEqual(x.map(\.e), ["tool", "approval"]); XCTAssertEqual(x.map(\.mb), [500, 1000]); XCTAssertEqual(x[0].k, 9000)
         XCTAssertEqual(at(slow + 130), []); XCTAssertEqual(at(slow - 200), []); XCTAssertEqual(at(slow + 3000), [])
     }
+    func testLimitsAreWrittenWhenTheyChange() throws {
+        let r = SessionRecord(folder: dir), end = t + 9000, one = [SessionNote(i: "a1", s: "Claude", e: "tool")]
+        for (s, u, e) in [(0, 40, end), (60, 40, end + 5), (120, 41, end), (180, 41, end), (720, 41, end)] { r.add(SessionMoment(t: t + s, x: one, l: [LimitNote(s: "Claude", m: 300, u: u, r: e)])) }
+        let all = r.read(since: Date(timeIntervalSince1970: Double(t))); XCTAssertEqual(all.map { $0.l?.first?.u }, [40, nil, 41, nil, 41])
+        func at(_ s: Int) -> [LimitNote] { SessionMoment.limits(at: Date(timeIntervalSince1970: Double(s)), all) }
+        XCTAssertEqual(at(t + 90).first?.u, 40); XCTAssertEqual(at(t - 1), []); XCTAssertEqual(at(t + 720 + 700), []); XCTAssertEqual(at(end + 1), [])
+        XCTAssertNil(try JSONDecoder().decode(SessionMoment.self, from: Data(#"{"t":5,"x":[]}"#.utf8)).l, "lines from before are still read")
+        let l = { PlanLimit(source: "Claude", minutes: 300, used: $0, resets: nil, seen: 0) }; XCTAssertEqual(LimitNote.from([l(99.9), l(100)]).map(\.u), [99, 100])
+    }
     func testItsSizeIsBound() throws {
         let five = SessionMoment(t: t, x: (0..<5).map { SessionNote(i: "317ef19c02aa4d1\($0)", s: "Claude", e: "tool", q: 12, k: 2_100_000, u: 130_000, w: 200_000, c: 65, mb: 1200) })
         let day = try JSONEncoder().encode(five).count * 60 * 10; XCTAssertGreaterThanOrEqual((Keep.sessionsMB << 20) / day, 14, "five sessions, ten hours a day, for two weeks")

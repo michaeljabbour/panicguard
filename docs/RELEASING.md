@@ -37,6 +37,8 @@ In the repository's settings, make an environment called `release`. Allow only t
 | `SIGNING_ENDPOINT` | The Artifact Signing address for your region, such as `https://eus.codesigning.azure.net/` |
 | `SIGNING_ACCOUNT`, `SIGNING_PROFILE` | The names of the account and its public-trust certificate profile |
 
+The app registration's federated credential must name this repository and the `release` environment. Its issuer is `https://token.actions.githubusercontent.com`, its audience `api://AzureADTokenExchange` and its subject `repo:michaeljabbour@51451/theguard@1513183713:environment:release`. GitHub puts the owner's and the repository's numbers in the subject for [repositories made after July 15, 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens). Add all of the Azure values at once: with only some of them, a release stops.
+
 The Mac side needs an Apple Developer Program membership. The Windows side needs a paid Azure subscription and an identity check that takes a few days, so start that first.
 
 ## On your own Mac

@@ -245,7 +245,7 @@ import TheGuardCore
         let seen = sessions
         work.async {
             let all = Processes.snapshot(cpu: false), s = Sample(r, apps: Processes.usage(all)); rec.add(s, urgent: tense)
-            seen?.add(SessionMoment(t: s.t, x: SessionNote.from(SessionRow.read(), all, now: s.t)))       // the same moment, so they line up
+            seen?.add(SessionMoment(t: s.t, x: SessionNote.from(SessionRow.read(), all, now: s.t), l: LimitNote.from(PlanLimit.latest(Allowance.read().compactMap(PlanLimit.init), now: s.t))))       // the same moment, so they line up
         }
     }
 

@@ -32,7 +32,17 @@ pub struct Note {
 fn none(n: &u64) -> bool { *n == 0 }
 /// Every session at one moment. An empty list says that the last of them had gone.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Moment { pub t: u64, pub x: Vec<Note> }
+pub struct Moment { pub t: u64, pub x: Vec<Note>, /** The subscription limits, when one of them changed or ten minutes have passed. */ #[serde(default, skip_serializing_if = "Vec::is_empty")] pub l: Vec<Mark> }
+/// How far one subscription limit was used: whose it is, how many minutes it runs, percent used, and when it starts again.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Mark { pub s: String, #[serde(default, skip_serializing_if = "none")] pub m: u64, pub u: u64, #[serde(default, skip_serializing_if = "Option::is_none")] pub r: Option<u64> }
+/// Rounded down, so 100 means that nothing was left.
+pub fn marks(all: &[crate::insight::Limit]) -> Vec<Mark> { all.iter().take(12).map(|l| Mark { s: l.source.clone(), m: l.minutes, u: l.used.clamp(0.0, 100.0) as u64, r: l.resets }).collect() }
+/// What to write of them now: nothing while they are the same, except every ten minutes.
+pub fn due(last: &mut (u64, Vec<Mark>), t: u64, now: Vec<Mark>) -> Vec<Mark> {
+    let same = last.1.len() == now.len() && last.1.iter().zip(&now).all(|(a, b)| (&a.s, a.m, a.u) == (&b.s, b.m, b.u) && a.r.unwrap_or(0).abs_diff(b.r.unwrap_or(0)) <= 600);
+    if same && t.saturating_sub(last.0) < 600 { return vec![] } *last = (t, now.clone()); now
+}
 
 /// One running program: who started it, when, in seconds since 1970, and its memory in bytes.
 #[derive(Clone, Copy, Debug, Default)] pub struct Proc { pub up: u32, pub start: u64, pub bytes: u64 }
@@ -76,7 +86,7 @@ fn measure(roots: &HashSet<u32>, table: &Table) -> HashMap<u32, u64> {
 /// A look at the sessions now, if any report. `had` is whether the last look found some, so that their end is written once.
 pub fn look(now: u64, had: bool) -> Option<Moment> {
     let rows = crate::health::rows().unwrap_or_default(); let table = if rows.iter().any(|v| v["pid"].is_u64()) { table() } else { Table::new() };
-    let x = notes(&rows, &table, now); (had || !x.is_empty()).then_some(Moment { t: now, x })
+    let x = notes(&rows, &table, now); (had || !x.is_empty()).then_some(Moment { t: now, x, l: vec![] })
 }
 fn table() -> Table {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System}; let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().without_tasks());
@@ -86,7 +96,10 @@ pub fn write(k: &mut Keep, m: &Moment) -> bool { serde_json::to_string(m).is_ok_
 pub fn read(k: &mut Keep, from: u64, to: u64) -> Vec<Moment> { k.lines(SESSIONS.0, from).iter().filter_map(|l| serde_json::from_str::<Moment>(l).ok()).filter(|m| (from..=to).contains(&m.t)).collect() }
 /// The last look at or before `t`. None when nobody looked within two and a half minutes: no session was reporting, or TheGuard wasn't running.
 pub fn at(all: &[Moment], t: u64) -> &[Note] { let i = all.partition_point(|m| m.t <= t); all[..i].last().filter(|m| t - m.t <= 150).map_or(&[], |m| &m.x) }
+/// The limits as last written at or before `t`. Empty when nothing was written for eleven minutes. One that had started again by then is left out.
+pub fn limits_at(all: &[Moment], t: u64) -> Vec<Mark> { let i = all.partition_point(|m| m.t <= t); all[..i].iter().rev().take_while(|m| t - m.t <= 660).find(|m| !m.l.is_empty()).map_or(vec![], |m| m.l.iter().filter(|k| k.r.is_none_or(|r| r > t)).cloned().collect()) }
 
+impl Mark { pub fn title(&self) -> String { format!("{} \u{b7} {}", self.s, crate::insight::term(self.m)) } }
 impl Note {
     pub fn name(&self) -> String { if let Some(f) = &self.f { return format!("{f} \u{b7} {}", self.s) } format!("{} · {}", self.s, self.n.clone().unwrap_or_else(|| self.i.chars().take(6).collect())) }
     pub fn state(&self) -> String {
@@ -125,13 +138,21 @@ pub fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 999_5
     }
     #[test] fn last_week_is_still_there_and_the_size_is_bound() {
         let d = std::env::temp_dir().join(format!("tg-sessions-{}", std::process::id())); std::fs::remove_dir_all(&d).ok(); std::fs::create_dir_all(&d).unwrap(); let mut k = Keep::open(d.clone()); let slow = T - 7 * 86_400; let running: Table = table().into_iter().map(|(i, p)| (i, Proc { start: slow - 9000 + i as u64, ..p })).collect();
-        let then = |t: u64| Moment { t, x: notes(&[row("a1", json!({"pid": 11, "seen": t - 5, "tokens": 9000, "used": 5000})), row("b2", json!({"source": "Codex", "state": "approval", "pid": 20, "seen": t - 60}))], &running, t) };
-        for t in [slow - 60, slow, slow + 60] { assert!(write(&mut k, &then(t))) } assert!(write(&mut k, &Moment { t: slow + 120, x: vec![] })); assert!(write(&mut k, &then(T))); drop(k);
+        let then = |t: u64| Moment { t, l: vec![], x: notes(&[row("a1", json!({"pid": 11, "seen": t - 5, "tokens": 9000, "used": 5000})), row("b2", json!({"source": "Codex", "state": "approval", "pid": 20, "seen": t - 60}))], &running, t) };
+        for t in [slow - 60, slow, slow + 60] { assert!(write(&mut k, &then(t))) } assert!(write(&mut k, &Moment { t: slow + 120, ..Default::default() })); assert!(write(&mut k, &then(T))); drop(k);
         let mut k = Keep::open(d.clone()); assert!(k.changed().is_empty()); let all = read(&mut k, slow - 3600, slow + 3600); assert_eq!(all.len(), 4, "after a restart, and only what was asked for");
         let x = at(&all, slow + 30); assert_eq!((x[0].k, x[0].e.as_str(), x[0].mb, x[1].e.as_str(), x[1].mb), (Some(9000), "tool", Some(500), "approval", Some(1000)));
         assert!(at(&all, slow + 130).is_empty(), "they had gone"); assert!(at(&all, slow - 200).is_empty() && at(&all, slow + 3000).is_empty());
         let day = serde_json::to_string(&then(T)).unwrap().len() / 2 * 5 * 60 * 10; assert!(SESSIONS.1 as usize / day >= 14, "five sessions, ten hours a day: {} days", SESSIONS.1 as usize / day);
         std::fs::remove_dir_all(d).ok();
+    }
+    #[test] fn limits_are_written_when_they_change() {
+        let m = |u, r| vec![Mark { s: "Claude".into(), m: 300, u, r: Some(r) }]; let mut last = (0, vec![]); let end = T + 9000;
+        let w: Vec<usize> = [(0, m(40, end)), (60, m(40, end + 5)), (120, m(41, end)), (180, m(41, end)), (720, m(41, end))].into_iter().map(|(s, k)| due(&mut last, T + s, k).len()).collect(); assert_eq!(w, [1, 0, 1, 0, 1]);
+        let all = [Moment { t: T, l: m(40, end), ..Default::default() }, Moment { t: T + 60, ..Default::default() }]; assert_eq!(limits_at(&all, T + 90)[0].u, 40); assert!(limits_at(&all, T + 700).is_empty() && limits_at(&all, T - 1).is_empty());
+        assert!(limits_at(&[Moment { t: T, l: m(40, T + 30), ..Default::default() }], T + 60).is_empty(), "it has started again since");
+        assert_eq!(serde_json::from_str::<Moment>("{\"t\":5,\"x\":[]}").unwrap(), Moment { t: 5, ..Default::default() }, "lines from before are still read"); assert!(!serde_json::to_string(&all[1]).unwrap().contains("\"l\""));
+        let l = |used| crate::insight::Limit { source: "Claude".into(), minutes: 300, used, resets: None, seen: T, runs_out: None }; assert_eq!(marks(&[l(99.9), l(100.0)]).iter().map(|k| k.u).collect::<Vec<_>>(), [99, 100]);
     }
     #[test] fn this_program_is_measured() { let t = super::table(); let me = std::process::id(); let now = crate::now(); let x = notes(&[row("a1", json!({"pid": me, "seen": now}))], &t, now); assert!(x[0].mb.is_some_and(|m| m > 0), "{x:?}"); }
 }

@@ -43,7 +43,7 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
-| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
+| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Beside them, how much of each subscription limit was used and when it starts again. Two weeks or more with five sessions at ten hours a day |
 | `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |

@@ -55,6 +55,7 @@ struct Core {
     paused: HashMap<String, Paused>, undone: Vec<(String, String, u64)>,                                              // apps agents paused, and those the person let go again
     settled: Vec<Minute>, week: Trial, outside: Vec<String>, snooze: u64,
     now: Readings, apps: Arc<Vec<AppView>>, using: Option<Vec<Using>>, today: Vec<Used>, lines: Vec<String>, recent: VecDeque<Sample>, day: Vec<Sample>, history: Arc<Vec<Sample>>, reports: Arc<Vec<crate::state::Report>>, version: Option<String>, minute: u64, at: u64,
+    limits: (u64, Vec<crate::sessions::Mark>),            // as last written, and when
     sessions: bool,                                      // some were reporting at the last look
 }
 /// Everything running in one place. A window holds one of these as `Act`.
@@ -91,7 +92,7 @@ pub fn start() -> Option<Arc<Guard>> {
     }
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
-    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0, sessions: true };
+    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0, limits: (0, vec![]), sessions: true };
     let g = Arc::new(Guard { core: Mutex::new(core), disk: Mutex::new(k), jobs: Mutex::new(None), fronts: Mutex::default(), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None), scribe: Mutex::new(None) });
     desk::say_from_a_thread(); let (tx, rx) = channel::<Job>(); let me = g.clone(); if let Ok(h) = thread::Builder::new().name("scribe".into()).spawn(move || for job in rx { job(&me) }) { *g.scribe.lock().unwrap() = Some(h); *g.jobs.lock().unwrap() = Some(tx) }
     // Which app is in front is asked every few seconds, unless memory is nearly gone. Desktops that don't say are asked once.
@@ -198,7 +199,7 @@ impl Guard {
     }
     /// What each agent session was doing, at the same moment as the reading beside it.
     fn sessions(&self, t: u64) {
-        let had = self.core().sessions; let Some(m) = crate::sessions::look(t, had) else { return }; self.core().sessions = !m.x.is_empty();
+        let had = self.core().sessions; let Some(mut m) = crate::sessions::look(t, had) else { return }; let now = crate::sessions::marks(&crate::budgets::limits(&crate::budgets::rows().unwrap_or_default(), t)); { let mut c = self.core(); c.sessions = !m.x.is_empty(); m.l = crate::sessions::due(&mut c.limits, t, now); }
         if !crate::sessions::write(&mut self.disk(), &m) { keep::log("the sessions couldn't be written") }
     }
     /// Changes made by someone else, noticed within five seconds.

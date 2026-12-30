@@ -16,14 +16,17 @@ pub fn folder(s: Option<&str>) -> Option<String> {
 }
 fn size(mb: u64) -> String { crate::ui::finish::size(mb) }
 fn list(v: &[String]) -> String { match v { [] => String::new(), [a] => a.clone(), [a @ .., z] => format!("{} and {z}", a.join(", ")) } }
+fn small(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_lowercase().collect::<String>() + c.as_str()) }
 fn capital(s: String) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }
 
 // ---- the subscription
 
 /// One limit of a subscription, as its provider last reported it. `source` is "Claude", or "Codex · work · spark" when an account or a group of models has a limit of its own. `minutes` is 0 when the provider didn't say how long it runs.
 #[derive(Clone, Debug, PartialEq)] pub struct Limit { pub source: String, pub minutes: u64, pub used: f64, pub resets: Option<u64>, pub seen: u64, pub runs_out: Option<u64> }
+/// What a limit that runs for so many minutes is called.
+pub fn term(minutes: u64) -> String { match minutes { 0 => "Current limit".into(), 300 => "5-hour limit".into(), 1440 => "Daily limit".into(), 10_080 => "Weekly limit".into(), 40_320..=44_640 => "Monthly limit".into(), m => format!("{} limit", span(m * 60)) } }
 impl Limit {
-    pub fn title(&self) -> String { match self.minutes { 0 => "Current limit".into(), 300 => "5-hour limit".into(), 1440 => "Daily limit".into(), 10_080 => "Weekly limit".into(), 40_320..=44_640 => "Monthly limit".into(), m => format!("{} limit", span(m * 60)) } }
+    pub fn title(&self) -> String { term(self.minutes) }
     /// How much of its time has gone, 0 to 1. None when the provider didn't say when it starts again, or how long it runs.
     pub fn elapsed(&self, now: u64) -> Option<f64> { if self.minutes == 0 { return None } self.resets.map(|r| (1.0 - (r as f64 - now as f64) / (self.minutes * 60) as f64).clamp(0.0, 1.0)) }
     /// Used faster than its time is passing, by enough to matter.
@@ -120,10 +123,35 @@ impl Story {
         if self.failures > 0 { w.push(n(self.failures, "failure or retry", "failures or retries")) } if self.tokens > 0 { w.push(format!("{} tokens", sessions::short(self.tokens))) } if let Some(p) = self.peak { w.push(format!("up to {}", size(p))) } if w.is_empty() { "Seen, nothing finished".into() } else { capital(w.join(", ")) }
     }
 }
-pub fn summary(all: &[Story], crashes: u64) -> String {
+/// One limit over a stretch of the record: when it was used up and starts again, or how close it came.
+#[derive(Clone, Debug, PartialEq)] pub struct Ceiling { pub source: String, pub minutes: u64, pub peak: u64, pub full: Option<u64>, pub resets: Option<u64>, pub held: usize, from: u64, to: u64 }
+/// Every time a limit was used up, the newest first. Then the highest point of each one that wasn't.
+pub fn ceilings(all: &[Moment]) -> Vec<Ceiling> {
+    let mut v: Vec<Ceiling> = vec![];
+    for m in all { for k in &m.l {
+        let same = |c: &Ceiling| match (c.resets, k.r) { (Some(a), Some(b)) => a > m.t && a.abs_diff(b) <= 600, (None, None) => k.u + 20 >= c.peak, _ => false };
+        let i = match v.iter().rposition(|c| c.source == k.s && c.minutes == k.m).filter(|i| same(&v[*i])) { Some(i) => i, None => { v.push(Ceiling { source: k.s.clone(), minutes: k.m, peak: 0, full: None, resets: k.r, held: 0, from: m.t, to: m.t }); v.len() - 1 } };
+        let c = &mut v[i]; c.peak = c.peak.max(k.u); c.resets = k.r; c.to = m.t; if k.u >= 100 { c.full.get_or_insert(m.t); }
+    } }
+    for c in v.iter_mut() { let Some(full) = c.full else { continue }; let end = c.resets.unwrap_or(c.to); let from = full.saturating_sub(600);
+        c.held = all.iter().filter(|m| (from..=end).contains(&m.t)).flat_map(|m| &m.x).filter(|n| n.e == "limited" && c.source.split(" \u{b7} ").next() == Some(n.s.as_str())).map(|n| n.i.as_str()).collect::<HashSet<_>>().len() }
+    let ran: HashSet<(String, u64)> = v.iter().filter(|c| c.full.is_some()).map(|c| (c.source.clone(), c.minutes)).collect(); let (mut out, rest): (Vec<_>, Vec<_>) = v.into_iter().partition(|c| c.full.is_some()); out.sort_by_key(|c| std::cmp::Reverse(c.full));
+    let mut best: BTreeMap<(String, u64), Ceiling> = BTreeMap::new(); for c in rest { let k = (c.source.clone(), c.minutes); if !ran.contains(&k) && best.get(&k).is_none_or(|b| b.peak < c.peak) { best.insert(k, c); } }
+    let mut rest: Vec<Ceiling> = best.into_values().collect(); rest.sort_by_key(|c| std::cmp::Reverse(c.peak)); out.extend(rest); out
+}
+impl Ceiling {
+    pub fn title(&self) -> String { format!("{} \u{b7} {}", self.source, term(self.minutes)) }
+    /// `clock` writes a time the way the window does.
+    pub fn words(&self, now: u64, clock: impl Fn(u64) -> String) -> String {
+        let Some(full) = self.full else { return format!("Highest recorded use was {}%.", self.peak) }; let mut w = format!("Used up by {}.", clock(full));
+        if let Some(r) = self.resets { w += &format!(" {} at {}.", if r <= now { "Started again" } else { "Starts again" }, clock(r)) } match self.held { 0 => {} 1 => w += " 1 session was rate limited meanwhile.", n => w += &format!(" {n} sessions were rate limited meanwhile.") } w
+    }
+}
+pub fn summary(all: &[Story], limits: &[Ceiling], crashes: u64) -> String {
     if all.is_empty() && crashes == 0 { return "No agent session reported in this time.".into() } let mut w = vec![]; let turns: u64 = all.iter().map(|s| s.turns).sum(); let held: Vec<&Story> = all.iter().filter(|s| s.waited >= 600).collect(); let failed = all.iter().filter(|s| s.failures > 0).count();
     if !all.is_empty() { w.push(format!("{}{}.", if all.len() == 1 { "1 session worked".into() } else { format!("{} sessions worked", all.len()) }, match turns { 0 => String::new(), 1 => " and finished 1 turn".into(), n => format!(" and finished {n} turns") })) }
     if let Some(x) = held.iter().max_by_key(|s| s.waited) { w.push(if held.len() == 1 { format!("{} waited {} for you.", x.name, span(x.waited)) } else { format!("{} waited for you, {} the longest at {}.", held.len(), x.name, span(x.waited)) }) }
+    let ran: Vec<&Ceiling> = limits.iter().filter(|c| c.full.is_some()).collect(); match ran.as_slice() { [] => {} [c] => w.push(format!("The {} {} was used up.", c.source, small(&term(c.minutes)))), v => w.push(format!("Subscription limits were used up {} times.", v.len())) }
     if failed > 0 { w.push(if failed == 1 { "1 reported failures or retries.".into() } else { format!("{failed} reported failures or retries.") }) } if crashes > 0 { w.push(if crashes == 1 { "1 crash was recorded.".into() } else { format!("{crashes} crashes were recorded.") }) } w.join(" ")
 }
 /// A stretch when the computer was short of memory or flat out, and what changed most just before.
@@ -289,15 +317,23 @@ pub fn measure(folders: &[PathBuf]) -> Disk {
     }
     fn note(e: &str, k: u64, mb: u64) -> Note { Note { i: "a1".into(), s: "Claude".into(), e: e.into(), k: Some(k), mb: Some(mb), f: Some("app".into()), ..Default::default() } }
     #[test] fn a_night_in_a_sentence() {
-        let m: Vec<Moment> = (0..30).map(|i| Moment { t: T + i * 60, x: vec![note(match i { 0..5 => "tool", 5 => "done", 6..22 => "approval", _ => "failure" }, 1000 * i, 500 + i)] }).collect(); let s = stories(&m);
-        assert_eq!(s[0].words(), "1 turn finished, waited 15 min for you, 1 failure or retry, 29K tokens, up to 529 MB"); assert_eq!(summary(&s, 1), "1 session worked and finished 1 turn. app \u{b7} Claude waited 15 min for you. 1 reported failures or retries. 1 crash was recorded."); assert_eq!(summary(&[], 0), "No agent session reported in this time.");
+        let m: Vec<Moment> = (0..30).map(|i| Moment { t: T + i * 60, l: vec![], x: vec![note(match i { 0..5 => "tool", 5 => "done", 6..22 => "approval", _ => "failure" }, 1000 * i, 500 + i)] }).collect(); let s = stories(&m);
+        assert_eq!(s[0].words(), "1 turn finished, waited 15 min for you, 1 failure or retry, 29K tokens, up to 529 MB"); assert_eq!(summary(&s, &[], 1), "1 session worked and finished 1 turn. app \u{b7} Claude waited 15 min for you. 1 reported failures or retries. 1 crash was recorded."); assert_eq!(summary(&[], &[], 0), "No agent session reported in this time.");
+    }
+    #[test] fn whether_a_limit_stopped_the_work() {
+        use crate::sessions::Mark; let k = |s: &str, m, u, r| Mark { s: s.into(), m, u, r: Some(r) }; let end = T + 1800;
+        let m: Vec<Moment> = (0..60).map(|i| { let t = T + i * 60; let mut l = vec![k("Claude", 10_080, 40 + i / 10, T + 400_000)]; if t < end { l.push(k("Claude", 300, (80 + i * 2).min(100), end + i % 3)) } else { l.push(k("Claude", 300, 3, end + 18_000)) } if i % 2 == 1 { l.clear() }
+            Moment { t, l, x: vec![note(if (11..29).contains(&i) { "limited" } else { "tool" }, 0, 1), Note { i: "b2".into(), s: "Codex".into(), e: "limited".into(), ..Default::default() }] } }).collect();
+        let c = ceilings(&m); assert_eq!(c.len(), 2, "{c:?}"); assert_eq!((c[0].full, c[0].held, c[0].title().as_str()), (Some(T + 600), 1, "Claude \u{b7} 5-hour limit"), "a Codex session isn't held up by Claude's limit"); let clock = |t: u64| format!("+{}", (t - T) / 60);
+        assert_eq!(c[0].words(T + 3600, clock), "Used up by +10. Started again at +30. 1 session was rate limited meanwhile."); assert!(c[0].words(T + 700, clock).contains("Starts again at")); assert_eq!((c[1].minutes, c[1].words(T, clock).as_str()), (10_080, "Highest recorded use was 45%."));
+        assert!(summary(&stories(&m), &c, 0).contains("The Claude 5-hour limit was used up."), "{}", summary(&stories(&m), &c, 0)); assert!(ceilings(&[]).is_empty());
     }
     #[test] fn a_calm_reading_ends_a_slowdown_and_a_missing_one_does_not() {
         let at = |v: &[(u64, u64)]| slowdowns(&v.iter().map(|(t, m)| Sample { t: T + t, m: *m, p: 1, ..Default::default() }).collect::<Vec<_>>(), &[]).len();
         assert_eq!(at(&[(0, 95), (60, 10), (120, 95)]), 0); assert_eq!(at(&[(0, 95), (120, 95)]), 1);
     }
     #[test] fn what_grew_before_a_slowdown() {
-        let s: Vec<Sample> = (0..40).map(|i| Sample { t: T + i * 60, m: if i >= 20 && i < 25 { 91 } else { 50 }, p: 1, ..Default::default() }).collect(); let m: Vec<Moment> = (0..40).map(|i| Moment { t: T + i * 60, x: vec![note("tool", 0, if i < 15 { 500 } else { 3572 })] }).collect();
+        let s: Vec<Sample> = (0..40).map(|i| Sample { t: T + i * 60, m: if i >= 20 && i < 25 { 91 } else { 50 }, p: 1, ..Default::default() }).collect(); let m: Vec<Moment> = (0..40).map(|i| Moment { t: T + i * 60, l: vec![], x: vec![note("tool", 0, if i < 15 { 500 } else { 3572 })] }).collect();
         let d = slowdowns(&s, &m); assert_eq!((d.len(), d[0].title.as_str(), d[0].detail.as_str()), (1, "Memory ran low for 4 min", "app \u{b7} Claude changed most in the ten minutes before: up 3.0 GB, while running a tool.")); assert!(slowdowns(&s, &[])[0].detail.starts_with("Nothing in the record"));
     }
     #[test] fn work_is_traced_to_its_session() {

@@ -325,8 +325,8 @@ fn climb(pid: u32, table: &[Proc]) -> Option<((Id, String, String), Id)> {
     }
     /// The same with a real process: started, set aside and deleted as an update does it.
     #[cfg(target_os = "linux")] #[test] fn the_system_names_a_replaced_program_by_where_it_was_last() {
-        let d = std::env::temp_dir().join(format!("tg-aside-{}", std::process::id())); let aside = d.join(format!("{ASIDE}1-2")); std::fs::create_dir_all(&aside).unwrap(); let exe = d.join("theguard"); std::fs::copy("/bin/sleep", &exe).unwrap();
-        let mut c = (0..20).find_map(|_| std::process::Command::new(&exe).arg("30").spawn().ok().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(50)); None })).unwrap(); let at = std::fs::canonicalize(&d).unwrap().join("theguard");
+        let d = std::env::temp_dir().join(format!("tg-aside-{}", std::process::id())); let aside = d.join(format!("{ASIDE}1-2")); std::fs::create_dir_all(&aside).unwrap(); let exe = d.join("theguard"); std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();       // not /bin/sleep: on newer systems that is one program under many names
+        let mut c = (0..20).find_map(|_| std::process::Command::new(&exe).args(["--exact", "family::tests::waits"]).env("TG_WAITS", "1").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(50)); None })).unwrap(); let at = std::fs::canonicalize(&d).unwrap().join("theguard");
         let seen = (0..100).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(20)); file(c.id()).filter(|e| *e == at) }); std::fs::rename(&exe, aside.join("old")).unwrap(); std::fs::remove_dir_all(&aside).unwrap(); let e = file(c.id()); c.kill().ok(); c.wait().ok(); std::fs::remove_dir_all(&d).ok();
         assert!(seen.is_some()); let e = e.unwrap(); assert!(e.to_string_lossy().ends_with("/old (deleted)"), "{e:?}"); assert_eq!(before_update(&real(&e)), Some(at));
     }

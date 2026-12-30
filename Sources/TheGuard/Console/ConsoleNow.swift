@@ -35,7 +35,7 @@ struct ConsoleNow: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     top(area, b, plan, then).frame(width: area.width, height: area.height, alignment: .topLeading).clipped()
-                    NowSide(watch: watch, notes: model.pos.map { SessionMoment.at($0, model.sessions) }, at: model.pos).frame(width: Self.side, height: area.height)
+                    NowSide(watch: watch, notes: model.pos.map { SessionMoment.at($0, model.sessions) }, limits: model.pos.map { SessionMoment.limits(at: $0, model.sessions) } ?? [], at: model.pos).frame(width: Self.side, height: area.height)
                 }
                 ConsoleRecord(model: model, watch: watch, totalMB: totalMB).frame(height: Self.record)
             }

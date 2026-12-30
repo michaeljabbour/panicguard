@@ -4,6 +4,7 @@
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.
 - Claude Code sessions show again when they wait for approval, fail or finish. Since Claude Code 2.1.345, TheGuard took each of those reports for a context reading, so a working session could look stuck.
+- History keeps your subscription limits. It says when one was used up, when it started again, and how many sessions were rate limited meanwhile. Pick an earlier moment on Now to see the limits as they were.
 
 ## 0.6.1, December 30, 2026
 

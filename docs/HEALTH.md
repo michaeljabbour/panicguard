@@ -18,7 +18,7 @@ See [Subscription usage](USAGE.md) for billing windows, reset times, optional pr
 
 Claude Code's status line reports how much of the five-hour and weekly limits is used and when each resets. It does so on Pro, Max and Ultra plans, after the first answer in a session. TheGuard shows the newest figure any session sent. When a reset time passes, the figure is dropped until a new one arrives.
 
-A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex, Antigravity, Copilot and Gemini need [a usage source](USAGE.md). API keys have no limit to show. Limits aren't kept in the history, so an earlier moment can't show them.
+A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex, Antigravity, Copilot and Gemini need [a usage source](USAGE.md). API keys have no limit to show. While a session reports, limits are kept with the session history. **History** then says when one was used up, when it started again, and how many sessions were rate limited meanwhile. An earlier moment on **Now** shows the limits as they were.
 
 ## Workload
 
