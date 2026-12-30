@@ -79,8 +79,13 @@ MainActor.assumeIsolated {
     }
     if args.contains("--resume-all") { let p = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); if p.unreadable { print(Words.recordLost.body) }; exit(p.unreadable ? 1 : 0) }      // for the uninstaller
     if args.contains("--check") {
-        let r = Conditions.look().rows
-        print(args.contains("--json") ? AgentServer.json(r, pretty: true) : "What can slow agents here. Nothing is saved or sent.\n\n" + r.map { "\($0.matters ? "!" : " ") \($0.name.padding(toLength: 16, withPad: " ", startingAt: 0)) \($0.is)" + ($0.why.isEmpty ? "" : "\n" + String(repeating: " ", count: 19) + $0.why) }.joined(separator: "\n")); exit(0)
+        let r = Conditions.look().all; if args.contains("--json") { print(AgentServer.json(r, pretty: true)); exit(0) }
+        print("This Mac, and what about it can slow agents. Nothing is saved or sent."); var group = ""
+        for x in r {
+            if x.group != group { print("\n" + x.group); group = x.group }
+            print("\(x.matters ? "!" : " ") \(x.name.padding(toLength: 22, withPad: " ", startingAt: 0)) \(x.is)" + (x.why.isEmpty ? "" : "\n" + String(repeating: " ", count: 25) + x.why))
+        }
+        exit(0)
     }
     if args.contains("--containers") {
         _ = ContainerEngine.look(); Thread.sleep(forTimeInterval: 1); let v = ContainerEngine.held(ContainerEngine.look(), Processes.usage(Processes.snapshot(cpu: false)))

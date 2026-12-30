@@ -18,7 +18,14 @@ pub fn newer(a: &str, b: &str) -> bool {
 }
 #[cfg(test)]
 mod tests {
-    use super::newer;
+    use super::{newer, top};
+    #[test]
+    fn the_answer_starts_after_every_head() {
+        let two = b"HTTP/1.1 200 OK\r\n\r\nHTTP/2 200\r\ndate: x\r\n\r\n{\"a\":1}";
+        assert_eq!(top(two).1, b"{\"a\":1}");
+        assert_eq!(top(b"{}"), (&b""[..], &b"{}"[..]));
+        assert!(top(b"HTTP/2 200\r\ncut").1.is_empty());
+    }
     #[test]
     fn versions() {
         assert!(
@@ -69,6 +76,8 @@ fn download(url: &str, max: u64) -> Option<Vec<u8>> {
             "-fsSL",
             "-A",
             "TheGuard",
+            "-D",
+            if url == API { "-" } else if cfg!(windows) { "NUL" } else { "/dev/null" },
             "--max-filesize",
             &max.to_string(),
             "-m",
@@ -79,7 +88,24 @@ fn download(url: &str, max: u64) -> Option<Vec<u8>> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    (out.status.success() && out.stdout.len() as u64 <= max).then_some(out.stdout)
+    let mut body = out.stdout;
+    if url == API {
+        let (head, rest) = top(&body);
+        crate::check::hear(&String::from_utf8_lossy(head));
+        body = rest.to_vec();
+    }
+    (out.status.success() && body.len() as u64 <= max).then_some(body)
+}
+/// What the servers said before the answer itself, a proxy's and each redirect's included, and then the answer.
+fn top(all: &[u8]) -> (&[u8], &[u8]) {
+    let mut at = 0;
+    while all[at..].starts_with(b"HTTP/") {
+        match all[at..].windows(4).position(|w| w == b"\r\n\r\n") {
+            Some(n) => at += n + 4,
+            None => at = all.len(),
+        }
+    }
+    all.split_at(at)
 }
 fn latest() -> Option<serde_json::Value> {
     serde_json::from_slice(&download(API, 2_000_000)?).ok()

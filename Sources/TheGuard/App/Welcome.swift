@@ -29,6 +29,7 @@ import TheGuardCore
             store.set(true, forKey: "sessionHooks")
             SessionSetup.shared.apply(true)
         }
+        store.set(true, forKey: "toolsOffered")
         if choices.share && registerMCP && MCPSetup.available { MCPSetup.shared.run(.withRule) }
         started = true
         if choices.login != had, !setLogin(choices.login) { choices.login = had; problem = "macOS didn’t allow that. Try System Settings > General > Login Items."; return }
@@ -97,7 +98,7 @@ struct WelcomeView: View {
                 Toggle("Pause the biggest app if memory runs out", isOn: $model.choices.autoPause)
                 Toggle(model.choices.agents, isOn: $model.choices.share)
                 if MCPSetup.available {
-                    Toggle("Connect my AI apps, so they can ask for a turn", isOn: Binding(
+                    Toggle("Connect my AI tools, so they can ask for a turn", isOn: Binding(
                         get: { model.choices.share && model.registerMCP }, set: { model.registerMCP = $0 }
                     )).disabled(!model.choices.share)
                 }

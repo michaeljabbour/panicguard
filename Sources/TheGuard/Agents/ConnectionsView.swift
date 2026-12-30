@@ -10,6 +10,9 @@ struct MCPProfile: Decodable, Identifiable {
     var id: String { name }
     var canAdd: Bool { status == "Ready" }
     var canRemove: Bool { managed == true }
+    static let sample: [MCPProfile] = ["Claude Code", "Codex", "Amplifier", "Gemini CLI", "Cursor"].map {
+            MCPProfile(name: $0, status: "Registered", scope: $0 == "Cursor" ? "Full tools" : "Resources", managed: $0 != "Cursor")
+    } + [.init(name: "Antigravity", status: "Ready", guidance: "Missing"), .init(name: "OpenCode", status: "Ready"), .init(name: "Copilot CLI", status: "Disabled")]
 }
 
 struct ConnectionsView: View {
@@ -23,9 +26,7 @@ struct ConnectionsView: View {
 
     private var profiles: [MCPProfile] {
         if !watch.demo { return setup.profiles }
-        return ["Claude Code", "Codex", "Amplifier", "Gemini CLI", "Cursor"].map {
-            MCPProfile(name: $0, status: "Registered", scope: $0 == "Cursor" ? "Full tools" : "Resources", managed: $0 != "Cursor")
-        } + [.init(name: "Antigravity", status: "Ready", guidance: "Missing"), .init(name: "OpenCode", status: "Ready"), .init(name: "Copilot CLI", status: "Disabled")]
+        return MCPProfile.sample
     }
 
     var body: some View {

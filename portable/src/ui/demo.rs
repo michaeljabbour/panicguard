@@ -44,11 +44,11 @@ impl Demo {
         let report = |title: &str, ex: String, app: &str, times, back: u64, system, file: &str| Report { title: title.into(), explanation: ex, app: app.into(), times, latest: t - back, system, file: file.into(), each: (0..times).map(|i| Seen { at: t - back - i * 60, file: file.into() }).collect() };
         let (total_mb, used_mb) = (total * 1024, total * 1024 * m / 100);
         let headline = match scene { Scene::Calm => format!("Your {kind} is fine"), Scene::Strain => format!("Your {kind} is under strain"), Scene::Paused => "One app is paused".into(), Scene::Alarm => format!("Your {kind} needs help now") };
-        let view = View { time: t, level, headline, now: Readings { total_mb, used_mb, free_mb: total_mb - used_mb, memory_percent: m, swap_mb: 0, cpu_percent: c, gpu_percent: Some(g), heat, pressure: ["normal", "warning", "critical"][level as usize] }, apps: Arc::new(apps),
+        let tool = |n: &str, s: &str| crate::tools::Tool { name: n.into(), status: s.into(), managed: s == "Registered" }; let view = View { computer: crate::check::Seen { at: t - 20, rows: crate::check::Found::sample().all() }, tools: crate::tools::Tools { known: true, all: vec![tool("Claude Code", "Registered"), tool("Codex", "Registered"), tool("Gemini CLI", "Ready"), tool("Cursor", "Custom entry")], ..Default::default() }, time: t, level, headline, now: Readings { total_mb, used_mb, free_mb: total_mb - used_mb, memory_percent: m, swap_mb: 0, cpu_percent: c, gpu_percent: Some(g), heat, pressure: ["normal", "warning", "critical"][level as usize] }, apps: Arc::new(apps),
             privacy: Some(match scene { Scene::Calm => vec![using("ChatGPT", "microphone", true)], Scene::Strain => vec![using("Claude", "screen", true), using("Music", "microphone", false)], Scene::Paused => vec![], Scene::Alarm => vec![using("Music", "microphone", false)] }),
             today: vec![used("ChatGPT", "microphone", true, 4), used("Claude", "screen", true, 2)], agents, history: Arc::new(hist),
             reports: Arc::new(vec![report("Photos crashed twice", format!("Only Photos was affected, not your {kind}. An update for it may help."), "Photos", 2, 17 * 3600 + 29 * 60, false, "photos.report"), report("Notes crashed", format!("Only Notes was affected, not your {kind}. An update for it may help."), "Notes", 1, 17 * 3600 + 31 * 60, false, "notes.report")]), ..Default::default() };
-        Arc::new(Demo { view: Mutex::new(Arc::new(view)), set: Mutex::new(Settings { welcomed: true, grouped: false, open_at_login: true, protected: vec!["Blender".into(), "Audacity".into()], ..Default::default() }), did: Mutex::new(vec![]), notes: Mutex::default(), said: Mutex::default(), shown: Mutex::default(), os })
+        Arc::new(Demo { view: Mutex::new(Arc::new(view)), set: Mutex::new(Settings { welcomed: true, tools_offered: true, grouped: false, open_at_login: true, protected: vec!["Blender".into(), "Audacity".into()], ..Default::default() }), did: Mutex::new(vec![]), notes: Mutex::default(), said: Mutex::default(), shown: Mutex::default(), os })
     }
     /// What the guard would show, newest first, so many minutes old. The words are the guard's own.
     pub fn say(&self, l: &[(&str, u64)]) {
@@ -123,6 +123,8 @@ impl Act for Demo {
     fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }
     fn earlier(&self) -> Vec<(u64, String)> { self.said.lock().unwrap().clone() }
     fn hear(&self, w: &str) { self.note(format!("hear {w}")); }
+    fn look_at_computer(&self) { self.note("look at computer".into()); }
+    fn tools(&self, j: crate::tools::Job) { self.note(format!("tools {j:?}")); }
     fn check_usage(&self, p: &str, keep: bool) { self.note(format!("usage {p} {keep}")); }
     fn feedback(&self) -> Arc<Shown> { self.shown.lock().unwrap().clone() }
     fn report(&self, a: Ask) -> Done { if let Ask::Decline(c) = &a { let mut s = self.shown.lock().unwrap(); Arc::make_mut(&mut s).book.decline(c, when()) } self.note(match a { Ask::Look(_) => return Done { ok: true, message: String::new() }, Ask::Send(n) => format!("send {}", feedback::address(&n)), a => format!("{a:?}") }) }

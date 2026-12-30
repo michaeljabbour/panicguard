@@ -56,9 +56,9 @@ final class Scratch: UserDefaults {
             m.step = 3; await wait(); allow = false; let s = await press("Start")
             say("first run: if macOS says no to login, it says so and stays", s && asked == [true] && m.problem != nil && w.isVisible && d.bool(forKey: "welcomed")); let done = await press("Done"); say("first run: Done closes it", done && !w.isVisible)
             d.held = [:]; asked = []; allow = true; (m, w) = open(); m.step = 3; await wait(); let t = await press("Start")
-            say("first run: Start saves, opens at login, and closes", t && asked == [true] && d.bool(forKey: "welcomed") && saved() == 1 && !w.isVisible)
+            say("first run: Start saves, opens at login, and closes", t && asked == [true] && d.bool(forKey: "welcomed") && saved() == 2 && !w.isVisible)
             d.held = [:]; asked = []; d.set("ask", forKey: "agentsPause"); (m, w) = open(true, false); m.step = 3; await wait(); _ = await press("Start")
-            say("upgrading: what was chosen before stays", asked.isEmpty && d.string(forKey: "agentsPause") == "ask" && saved() == 2)
+            say("upgrading: what was chosen before stays", asked.isEmpty && d.string(forKey: "agentsPause") == "ask" && saved() == 3)
         case "touch":       // for a hand, or a program with a pointer: says each time a line is touched, for a minute
             let m = Welcome(Scratch(), upgrading: false, login: false) { _ in true }, w = Welcome.window(m); m.step = 1; w.orderFrontRegardless()
             let o = NotificationCenter.default.addObserver(forName: LineField.touched, object: nil, queue: nil) { _ in print("touched"); fflush(stdout) }; await wait(60); NotificationCenter.default.removeObserver(o)

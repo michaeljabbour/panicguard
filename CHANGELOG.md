@@ -1,5 +1,13 @@
 # Changes
 
+## Next
+
+- This computer has its own page, Computer, and a line on Now. It looks by itself while the console is open. You can turn that off.
+- It also finds an agent that runs through Intel translation, a wrong clock, a hosts file that sends an AI provider elsewhere, and a computer that hasn't restarted for two weeks.
+- It shows much more of the machine: model, system, processor and its cores, work in line, heat, graphics, memory, and how worn the battery is. Nothing is saved or sent, and nothing that identifies you or the computer is read.
+- Your AI tools are connected when you start TheGuard for the first time, unless you switch that off. If you update, TheGuard asks once. Windows and Linux can now connect and disconnect them in the app.
+- Quota advice and bid adjustment are on by default. What you turned off stays off. On Windows and Linux, an earlier install keeps its saved setting, so turn them on in Settings, Subscriptions.
+
 ## Unreleased
 
 - Crash reports tells app crashes apart from the computer going down. The week's line breaks only when the whole computer crashed. An app crash is a small dip in a line that holds, and the marks on the time record follow the same rule.

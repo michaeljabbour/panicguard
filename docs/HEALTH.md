@@ -32,7 +32,7 @@ A limit turns amber at 75%, or earlier when it is being used well ahead of time.
   - On Mac it asks Docker Desktop, OrbStack, Colima and Rancher Desktop, on Windows Docker Desktop, and on Linux Docker while it runs. Podman and engines on other computers aren't read.
   - On Mac and Windows containers run in a virtual machine, which can hold far more memory than they use. On Windows it is shared with WSL. On Linux there is no such machine, except with Docker Desktop, whose machine isn't measured.
 - **Disk use** is measured only when you press the button. It covers build output, caches, logs, containers, local models, agent records and the worktrees of your open sessions, and compares with the last time. TheGuard never deletes any of it.
-- **This computer** is checked only when you press the button, or run `--check`. It shows what can slow agents or stop them: battery power and power saving, limits on processors and, on Linux, on memory, low disk space, a virtual machine, and whether a proxy is set. Anything the system doesn't say is shown as unknown. [What it leaves alone](PRIVACY.md#this-computer).
+- **This computer** has a page of its own, [Computer](GUIDE.md#the-console).
 
 ## Looking back at a slowdown
 
