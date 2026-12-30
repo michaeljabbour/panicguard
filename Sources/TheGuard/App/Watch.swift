@@ -15,12 +15,13 @@ import TheGuardCore
     private(set) var using: [Access] = []
     private var fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
     @Published var today = DayLog()
     @Published var remaining: [Families.Survivor] = []
     @Published var families: [Family] = []
     var expectedHelpers = Set<UInt64>()
     @Published var agents = AgentsState()
+    let feed = Feed()
     var turns: TurnTaking?                          // set in start(), so demos have none
     @Published var installing = false
     var restart: () -> Void = {}
@@ -67,7 +68,7 @@ import TheGuardCore
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
-    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
 
     let demo: Bool
     let folder: URL
@@ -111,6 +112,7 @@ import TheGuardCore
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
         recorder = Recorder(folder: folder); sessions = SessionRecord(folder: folder)
         startTurns()
+        feed.watched = { [weak self] in self?.watched == true }; feed.start()
         let s = sensors, eyes = eyes, kin = turns!.desk.families, look: @Sendable () -> Void = { [weak self] in
             let r = s.read(who: eyes.open), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
             let f = kin.sample(), used = Families.usedMB()      // free when no agent is known
@@ -189,7 +191,7 @@ import TheGuardCore
     private var drilled: URL?
 
     /// Letting go comes first. Everything else can wait, and might have to.
-    func stop() { pauser?.resumeAll(); if let f = drilled { try? FileManager.default.removeItem(at: f) }; updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    func stop() { feed.stop(); pauser?.resumeAll(); if let f = drilled { try? FileManager.default.removeItem(at: f) }; updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 

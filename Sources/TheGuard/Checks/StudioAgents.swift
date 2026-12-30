@@ -55,7 +55,7 @@ import TheGuardCore
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 41), measured: m) }
         s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its work is on hold.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
     }
-    static func watch(_ s: AgentsState) -> Watch { let w = StudioMenu.watch(.calm); w.agents = s; return w }
+    static func watch(_ s: AgentsState) -> Watch { let w = StudioMenu.watch(.calm); w.agents = s; w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); return w }
     static let deeds = AgentDeeds(act: { _, _ in }, resume: { _ in }, judged: { _, _ in }, propose: { _ in ["This week it would have missed 2 that mattered."] }, trial: { r in Trial(caught: 15, missed: 0, falseAlarms: r.signals[0].less > 1.25 ? 4 : 7) }, share: {})
     private static func frame<V: View>(_ v: V, _ f: Finish, _ size: CGSize) -> some View {
         let p = Palette(f); return v.frame(width: size.width, height: size.height).environment(\.palette, p).foregroundStyle(p.ink).tint(p.ink).background(p.ground).environment(\.colorScheme, f.isDark ? .dark : .light)
@@ -72,7 +72,8 @@ import TheGuardCore
         for f in [Finish.black, .stone] { shot("why-\(f)", sample(), f, big, picked: 4); shot("how-\(f)", sample(), f, big, explaining: true) }
         shot("connections", sample(), .black, big, page: .connections)
         shot("connections-small", sample(), .stone, small, page: .connections)
-        shot("health", sample(), .black, small, page: .health)
+        shot("health", sample(), .black, small, page: .health); shot("health-big", sample(), .stone, big, page: .health)
+        shot("workload", sample(), .black, big, page: .workload); shot("workload-small", sample(), .stone, small, page: .workload)
         shot("small-turns", sample(), .black, small, picked: 2); shot("small-signals", more(), .stone, small, page: .signals); shot("small-rubric", sample(), .stone, small, page: .rubric); shot("small-how", sample(), .black, small, explaining: true)
         shot("more-signals", more(), .black, big, page: .signals); shot("rest-signals", rest(), .stone, big, page: .signals); shot("held", rest(), .black, big, picked: 3)
         shot("empty", none, .black, big); shot("off", off, .stone, big); shot("nothing", none, .stone, big, page: .signals)

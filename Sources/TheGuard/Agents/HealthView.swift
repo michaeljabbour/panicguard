@@ -1,21 +1,21 @@
 import SwiftUI
 import TheGuardCore
 
-struct HealthRow: Decodable, Identifiable {
+struct HealthRow: Decodable, Identifiable, Equatable {
     let id, source, state: String
-    let model: String?
+    let model, folder: String?
     let seen, progress: Int
     let context_seen: Int?
     let started, failures, compactions, window, used, tokens, output, cached, bytes, vram, expiry, queue, requests: Int?
-    let since_success, reloads: Int?
+    let since_success, reloads, since, pid, quota_seen: Int?
     let compact_times: [Int]?
-    let percent, growth, cost, quota, tps, first_ms, kv, load_ms: Double?
+    let percent, growth, cost, quota, quota_resets, week, week_resets, tps, first_ms, kv, load_ms: Double?
     static func sample() -> [HealthRow] {
         let t = Int(Date().timeIntervalSince1970)
         let sample = """
-        [{"id":"317ef1","source":"Claude","state":"approval","progress":\(t-60),"seen":\(t-8),"percent":81,"used":130000,"window":200000},
-         {"id":"523c1c","source":"Codex","state":"tool","progress":\(t-740),"seen":\(t-30),"started":\(t-660)},
-         {"id":"263cc2","source":"Amplifier","state":"retry","progress":\(t-100),"seen":\(t-12),"failures":4},
+        [{"id":"317ef1","source":"Claude","folder":"theguard","state":"approval","progress":\(t-340),"since":\(t-340),"seen":\(t-8),"percent":81,"used":130000,"window":200000,"quota":64,"quota_resets":\(t+8040),"week":38,"week_resets":\(t+259200),"quota_seen":\(t-8)},
+         {"id":"523c1c","source":"Codex","folder":"site","used":48000,"window":272000,"state":"tool","progress":\(t-740),"seen":\(t-30),"started":\(t-660)},
+         {"id":"263cc2","source":"Amplifier","folder":"notes","state":"retry","progress":\(t-100),"seen":\(t-12),"failures":4},
          {"id":"307efd","source":"Ollama","state":"loaded","model":"Local model","bytes":8589934592,"vram":8589934592,"progress":\(t),"seen":\(t)}]
         """
         return (try? JSONDecoder().decode([HealthRow].self, from: Data(sample.utf8))) ?? []
@@ -78,7 +78,6 @@ struct HealthRow: Decodable, Identifiable {
         if let output { bits.append("\(output) output tokens") }
         if let cached { bits.append("\(cached) cached") }
         if let cost { bits.append(String(format: "$%.2f estimated", cost)) }
-        if let quota { bits.append(String(format: "%.0f%% of 5h quota", quota)) }
         if ["unloaded", "unavailable"].contains(state) { return bits.joined(separator: " · ") }
         if let bytes { bits.append("\(bytes >> 20) MB resident") }
         if let vram { bits.append("\(vram >> 20) MB on GPU") }
@@ -94,161 +93,89 @@ struct HealthRow: Decodable, Identifiable {
     }
 }
 
-struct HealthView: View {
+/// Every agent session: who needs you, how full each context is, what is left of the subscription, and whether the provider is the trouble.
+struct SessionsView: View {
     @ObservedObject var watch: Watch
-    @State private var rows: [HealthRow] = []
-    @State private var now = Int(Date().timeIntervalSince1970)
-    @ObservedObject private var setup = SessionSetup.shared
+    @ObservedObject var feed: Feed
     @State private var ignored = Set<UInt64>()
+    @State private var all = false
     @Environment(\.palette) private var p
     let navigate: (AgentsView.Page) -> Void
-    init(watch: Watch, navigate: @escaping (AgentsView.Page) -> Void) {
-        self.navigate = navigate
-        self.watch = watch
-        if watch.demo {
-            _rows = State(initialValue: HealthRow.sample())
-        }
-    }
-    private func metric(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(value).font(.system(size: 23, weight: .medium)).monospacedDigit()
-            Text(name).foregroundStyle(p.quiet).font(.system(size: 13))
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
+    init(watch: Watch, navigate: @escaping (AgentsView.Page) -> Void) { self.watch = watch; self.navigate = navigate; feed = watch.feed }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                let sessions = rows.filter { $0.seen > now - 86400 && $0.state != "online" }
-                let helpers = watch.remaining.filter { !ignored.contains($0.id) && !watch.expectedHelpers.contains($0.id) }
-                let apps = watch.apps.filter { Privacy.isAI($0.name) }.sorted { $0.memory_mb > $1.memory_mb }
-                let active = watch.agents.turns
-                let issues = watch.agents.signals
-                let pending = sessions.filter { $0.status(now) == "Needs approval" }.count
-                HStack(spacing: 24) {
-                    metric("AI apps", String(apps.count))
-                    metric("AI app memory", apps.isEmpty ? "—" : Words.size(UInt64(apps.reduce(0) { $0 + $1.memory_mb }) << 20))
-                    metric("Active claims", String(active.count))
-                    metric("Awaiting approval", String(pending))
-                    metric("Helpers left running", String(helpers.count))
-                }.padding(.vertical, 8)
-                ContextMeter(rows: sessions, now: now)
-                if !issues.isEmpty {
-                    Button { navigate(.signals) } label: { Label(issues[0].title + " · Review issues", systemImage: "exclamationmark.circle") }.buttonStyle(PillButton())
-                }
-                if !active.isEmpty {
-                    Button("Manage turns · " + active.prefix(3).map { $0.agent }.joined(separator: ", ")) { navigate(.turns) }.buttonStyle(PillButton())
-                }
-                if !apps.isEmpty {
-                    Divider()
-                    HStack {
-                        Text("Detected apps").font(.headline); Spacer()
-                        ForEach(["Memory","CPU","GPU"], id: \.self) { Text($0).foregroundStyle(p.quiet).frame(width: 84, alignment: .trailing) }
-                    }
-                    ForEach(apps) { app in
-                        HStack {
-                            Text(app.name).lineLimit(1).frame(width: 170, alignment: .leading)
-                            ProgressView(value: Double(app.memory_mb), total: Double(max(1, apps.first?.memory_mb ?? 0))).tint(p.ink)
-                            Text(Words.size(UInt64(app.memory_mb) << 20)).frame(width: 84, alignment: .trailing)
-                            Text(app.cpuLabel).frame(width: 84, alignment: .trailing)
-                            Text("\(app.gpu_percent)%").frame(width: 84, alignment: .trailing)
-                        }.monospacedDigit()
-                    }
-                    Text("CPU is a share of the whole Mac. Idle apps can keep memory allocated.").font(.caption).foregroundStyle(p.quiet)
-                }
-                ForEach(helpers) { h in
-                    DisclosureGroup("\(h.process.name) · \(h.process.bytes >> 20) MB after \(h.agent) closed") {
-                        Text("PID \(h.process.pid) · \(Desk.uptime() - h.since)s since exit · " + (h.cpu.map { String(format: "%.1f%% CPU", $0) } ?? "CPU unknown"))
-                        HStack {
-                            Button("Expected until exit") { watch.expectedHelpers.insert(h.id); ignored.insert(h.id) }
-                            Button("Hide for now") { ignored.insert(h.id) }
-                        }.buttonStyle(PillButton())
-                    }
-                }
-                ForEach(watch.families, id: \.agent.id) { f in
-                    let mb = f.kin.reduce(0) { $0 + ($1.bytes >> 20) }
-                    Text("\(f.agent.name) · PID \(f.agent.pid) · \(f.work.count) helpers · " + (f.readable ? "\(mb) MB total" : "Memory unavailable"))
-                }
-                Divider()
-                Text("Session and model activity").font(.headline)
-                if sessions.isEmpty {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(setup.message.isEmpty ? "Local session reporting" : setup.message)
-                            Text("Review hooks in Claude Code or Codex, then start a new session.").font(.caption).foregroundStyle(p.quiet)
-                        }
-                        Spacer()
-                        SessionControls()
-                    }
-                    Link("Set up local monitoring", destination: Updates.home.appendingPathComponent("blob/main/docs/HEALTH.md"))
-                }
-                ForEach(sessions) { row in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("\(row.source) · \(row.model ?? String(row.id.prefix(6))) · \(row.status(now))").font(.headline)
-                        if let value = row.context(now) { ContextBar(value: value, label: "Context") }
-                        Text(row.detail(now)).foregroundStyle(p.quiet).font(.system(size: 13))
-                    }
-                }
-                if !watch.agents.decisions.isEmpty {
-                    Divider()
-                    Text("Recent decisions").font(.headline)
-                    ForEach(watch.agents.decisions.prefix(5)) { d in
-                        HStack { Text(d.date, style: .time).foregroundStyle(p.quiet); Text(d.text) }
-                    }
-                }
-                Button("View turns and history") { navigate(.turns) }.buttonStyle(PillButton())
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 40).padding(.vertical, 20)
-        }.background(Seen { watch.liveOpen = $0 }).task {
-            guard !watch.demo else { return }
-            while !Task.isCancelled {
-                rows = await Task.detached(priority: .utility) { HealthRow.read() }.value
-                now = Int(Date().timeIntervalSince1970)
-                try? await Task.sleep(for: .seconds(5))
-            }
+            HStack(alignment: .top, spacing: 32) {
+                VStack(alignment: .leading, spacing: 16) { main }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 16) { side }.frame(width: 280, alignment: .leading)
+            }.padding(.horizontal, 40).padding(.vertical, 20)
+        }.background(Seen { watch.liveOpen = $0 })
+    }
+
+    @ViewBuilder private var main: some View {
+        let needs = feed.needs, rows = all ? feed.sessions : feed.active, hidden = feed.sessions.count - feed.active.count
+        if !needs.isEmpty {
+            VStack(alignment: .leading, spacing: 2) { ForEach(needs) { n in NeedRow(need: n, now: feed.now) { SessionDoor.open(n, watch) } } }
+                .padding(.horizontal, 12).padding(.vertical, 6).background(p.wash, in: RoundedRectangle(cornerRadius: 10))
         }
-    }
-}
-
-struct ContextBar: View {
-    let value: Double
-    let label: String
-    @Environment(\.palette) private var p
-    static func level(_ value: Double) -> Rag { value >= 90 ? .red : value >= 75 ? .amber : .green }
-    var body: some View {
-        let level = Self.level(value)
-        let caption = level == .red ? "Near limit" : level == .amber ? "Filling" : "Room left"
-        let color = level == .green ? Color.teal : p.color(level)
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(label).lineLimit(1)
-                Spacer(minLength: 4)
-                Text("\(caption) · \(Int(value))%").monospacedDigit().foregroundStyle(level == .green ? p.ink : color)
-            }
-            GeometryReader { g in
-                Capsule().fill(p.wash).overlay(alignment: .leading) {
-                    Capsule().fill(color).frame(width: g.size.width * value / 100)
-                }
-            }.frame(height: 5)
-        }.font(.system(size: 12)).accessibilityElement(children: .combine)
-    }
-}
-
-struct ContextMeter: View {
-    let rows: [HealthRow]
-    let now: Int
-    @Environment(\.palette) private var p
-    @ObservedObject private var setup = SessionSetup.shared
-    var body: some View {
-        let reports = rows.compactMap { row in row.context(now).map { (row.source, $0) } }
-        if let peak = reports.max(by: { $0.1 < $1.1 }) {
-            ContextBar(value: peak.1, label: "Peak context · " + peak.0)
-                .help("Highest current session estimate. Filling at 75%, near limit at 90%.")
-        } else {
+        ForEach(watch.agents.overlaps) { o in
             VStack(alignment: .leading, spacing: 3) {
-                Text("Context · unavailable").fontWeight(.medium)
-                Text(setup.message.isEmpty ? "Session usage is separate from CPU and memory." : setup.message)
-                    .foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
-                Text("Needs a recent percentage or token count and window size.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
-            }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
+                Label(o.title, systemImage: "doc.on.doc").fontWeight(.medium).foregroundStyle(p.heavy)
+                Text(o.words + ". Nothing is blocked, but their changes could collide.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if let issue = watch.agents.signals.first { Button { navigate(.signals) } label: { Label(issue.title + " · Review issues", systemImage: "exclamationmark.circle") }.buttonStyle(PillButton()) }
+        if rows.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("No session is reporting now.").font(.system(size: 15))
+                Text("Connect Claude Code, Codex or Amplifier to see what each one is doing, how full its context is and when it waits for you.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
+                Button("Open setup") { navigate(.connections) }.buttonStyle(PillButton())
+            }
+        }
+        ForEach(rows) { r in
+            VStack(alignment: .leading, spacing: 4) {
+                SessionLine(row: r, now: feed.now)
+                Text(r.detail(feed.now)).foregroundStyle(p.quiet).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+        if hidden > 0 { Button(all ? "Hide finished" : hidden == 1 ? "Show 1 finished or quiet" : "Show \(hidden) finished or quiet") { all.toggle() }.buttonStyle(QuietButton(quiet: true)).padding(.leading, -10) }
+    }
+
+    @ViewBuilder private var side: some View {
+        Text("Subscription").partHeading()
+        Subscription(feed: feed)
+        let states = feed.providers
+        if !states.isEmpty {
+            Divider()
+            Text("Providers").partHeading()
+            ForEach(states) { s in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) { Text(s.source).fontWeight(.medium); if s.trouble { Image(systemName: Rag.amber.symbol).font(.system(size: 8)).foregroundStyle(p.heavy) } }
+                    Text(s.words).foregroundStyle(s.trouble ? p.heavy : p.quiet).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                }.accessibilityElement(children: .combine)
+            }
+        }
+        let apps = watch.apps.filter { Privacy.isAI($0.name) }.sorted { $0.memory_mb > $1.memory_mb }
+        if !apps.isEmpty {
+            Divider()
+            HStack { Text("AI apps").partHeading(); Spacer(); Text(Words.size(UInt64(apps.reduce(0) { $0 + $1.memory_mb }) << 20)).foregroundStyle(p.quiet) }
+            ForEach(apps.prefix(6)) { a in HStack(spacing: 8) { AppPicture(path: a.bundlePath, size: 17); Text(a.name).lineLimit(1); Spacer(minLength: 4); Text(a.cpuLabel).foregroundStyle(p.quiet); Text(Words.size(UInt64(a.memory_mb) << 20)).frame(width: 60, alignment: .trailing) }.monospacedDigit().accessibilityElement(children: .combine) }
+        }
+        let helpers = watch.remaining.filter { !ignored.contains($0.id) && !watch.expectedHelpers.contains($0.id) }
+        if !helpers.isEmpty {
+            Divider()
+            Text("Left running").partHeading()
+            ForEach(helpers) { h in
+                DisclosureGroup("\(h.process.name) · \(h.process.bytes >> 20) MB after \(h.agent) closed") {
+                    Text("PID \(h.process.pid) · \(Insight.span(Desk.uptime() - h.since)) since it closed · " + (h.cpu.map { String(format: "%.1f%% CPU", $0) } ?? "CPU unknown")).foregroundStyle(p.quiet)
+                    HStack {
+                        Button("Expected") { watch.expectedHelpers.insert(h.id); ignored.insert(h.id) }
+                        Button("Hide") { ignored.insert(h.id) }
+                    }.buttonStyle(PillButton())
+                }
+            }
         }
     }
 }
+
+enum ContextBar { static func level(_ value: Double) -> Rag { value >= 90 ? .red : value >= 75 ? .amber : .green } }

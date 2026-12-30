@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TheGuardCore
 
-/// The time record: processor, graphics, memory and microphone along one line of time. Click or drag to go there.
+/// The time record: processor, graphics, memory, microphone and agents along one line of time. Click or drag to go there.
 struct ConsoleRecord: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
@@ -12,7 +12,7 @@ struct ConsoleRecord: View {
     @FocusState private var focused: Bool
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
-    private static let left = 96.0, right = 24.0, rows: [(String, Double, Double)] = [("CPU", 54, 54), ("GPU", 118, 54), ("Memory", 182, 24)], floor = 230.0
+    private static let left = 96.0, right = 24.0, rows: [(String, Double, Double)] = [("CPU", 54, 34), ("GPU", 94, 34), ("Memory", 134, 24)], mic = 114.0, context = (126.0, 20.0), agents = 154.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +21,7 @@ struct ConsoleRecord: View {
                 let w = g.size.width - Self.left - Self.right
                 ZStack(alignment: .topLeading) {
                     ForEach(Self.rows, id: \.0) { r in Text(r.0).font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: r.1 - 50 + r.2 / 2 - 8) }
-                    Text("Mic").font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: 162)
+                    ForEach([("Mic", Self.mic + 3.5), ("Context", Self.context.0 + 10), ("Sessions", Self.agents + 9)], id: \.0) { r in Text(r.0).font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: r.1 - 8) }
                     tracks(w).frame(width: w, height: 206).offset(x: Self.left)
                     surface(w).frame(width: w, height: 182).offset(x: Self.left)
                     ForEach(model.marks) { mark($0).offset(x: Self.left + model.fraction($0.date) * w - 15, y: -3) }
@@ -67,7 +67,15 @@ struct ConsoleRecord: View {
                 if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }
                 c.fill(fill, with: .color(p.wash)); c.stroke(line, with: .color(p.strong), style: StrokeStyle(lineWidth: i == 2 ? 2.2 : 1.3, lineJoin: .round))
             }
-            for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: 166, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
+            for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: Self.mic, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
+            // The fullest context of any session, and how many were there. A stretch waiting for approval is the heavy part.
+            var full = Path(), before: Double?; let floor = Self.context.0 + Self.context.1, tall = 18.0, crowd = Double(max(4, model.sessions.map(\.x.count).max() ?? 0))
+            for m in model.sessions { let x = (Double(m.t) - from) / span * w; guard x >= 0, x <= w else { continue }
+                if let v = m.x.compactMap(\.c).max() { let q = CGPoint(x: x, y: floor - Self.context.1 * Double(min(100, v)) / 100); if let b = before, (x - b) / w * span <= max(150, gap) { full.addLine(to: q) } else { full.move(to: q) }; before = x } else { before = nil }
+                let wide = max(1, 60 / span * w), n = Double(m.x.count), held = Double(m.x.filter { $0.e == "approval" }.count); guard n > 0 else { continue }
+                c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - n / crowd), width: wide + 0.5, height: tall * n / crowd)), with: .color(p.line))
+                if held > 0 { c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - held / crowd), width: wide + 0.5, height: tall * held / crowd)), with: .color(p.heavy)) } }
+            c.stroke(full, with: .color(p.strong), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
             let x = model.pos.map { model.fraction($0) * w } ?? w; c.fill(Path(CGRect(x: min(w - 1.5, max(0, x - 0.75)), y: -2, width: 1.5, height: 182)), with: .color(p.ink)); c.fill(Path(roundedRect: CGRect(x: min(w - 8, max(0, x - 4)), y: 86, width: 8, height: 20), cornerRadius: 3), with: .color(p.ink))
         }.overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) { ForEach(ticks, id: \.0) { t in Text(t.0.formatted(model.period.seconds > 86_400 ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundStyle(p.quiet).fixedSize().offset(x: t.1 + 6, y: 186) } }
@@ -136,7 +144,7 @@ struct SessionList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Agent sessions, \(Moment.clock(at))").font(.system(size: 14, weight: .medium)).accessibilityAddTraits(.isHeader)
-            if notes.isEmpty { Text("No session was reporting then. Agents → Overview says how to connect one.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if notes.isEmpty { Text("No session was reporting then. Agents → Setup says how to connect one.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             else if notes.count > Self.shown { ScrollView { rows }.frame(height: 330) } else { rows }
             Text("Memory is the agent’s program and everything it started.").font(.system(size: 12)).foregroundStyle(.secondary)
         }.font(.system(size: 13)).padding(16).frame(width: 440, alignment: .leading)

@@ -12,6 +12,7 @@ import TheGuardCore
         w.reading = Reading(freePercent: 71, cpu: 50, gpu: 50, usedBytes: UInt64(17.9 * strain * 1_073_741_824), totalBytes: total)
         w.apps = apps.map { n, path, gb, c, g, why in let m = Int(gb * strain * 1024), pc = m * 100 / 65_536; return AppLoad(name: n, rag: Loads.rag(memory: pc, cpu: c, gpu: g), memoryMB: m, memory: pc, cpu: c, gpu: g, paused: paused && n == "Music", whyNot: why, path: path) }
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 2 << 30)] }
+        w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); w.agents = StudioAgents.sample()
         w.privacyWorks = true; w.access = [Access(app: "ChatGPT", uses: .microphone, ai: true, since: 0)]
         for (n, u, ago, long) in [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: true, since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
         return w
@@ -39,10 +40,11 @@ import TheGuardCore
         }
         m.sessions = stride(from: 0.0, through: long, by: 60).map { s in
             let x = s / long, t = Int(from.timeIntervalSince1970 + s)
-            return SessionMoment(t: t, x: [SessionNote(i: "317ef19c02aa4d10", s: "Claude", e: "tool", q: 8, k: 400_000 + Int(x * 1_700_000), u: 60_000 + Int(x * 90_000), w: 200_000, c: 30 + Int(x * 45), mb: 700 + Int(x * 5000)),
-                SessionNote(i: "523c1c77b0e94f31", s: "Codex", e: "approval", q: 540, u: 48_000, mb: 1300, o: 1), SessionNote(i: "9be0215d6c3f8a44", s: "Codex", e: "working", q: 4, k: 90_000, mb: 1300, o: 1)])
+            return SessionMoment(t: t, x: [SessionNote(i: "317ef19c02aa4d10", s: "Claude", e: "tool", q: 8, k: 400_000 + Int(x * 1_700_000), u: 60_000 + Int(x * 90_000), w: 200_000, c: 30 + Int(x * 45), mb: 700 + Int(x * 5000), f: "theguard"),
+                SessionNote(i: "523c1c77b0e94f31", s: "Codex", e: x > 0.6 && x < 0.85 ? "approval" : "tool", q: 540, u: 48_000, mb: 1300, o: 1, f: "site"), SessionNote(i: "9be0215d6c3f8a44", s: "Codex", e: "working", q: 4, k: 90_000, mb: 1300, o: 1, f: "notes")])
         }
-        m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true; return m
+        m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true
+        m.stories = SessionStory.all(m.sessions); m.slowdowns = Slowdown.find(v, m.sessions); return m
     }
     /// Every tab, the past, and every section, in all four finishes, and the harder cases in two. No settings are saved.
     static func snapshots(to dir: URL) {
@@ -53,12 +55,12 @@ import TheGuardCore
         }
         for f in Finish.choices {
             shot(model(), watch(), f, "now"); let p = model(); p.go(p.date(0.5)); p.follow = "Claude"; shot(p, watch(), f, "past")
-            for (t, n) in [(ConsoleModel.Tab.agents, "agents"), (.reports, "reports")] { let m = model(.day); m.tab = t; shot(m, watch(), f, n) }
+            for (t, n) in [(ConsoleModel.Tab.agents, "agents"), (.history, "history")] { let m = model(.day); m.tab = t; shot(m, watch(), f, n) }
             for s in SettingsSection.allCases { let m = model(); m.tab = .settings; m.section = s; shot(m, watch(), f, "settings-" + s.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")) }
         }
         for f in [Finish.black, .stone] {
             shot(model(.day), watch(paused: true), f, "day-paused"); shot(model(.three, strain: 2.6), watch(strain: 2.6), f, "full"); shot(model(strain: 3.4), watch(strain: 3.4), f, "smallest", ConsoleView.least)
-            let m = model(.day, mac: true); m.tab = .reports; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep"); let w = model(.week); w.go(w.date(0.2)); shot(w, watch(), f, "week", ConsoleView.least)
+            let m = model(.day, mac: true); m.historyPage = .crashes; m.tab = .history; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep"); let w = model(.week); w.go(w.date(0.2)); shot(w, watch(), f, "week", ConsoleView.least)
             Studio.write(SessionList(notes: SessionMoment.at(w.date(0.2), w.sessions), at: w.date(0.2)).finished(), dir.appendingPathComponent("console-sessions-\(f.rawValue).png"), scale: 1)
             let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)
         }

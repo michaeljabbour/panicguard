@@ -72,7 +72,7 @@ import TheGuardCore
         say("record: Left goes back and Right goes on", k0 != nil && k1 != nil && k1! < k0! && m.pos! > k0!, "\(String(describing: k0)) \(String(describing: k1)) \(String(describing: m.pos))"); m.toNow(); await wait(0.3)
         // C3, a crash mark and a report
         let mark = part("console.mark"); say("crash mark: says what crashed, and when", mark?.name.contains("3 app crashes") ?? false, mark?.name ?? "none"); say("crash mark: offers the record's choices", mark.map { offers($0).contains("Replay from here") } ?? false)
-        await press("console.mark"); say("crash mark: opens its report", m.tab == .reports && m.current != nil && part("console.story") != nil)
+        await press("console.mark"); say("crash mark: opens its report", m.tab == .history && m.current != nil && part("console.story") != nil)
         say("report: the raw text isn't the first thing shown", !parts().contains { $0.value.contains("bug_type") }); await press("console.raw"); say("report: and is one click away", parts().contains { $0.value.contains("bug_type") })
         let rep = part("console.report"); say("report: offers everything without a mouse", rep.map { Set(["Show in Finder", "Copy the report"]).isSubset(of: offers($0)) } ?? false, "\(rep?.actions ?? [])")
         let rows = parts().filter { $0.id == "console.report" }; if let x = rows.last { AXUIElementPerformAction(x.e, kAXPressAction as CFString) }; await wait(0.4); say("report: click shows what happened", m.picked == ConsoleModel.notes)

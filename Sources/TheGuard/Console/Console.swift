@@ -3,11 +3,15 @@ import SwiftUI
 import TheGuardCore
 
 @MainActor final class ConsoleModel: ObservableObject {
-    enum Tab: String, CaseIterable { case now = "Now", agents = "Agents", reports = "Reports", settings = "Settings" }
+    enum Tab: String, CaseIterable { case now = "Now", agents = "Agents", history = "History", settings = "Settings" }
     enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72, week = 168; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : self == .three ? "3 days" : "Week" }; var seconds: Double { rawValue * 3600 } }
-    @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .now || tab == .reports { load() } } } }
+    @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .history, period == .hour { period = .day }; if tab == .now || tab == .history { load() } } } }
     @Published var agentPage = AgentsView.Page.health
     @Published var agentRequest = 0
+    enum HistoryPage: String, CaseIterable { case summary = "Summary", crashes = "Crash reports" }
+    @Published var historyPage = HistoryPage.summary
+    @Published var stories: [SessionStory] = []          // what each session got done in this period
+    @Published var slowdowns: [Slowdown] = []            // when the Mac was short of something, and what grew before
     @Published var section = SettingsSection.general
     // The record
     @Published var period = Period.hour { didSet { if period != oldValue { toNow(); load() } } }
@@ -68,7 +72,7 @@ import TheGuardCore
     /// The file is written after the restart, so the time is inside it. Read once.
     private final class Times: @unchecked Sendable { private let l = NSLock(); private var t: [String: Date] = [:]; func of(_ d: Diagnostic) -> Date { l.lock(); defer { l.unlock() }; if let x = t[d.file] { return x }; let x = PanicReport.time(ofFile: d.file) ?? d.date; t[d.file] = x; return x } }
     nonisolated private static let times = Times()
-    func open(_ m: CrashMark) { day = nil; picked = m.group; tab = .reports }
+    func open(_ m: CrashMark) { day = nil; picked = m.group; historyPage = .crashes; tab = .history }
 
     // MARK: reading it, away from the window
 
@@ -78,10 +82,10 @@ import TheGuardCore
         if full { lastFull = Date() }
         Task.detached(priority: .userInitiated) {
             let now = Date(), from = now.addingTimeInterval(-long), rec = Recorder(folder: folder), all = rec.samples(since: from)
-            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }, sessions = SessionRecord(folder: folder).read(since: from)
+            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }, sessions = SessionRecord(folder: folder).read(since: from), stories = SessionStory.all(sessions), slow = Slowdown.find(all, sessions)
             await MainActor.run {
                 guard mine == self.turn, self.pos == nil else { return }         // a newer choice was made, or someone is looking at the past
-                self.points = p; self.named = named; self.sessions = sessions; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
+                self.points = p; self.named = named; self.sessions = sessions; self.stories = stories; self.slowdowns = slow; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
             }
             guard full else { return }
             let r = Diagnostic.all(since: now.addingTimeInterval(-7 * 86_400)), mac = r.filter { $0.kind == .macCrash }
@@ -106,7 +110,7 @@ struct ConsoleView: View {
                 switch model.tab {
                 case .now: ConsoleNow(model: model, watch: watch)
                 case .agents: AgentsView(watch: watch, page: model.agentPage).id(model.agentRequest)
-                case .reports: ConsoleReports(model: model, watch: watch)
+                case .history: ConsoleHistory(model: model, watch: watch)
                 case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -10,6 +10,7 @@ struct MCPProfile: Decodable, Identifiable {
 struct ConnectionsView: View {
     @ObservedObject var watch: Watch
     @ObservedObject private var setup = MCPSetup.shared
+    @ObservedObject private var reports = SessionSetup.shared
     @AppStorage("turnOrder") private var order = "bid"
     @State private var sessions: [MCPConnection] = []
     @Environment(\.palette) private var p
@@ -31,6 +32,17 @@ struct ConnectionsView: View {
         let count = profiles.filter { $0.status == "Registered" }.count
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
+                Text("Session reports").partHeading()
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(reports.message.isEmpty ? "Shows each session\u{2019}s folder, state, context and limits." : reports.message)
+                        Text("After connecting, review the hooks in Claude Code or Codex and start a new session.").foregroundStyle(p.quiet)
+                    }
+                    Spacer(); SessionControls()
+                }
+                Link("How session reports work", destination: Updates.home.appendingPathComponent("blob/main/docs/HEALTH.md"))
+                Divider()
+                Text("MCP connections").partHeading()
                 HStack(spacing: 14) {
                     Label("\(live.count) live", systemImage: "point.3.connected.trianglepath.dotted")
                     Text("\(count) registered")
@@ -86,7 +98,7 @@ struct ConnectionsView: View {
             Text(status).frame(width: 134, alignment: .leading)
             Text(scope).frame(width: 144, alignment: .leading)
             HStack(spacing: 7) {
-                if active { Circle().fill(Color.teal).frame(width: 7, height: 7) }
+                if active { Circle().fill(p.strong).frame(width: 7, height: 7) }
                 Text(live).monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }.frame(width: 230, alignment: .leading)
         }.padding(.vertical, 10)

@@ -25,81 +25,81 @@ struct MenuPanel: View {
 struct MenuBody: View {
     @ObservedObject var watch: Watch
     @ObservedObject var state: MenuState
+    @ObservedObject var feed: Feed
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
     private var settle: Animation? { still ? nil : .timingCurve(0.2, 0.9, 0.25, 1, duration: 0.36) }
 
+    init(watch: Watch, state: MenuState) { self.watch = watch; self.state = state; feed = watch.feed }
+
+    /// Both sizes keep one order: who needs you, how much pressure there is, what holds the memory, who is watching, and what to do next.
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            apps.frame(width: MenuPanel.width)
+        VStack(alignment: .leading, spacing: 0) {
+            header.padding(.leading, 16).padding(.trailing, 12).padding(.top, 14)
+            needs
             if state.wide {
-                Color.clear.frame(width: 329).frame(minHeight: 350, idealHeight: 350, maxHeight: .infinity).overlay {
-                    HStack(spacing: 0) {
-                        Divider()
-                        VStack(alignment: .leading, spacing: 0) {
-                            HStack {
-                                Text("AI pressure").font(.system(size: 18, weight: .medium)).accessibilityAddTraits(.isHeader)
-                                Spacer()
-                                button(.ai, SoftButton(edge: true)) { Label("Small", systemImage: "sidebar.right").font(.system(size: 12)) }
-                                    .accessibilityLabel(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) })
-                            }.padding(.horizontal, 16).padding(.top, 14)
-                            PressureMenu(watch: watch, wide: true).padding(.horizontal, 16)
-                            overview.padding(.bottom, 10)
+                HStack(alignment: .top, spacing: 0) {
+                    apps.frame(width: MenuPanel.width)
+                    Color.clear.frame(width: 329).frame(minHeight: 350, idealHeight: 350, maxHeight: .infinity).overlay {
+                        HStack(spacing: 0) {
+                            Divider()
+                            VStack(alignment: .leading, spacing: 0) { PressureMenu(watch: watch).padding(.horizontal, 16); overview }
                         }
                     }
-                }
-            }
-        }.background(Ground(color: NSColor(p.ground), dark: p.finish.isDark))
+                }.padding(.top, 6)
+                Divider()
+            } else { apps }
+            senses.padding(.horizontal, 10).padding(.top, 8).zIndex(3)
+            if let v = watch.newer { button(.update) { Label(watch.installing ? "Verifying update…" : "Install \(v) and restart", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.padding(.horizontal, 8).padding(.top, 4) }
+            if state.extra { extras.padding(.horizontal, 8).padding(.top, 6).transition(.opacity) }
+            footer.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 9)
+        }.font(.system(size: 13)).animation(settle, value: state.key).animation(settle, value: state.day).animation(settle, value: state.extra)
+            .background(Ground(color: NSColor(p.ground), dark: p.finish.isDark))
     }
 
     private var overview: some View {
         HStack {
-            button(.connections) { Label("Connections", systemImage: "link") }.accessibilityLabel(state.says(.connections))
+            button(.connections) { Label("Setup", systemImage: "link") }.accessibilityLabel(state.says(.connections))
             Spacer(minLength: 0)
-            button(.agents) { Label("Agents", systemImage: "arrow.up.right.square") }.accessibilityLabel(state.says(.agents))
-        }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 8).padding(.top, 5).overlay(alignment: .top) { Divider() }
+            button(.agents) { Label("Open Agents", systemImage: "arrow.up.right.square") }.accessibilityLabel(state.says(.agents))
+        }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 8).padding(.vertical, 5).overlay(alignment: .top) { Divider() }
     }
 
-    @ViewBuilder private var apps: some View {
+    private var apps: some View {
         let rows = state.rows()
-        VStack(alignment: .leading, spacing: 0) {
-            header.padding(.leading, 16).padding(.trailing, 12).padding(.top, 14)
-            senses.padding(.horizontal, 10).padding(.top, 8).zIndex(3)
-            if !state.ai {
-                readings.padding(.horizontal, 8).padding(.top, 6).zIndex(2)
-            }
-            if !state.wide {
-                button(.ai, SoftButton(full: true)) {
-                    HStack(spacing: 7) {
-                        Image(systemName: state.ai ? "chevron.left" : "waveform.path.ecg")
-                        Text(state.ai ? "Back to apps" : "AI pressure").fontWeight(.medium)
-                        Spacer()
-                        if !state.ai {
-                            let mb = watch.apps.filter { Privacy.isAI($0.name) }.reduce(0) { $0 + $1.memory_mb }
-                            Text(mb > 0 ? Words.size(UInt64(mb) << 20) : "Overview").foregroundStyle(p.quiet)
-                            if state.canExpand {
-                                Label("Large", systemImage: "sidebar.right").font(.system(size: 12, weight: .medium))
-                                    .padding(.horizontal, 8).frame(height: 26)
-                                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(p.edge) }
-                            } else { Image(systemName: "chevron.right").font(.caption) }
-                        }
-                    }.padding(.vertical, 3).frame(maxWidth: .infinity)
-                }.accessibilityHint(state.says(.ai)).offers({ [] }, made: { state.anchor(.ai, $0) }).padding(.horizontal, 8).padding(.top, 6)
-            }
-            if state.ai {
-                PressureMenu(watch: watch).padding(.horizontal, 16)
-                overview
-            } else {
-                Divider().padding(.horizontal, 16).padding(.top, 6)
-                keyRow.padding(.leading, 16).padding(.trailing, 8).padding(.top, 9)
-                if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
-                scrolling(rows).zIndex(1)
-            }
-            if let v = watch.newer { button(.update) { Label(watch.installing ? "Verifying update…" : "Install \(v) and restart", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.buttonStyle(SoftButton()).padding(.horizontal, 8).padding(.top, 4) }
-            button(.feedback) { Text("Report an issue or suggest an idea") }
-                .buttonStyle(SoftButton()).font(.system(size: 12)).padding(.leading, 8)
-            footer.padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 9)
-        }.font(.system(size: 13)).animation(settle, value: state.key).animation(settle, value: state.day)
+        return VStack(alignment: .leading, spacing: 0) {
+            readings.padding(.horizontal, 8).padding(.top, 6).zIndex(2)
+            if !state.wide, let l = state.link { pressure(l).padding(.horizontal, 8).padding(.top, 4) }
+            Divider().padding(.horizontal, 16).padding(.top, 6)
+            keyRow.padding(.leading, 16).padding(.trailing, 8).padding(.top, 9)
+            if state.key { KeyPage().padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).transition(.opacity) }
+            scrolling(rows).zIndex(1)
+        }
+    }
+
+    // MARK: agents
+
+    @ViewBuilder private var needs: some View {
+        let all = feed.needs, shown = state.needsShown
+        if !all.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(shown) { n in NeedRow(need: n, now: feed.now, show: { state.click(.need(n.id)) }, focused: state.cursor == .need(n.id)) }
+                if all.count > shown.count { button(.allNeeds, SoftButton(height: 24)) { Text("\(all.count - shown.count) more in Agents").font(.system(size: 12, weight: .medium)) }.padding(.leading, 16) }
+            }.padding(.horizontal, 10).padding(.vertical, 5).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, 10).padding(.top, 8)
+                .accessibilityElement(children: .contain).accessibilityLabel(AgentNeed.title(all.count))
+        }
+    }
+    /// The fullest context and the limit that runs out first. Large has all of them.
+    private func pressure(_ l: MenuState.Spot) -> some View {
+        Button { state.click(l) } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                if let f = feed.fullest { Meter(title: "Context · \(f.row.name)", value: f.value, caption: "\(Int(f.value))% used") }
+                if let t = PlanLimit.tightest(feed.limits, now: feed.now) { LimitMeter(limit: t, now: feed.now, short: true) }
+                if feed.fullest == nil && feed.limits.isEmpty {
+                    HStack { Text(l == .agents ? "Agents are running. Context isn\u{2019}t reported" : "Connect agents to see context and limits").foregroundStyle(p.quiet).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 4); Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(p.quiet) }.font(.system(size: 12.5))
+                }
+            }.padding(.horizontal, 8).padding(.vertical, 6).contentShape(Rectangle())
+        }.buttonStyle(.plain).overlay(ring(l)).accessibilityLabel(state.says(l)).accessibilityHint("Opens Agents")
     }
 
     // MARK: the top
@@ -258,7 +258,7 @@ struct MenuBody: View {
     // MARK: the list
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0))
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0) - (state.extra ? 36 : 0) - Double(state.needsShown.count) * 44)
         let height = state.grouped && !state.wide ? min(room, 236) : room
         if h > height { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: height).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }
@@ -349,12 +349,23 @@ struct MenuBody: View {
 
     private var footer: some View {
         HStack(spacing: 2) {
-            button(.console) { Text("Console") }.help("Reports and history")
+            button(.console) { Text("Console") }.help("Now, agents and history")
             button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help("No warnings for an hour. Emergencies still get through.")
-            Spacer()
-            button(.sound) { Image(systemName: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill").font(.system(size: 10)).foregroundStyle(LineSound.on ? p.ink : p.quiet).frame(width: 14) }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
             button(.settings) { Text("Settings") }
-            button(.quit) { Text("Quit") }.help("Resumes anything that is paused")
+            Spacer(minLength: 0)
+            if state.canExpand || state.wide {
+                button(.size) { Image(systemName: state.wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11)).frame(width: 14) }
+                    .help(state.wide ? "Smaller" : "Larger, with subscription and sessions").accessibilityLabel(state.says(.size)).offers({ [] }, made: { state.anchor(.size, $0) })
+            }
+            button(.extra) { Image(systemName: "ellipsis").font(.system(size: 12)).frame(width: 14) }.help("Feedback, sound and quit").accessibilityLabel(state.says(.extra))
         }.font(.system(size: 12.5, weight: .medium))
+    }
+    private var extras: some View {
+        HStack(spacing: 2) {
+            button(.feedback) { Text("Send feedback") }.help("Report an issue or suggest an idea")
+            button(.sound) { Label(LineSound.on ? "Sound on" : "Sound off", systemImage: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill") }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
+            Spacer(minLength: 0)
+            button(.quit) { Text("Quit") }.help("Resumes anything that is paused")
+        }.font(.system(size: 12.5, weight: .medium)).padding(.vertical, 2).background(p.wash, in: RoundedRectangle(cornerRadius: 9))
     }
 }

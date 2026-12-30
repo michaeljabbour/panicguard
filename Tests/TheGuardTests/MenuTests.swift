@@ -152,8 +152,8 @@ import XCTest
         w.openFeedback = { console = true }
         w.feedback.presentAtMenu = { shown = true }
         w.feedback.dismissMenu = { closed = true }
-        m.click(.ai); XCTAssertTrue(m.ai); XCTAssertTrue(m.spots().contains(.agents))
-        _ = m.press(.escape); XCTAssertFalse(m.ai)
+        XCTAssertFalse(m.spots().contains(.size), "a screen too narrow for Large offers no button for it"); m.click(.size); XCTAssertFalse(m.wide)
+        m.click(.extra); XCTAssertTrue(m.spots().contains(.feedback) && m.spots().contains(.quit)); _ = m.press(.escape); XCTAssertFalse(m.extra); m.click(.extra)
         m.click(.feedback); XCTAssertTrue(shown); XCTAssertFalse(console)
         w.feedback.close(); XCTAssertTrue(closed)
     }
@@ -184,7 +184,7 @@ import XCTest
     func testStringsCanBeTurnedOnFromTheMenu() {
         let (_, m) = menu(.calm), was = Prefs.d.object(forKey: "lineSound"), args = Prefs.d.volatileDomain(forName: UserDefaults.argumentDomain); defer { LineSound.rest(); if let was { Prefs.d.set(was, forKey: "lineSound") } else { Prefs.d.removeObject(forKey: "lineSound") }; Prefs.d.setVolatileDomain(args, forName: UserDefaults.argumentDomain) }
         var quiet = args; quiet["volume"] = 0.0; quiet["lineSound"] = nil; Prefs.d.setVolatileDomain(quiet, forName: UserDefaults.argumentDomain); Prefs.d.set(false, forKey: "lineSound")
-        XCTAssertTrue(m.spots().contains(.sound)); m.click(.sound); XCTAssertTrue(LineSound.on); XCTAssertTrue(m.says(.sound).hasSuffix("on")); m.click(.sound); XCTAssertFalse(LineSound.on)
+        m.extra = true; XCTAssertTrue(m.spots().contains(.sound)); m.click(.sound); XCTAssertTrue(LineSound.on); XCTAssertTrue(m.says(.sound).hasSuffix("on")); m.click(.sound); XCTAssertFalse(LineSound.on)
     }
     func testPointingWaitsAThirdOfASecond() { let (_, m) = menu(.calm); m.point(at: .app("Mail")); wait(0.2); XCTAssertNil(m.hover); wait(0.25); XCTAssertEqual(m.hover, .app("Mail")); m.point(at: nil); wait(0.2); XCTAssertNil(m.hover) }
     func testCrossingALinePlucksItAndPassingBesideItDoesNot() {

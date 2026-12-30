@@ -35,7 +35,7 @@ struct Facts: Equatable {
 
 /// Everything the open menu remembers and does. The views only draw it, so the tests can drive it without a screen.
 @MainActor final class MenuState: ObservableObject {
-    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, ai, agents, connections, feedback, update, console, snooze, sound, settings, quit }
+    enum Spot: Hashable { case ask, deny, allow, reading(Measure), heat, sense(Sense), who, access, key, kinds, group(AppGroup), app(String), pause(String), more, need(String), allNeeds, size, agents, connections, extra, feedback, update, console, snooze, sound, settings, quit }
     let watch: Watch
     var close: () -> Void = {}, openSettings: () -> Void = {}
     @Published var picked: Measure?
@@ -44,7 +44,7 @@ struct Facts: Equatable {
     var canExpand = false
     @Published var wide = false
     private var expandedHere = false
-    @Published var ai = false
+    @Published var extra = false            // the few things that are rarely needed
     @Published var key = false
     @Published var more = false
     @Published var hover: Spot?
@@ -58,7 +58,7 @@ struct Facts: Equatable {
     static weak var latest: MenuState?
     init(_ w: Watch) { defer { Self.latest = self }; watch = w; grouped = Prefs.d.bool(forKey: "grouped"); opened = Set((Prefs.d.string(forKey: "openGroups") ?? "").split(separator: ",").map(String.init)) }
     /// A closed menu starts afresh, apart from how the apps are gathered.
-    func reset() { ai = false; picked = nil; sense = nil; day = false; key = false; more = false; cursor = nil; point(at: nil); hover = nil }
+    func reset() { extra = false; picked = nil; sense = nil; day = false; key = false; more = false; cursor = nil; point(at: nil); hover = nil }
 
     /// What the list is ranked by. Until someone picks, it follows whatever is under strain.
     var by: Measure { let r = watch.reading; return picked ?? (r.freePercent > 15 && r.cpu >= 90 ? .cpu : r.freePercent > 15 && r.gpu >= 95 ? .gpu : .memory) }
@@ -148,21 +148,17 @@ struct Facts: Equatable {
         case .app(let n): if let a = app(n) { hover = nil; watch.look(at: a) }
         case .pause(let n): if let a = app(n), a.paused || a.can_pause { watch.toggle(a) }
         case .more: more.toggle()
-        case .ai:
-            hover = nil
-            cursor = .ai
-            if canExpand || wide {
-                wide.toggle()
-                expandedHere = wide
-                if !wide, let name = watch.open, !rows().contains(where: { $0.id == name }) { more = true }
-                if !watch.demo { Prefs.d.set(wide, forKey: "widePressure") }
-            } else {
-                ai.toggle()
-                day = false
-                key = false
-            }
-        case .agents: watch.openAgents(.health)
+        case .size:
+            guard canExpand || wide else { return }
+            hover = nil; cursor = .size
+            wide.toggle()
+            expandedHere = wide
+            if !wide, let name = watch.open, !rows().contains(where: { $0.id == name }) { more = true }
+            if !watch.demo { Prefs.d.set(wide, forKey: "widePressure") }
+        case .need(let id): if let n = watch.feed.needs.first(where: { $0.id == id }) { SessionDoor.open(n, watch); if !watch.demo { close() } }
+        case .allNeeds, .agents: watch.openAgents(.health)
         case .connections: watch.openAgents(.connections)
+        case .extra: extra.toggle()
         case .feedback: watch.feedback.beginAtMenu()
         case .update: watch.installUpdate()
         case .console: watch.openConsole()
@@ -262,26 +258,33 @@ struct Facts: Equatable {
     static func names(_ a: [String]) -> String { a.count > 2 ? "\(a.count) apps" : Words.list(a) }
     static func clock(_ d: Date) -> String { d.formatted(.dateTime.hour().minute()) }
 
+    // MARK: agents
+
+    var needsShown: [AgentNeed] { Array(watch.feed.needs.prefix(2)) }
+    /// Where the pressure of agents leads in the small menu: to the sessions, or to where they are connected. Nil when no AI is about, so nobody else is bothered with it.
+    var link: Spot? { !watch.feed.active.isEmpty || !watch.feed.limits.isEmpty ? .agents : watch.apps.contains { Privacy.isAI($0.name) } ? .connections : nil }
+
     // MARK: keyboard
 
     /// Where Tab goes, in order.
     func spots() -> [Spot] {
         var s: [Spot] = Offers.agent == nil ? [] : [.ask]
         if watch.alerts.contains(where: { if case .ask = $0.kind { return true }; return false }) { s += [.deny, .allow] }
-        if !ai { s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat] }
+        s += needsShown.map { .need($0.id) }
+        if watch.feed.needs.count > needsShown.count { s.append(.allNeeds) }
+        s += [.reading(.memory), .reading(.cpu), .reading(.gpu), .heat]
+        if !wide, let l = link { s.append(l) }
+        s += [.key, .kinds]
+        s += rows().map(\.spot)
+        if wide { s += [.connections, .agents] }
         for sense in Self.senses { s.append(.sense(sense)) }
         s.append(.who)
         if day { s.append(.access) }
-        if ai {
-            s += [.ai, .connections, .agents]
-        } else {
-            if !wide { s.append(.ai) }
-            s += [.key, .kinds]
-            s += rows().map(\.spot)
-            if wide { s += [.ai, .connections, .agents] }
-        }
         if watch.newer != nil { s.append(.update) }
-        s += [.feedback, .console, .snooze, .sound, .settings, .quit]
+        if extra { s += [.feedback, .sound, .quit] }
+        s += [.console, .snooze, .settings]
+        if canExpand || wide { s.append(.size) }
+        s.append(.extra)
         return s
     }
     /// True if the key meant something here.
@@ -289,14 +292,14 @@ struct Facts: Equatable {
         switch k {
         case .one: click(.reading(.memory)); case .two: click(.reading(.cpu)); case .three: click(.reading(.gpu))
         case .up, .down:
-            let l = ai ? [Spot.ai, .connections, .agents] : rows().map(\.spot); guard !l.isEmpty else { return true }
+            let l = rows().map(\.spot); guard !l.isEmpty else { return true }
             go(l[min(l.count - 1, max(0, cursor.flatMap { l.firstIndex(of: $0) }.map { $0 + (k == .down ? 1 : -1) } ?? (k == .down ? 0 : l.count - 1)))])
         case .tab: let l = spots(); go(l[((cursor.flatMap { l.firstIndex(of: $0) } ?? (back ? 0 : -1)) + (back ? -1 : 1) + l.count) % l.count])
         case .enter: guard let c = cursor else { return false }; click(c)
         case .space: guard let c = cursor else { return false }; if case .app(let n) = c { click(.pause(n)) } else { click(c) }
         case .more: guard let c = cursor, let v = anchors[c]?() else { return false }; v.pop()
         case .escape:
-            if ai || expandedHere { click(.ai) } else if hover != nil || key || day || watch.open != nil { point(at: nil); hover = nil; key = false; day = false; watch.open = nil } else { close() }
+            if expandedHere { click(.size) } else if hover != nil || extra || key || day || watch.open != nil { point(at: nil); hover = nil; extra = false; key = false; day = false; watch.open = nil } else { close() }
         default: return false
         }
         return true
@@ -316,9 +319,12 @@ struct Facts: Equatable {
         case .pause(let n): return (app(n)?.paused == true ? "Resume " : "Pause ") + n
         case .ask: return "Ask \(Offers.agent?.name ?? "")"; case .deny: return "Don\u{2019}t allow"; case .allow: for x in watch.alerts { if case .ask(let r) = x.kind { return r.verb == "pause" ? "Pause" : "Resume" } }; return "Allow"; case .access: return "Change access"; case .who: return accessTitle + ", " + sentence(shown)
         case .key: return key ? "Hide key" : "Key"; case .kinds: return grouped ? "One list" : "By kind"; case .more: return more ? "Show fewer" : "Show more"
-        case .ai: return wide ? "Small menu" : ai ? "Back to apps" : canExpand ? "Large menu with AI pressure" : "AI pressure"
-        case .connections: return "Open MCP connections"
-        case .agents: return "Open Agents overview"
+        case .size: return wide ? "Small menu" : "Large menu, with subscription and sessions"
+        case .need(let id): return watch.feed.needs.first { $0.id == id }.map { "Show \($0.name). \($0.words(watch.feed.now))" } ?? "Show"
+        case .allNeeds: return "Open every agent that needs you"
+        case .extra: return extra ? "Fewer choices" : "More choices"
+        case .connections: return "Open agent setup"
+        case .agents: return "Open agent sessions" + (wide ? "" : [watch.feed.fullest.map { ". Context, \($0.row.name), \(Int($0.value))% used" }, PlanLimit.tightest(watch.feed.limits, now: watch.feed.now).map { ". \($0.span.rawValue), \(Int($0.used))% used. \($0.words(watch.feed.now))" }].compactMap { $0 }.joined())
         case .feedback: return "Report an issue or suggest an idea"
         case .update: return "Install update and restart"
         case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .sound: return "Strings sound when you touch them, \(LineSound.on ? "on" : "off")"; case .settings: return "Settings"; case .quit: return "Quit"

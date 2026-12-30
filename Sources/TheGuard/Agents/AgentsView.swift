@@ -10,9 +10,12 @@ struct AgentDeeds {
     }
 }
 
-/// The console's Agents tab: turns, signals and the rubric.
+/// The console's Agents tab: the sessions, whose turn it is, what they run, and how they are set up.
 struct AgentsView: View {
-    enum Page: String { case connections = "Connections", turns = "Turns", signals = "Issues", rubric = "Rules", health = "Overview" }
+    enum Page: String { case health = "Sessions", turns = "Turns", workload = "Workload", connections = "Setup", signals = "Issues", rubric = "Rules"
+        /// Issues belong to the sessions, and the rules to the setup.
+        var tab: Page { self == .signals ? .health : self == .rubric ? .connections : self }
+    }
     @ObservedObject var watch: Watch
     @State var page = Page.health
     @State var explaining = false
@@ -31,7 +34,9 @@ struct AgentsView: View {
                 Spacer(minLength: 0)
                 if explaining { Button("Back") { explaining = false }.keyboardShortcut(.cancelAction).buttonStyle(PillButton()).tabbed { explaining = false } } else {
                     if page == .turns { Button("How turns work") { explaining = true }.buttonStyle(PlainWords()).tabbed { explaining = true } }
-                    Segments(options: pages.map { ($0, $0.rawValue) }, picked: $page, label: "Agents").focusable()
+                    if page == .signals { Button("Back to sessions") { page = .health }.buttonStyle(PlainWords()).tabbed { page = .health } }
+                    if page.tab == .connections { Button(page == .rubric ? "Back to setup" : "Rules") { page = page == .rubric ? .connections : .rubric }.buttonStyle(PlainWords()).tabbed { page = page == .rubric ? .connections : .rubric } }
+                    Segments(options: Self.pages.map { ($0, $0.rawValue) }, picked: Binding(get: { page.tab }, set: { page = $0 }), label: "Agents").focusable()
                         .onKeyPress(.leftArrow) { move(-1) }.onKeyPress(.rightArrow) { move(1) }.fixedSize()
                 }
             }.padding(.horizontal, 40).padding(.top, 26)
@@ -39,7 +44,8 @@ struct AgentsView: View {
                 if explaining { TakingTurns(size: g.size) } else {
                     switch page {
                     case .connections: ConnectionsView(watch: watch)
-                    case .health: HealthView(watch: watch, navigate: { page = $0 })
+                    case .health: SessionsView(watch: watch, navigate: { page = $0 })
+                    case .workload: WorkloadView(watch: watch)
                     case .turns: AgentTurns(state: s, total: total, size: g.size, deeds: d, picked: $picked)
                     case .signals: AgentSignals(state: s, total: total, size: g.size, deeds: d)
                     case .rubric: AgentRubric(state: s, size: g.size, deeds: d)
@@ -48,16 +54,22 @@ struct AgentsView: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-    private var pages: [Page] {
-        var result = [Page.health, .connections]
-        if page == .turns || !watch.agents.turns.isEmpty { result.append(.turns) }
-        if page == .signals || !watch.agents.signals.isEmpty { result.append(.signals) }
-        return result + [.rubric]
+    static let pages = [Page.health, .turns, .workload, .connections]
+    private func move(_ n: Int) -> KeyPress.Result { let i = Self.pages.firstIndex(of: page.tab)! + n; guard Self.pages.indices.contains(i) else { return .ignored }; page = Self.pages[i]; return .handled }
+    private func title(_ s: AgentsState) -> String {
+        if explaining { return "Taking turns" }
+        switch page {
+        case .health: let n = watch.feed.needs.count; return n > 0 ? AgentNeed.title(n) : "Agent sessions"
+        case .turns: return AgentWords.room(s)
+        case .workload: return "What agents are running"
+        case .connections: return "Connect your agents"
+        case .signals: return AgentWords.lookAt(AgentWords.shown(s).signals.count)
+        case .rubric: return "What counts as trouble"
+        }
     }
-    private func move(_ n: Int) -> KeyPress.Result { let i = pages.firstIndex(of: page)! + n; guard pages.indices.contains(i) else { return .ignored }; page = pages[i]; return .handled }
-    private func title(_ s: AgentsState) -> String { page == .connections ? "MCP connections" : page == .health ? "Agents on this Mac" : explaining ? "Taking turns" : page == .turns ? AgentWords.room(s) : page == .signals ? AgentWords.lookAt(AgentWords.shown(s).signals.count) : "What counts as trouble" }
     private func note(_ s: AgentsState) -> String {
-        if page == .connections { return "Local connections to TheGuard over stdio" }
+        if page == .connections { return "Session reports show context and limits. MCP lets agents take turns. Both stay on this Mac." }
+        if page == .workload { return "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you." }
         return page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."
     }
 }

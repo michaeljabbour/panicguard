@@ -21,20 +21,18 @@ import SwiftUI
 
     private func makeItem() {
         let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength); item = i
-        i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        i.button?.imagePosition = .imageOnly; i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
         saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
-        accessBadge = w.$access.combineLatest(w.$privacyWorks).map { access, works in
-            works ? MenuState.activeNames(access).count : 0
-        }.removeDuplicates().sink { [weak i] count in
-            i?.button?.imagePosition = count > 0 ? .imageLeading : .imageOnly
-            i?.button?.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-            i?.button?.title = count > 0 ? " " + String(count) : ""
-            i?.button?.setAccessibilityValue(count > 0 ? "Active apps, " + String(count) : "")
-        }
         let p = MarkPainter(i.button)
+        // Who waits for you and who is watching you are told apart by their own signs. See `BarSigns`.
+        let changes: [AnyPublisher<Void, Never>] = [w.$level.map { _ in }.eraseToAnyPublisher(), w.$access.map { _ in }.eraseToAnyPublisher(), w.$privacyWorks.map { _ in }.eraseToAnyPublisher(), w.feed.objectWillChange.map { _ in }.eraseToAnyPublisher()]
+        accessBadge = Publishers.MergeMany(changes).receive(on: DispatchQueue.main).map { [weak w] _ in MainActor.assumeIsolated { w.map(Self.signs) ?? BarSigns(signs: []) } }.removeDuplicates().sink { s in MainActor.assumeIsolated { p.show(s) } }
         icon = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { l, h, a in Mark.of(l, paused: !h.isEmpty, watched: a.contains { [.camera, .microphone, .screen].contains($0.uses) }) }.removeDuplicates().sink { p.show($0) }
+    }
+    static func signs(_ w: Watch) -> BarSigns {
+        BarSigns.of(w.level, needs: w.feed.needs.count, watching: w.privacyWorks ? MenuState.activeNames(w.access).count : 0, limit: w.feed.limits.map(\.used).max(), context: w.feed.fullest?.value)
     }
     /// A click opens the menu. A right-click has the few things worth reaching without it.
     @objc private func clicked() {
@@ -137,7 +135,7 @@ import SwiftUI
             self?.model?.agentRequest += 1
         }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
-        Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.reports) }
+        Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.history); self?.model?.historyPage = .crashes }
         Self.watch.restart = { [weak self] in self?.leaving.yes() }
         Self.watch.feedback.presentAtMenu = { [weak self] in self?.presentReport() }
         Self.watch.feedback.dismissMenu = { [weak self] in self?.dismissReport() }

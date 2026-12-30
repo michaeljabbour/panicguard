@@ -41,11 +41,12 @@ final class MCPConnectionTests: XCTestCase {
         menu.canExpand = true
         var destination: AgentsView.Page?
         watch.openAgents = { destination = $0 }
-        XCTAssertFalse(menu.spots().contains(.connections))
+        XCTAssertTrue(menu.spots().contains(.connections), "nothing reports yet, so the small menu says how to connect")
+        watch.feed.pretend(HealthRow.sample())
+        XCTAssertFalse(menu.spots().contains(.connections)); XCTAssertTrue(menu.spots().contains(.agents))
         XCTAssertEqual(menu.rows().count, 6)
-        menu.click(.ai)
+        menu.click(.size)
         XCTAssertTrue(menu.wide)
-        XCTAssertFalse(menu.ai)
         XCTAssertEqual(menu.rows().count, 10)
         XCTAssertTrue(menu.spots().contains(.connections))
         menu.click(.connections)
@@ -57,5 +58,15 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertFalse(menu.wide)
         XCTAssertTrue(menu.rows().contains { $0.id == "Mail" })
         XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3 × Resources")
+    }
+
+    func testAgentsThatWaitComeFirstAndAreCounted() throws {
+        let watch = StudioMenu.watch(.calm), menu = MenuState(watch); watch.feed.pretend(HealthRow.sample())
+        XCTAssertEqual(watch.feed.needs.map(\.name), ["theguard · Claude", "site · Codex", "notes · Amplifier"]); XCTAssertEqual(watch.feed.needs.map(\.kind), [.approval, .stall, .failures])
+        let spots = menu.spots(), first = try XCTUnwrap(spots.firstIndex(of: .need("317ef1"))); XCTAssertLessThan(first, try XCTUnwrap(spots.firstIndex(of: .reading(.memory)))); XCTAssertTrue(spots.contains(.allNeeds), "two are shown, and the rest are one click away")
+        XCTAssertEqual(AppDelegate.signs(watch).signs.map(\.text), ["3", "1"], "who waits, and who is listening")
+        XCTAssertEqual(watch.feed.limits.map { Int($0.used) }, [64, 38]); XCTAssertEqual(watch.feed.fullest?.row.id, "317ef1")
+        var page: AgentsView.Page?; watch.openAgents = { page = $0 }; menu.click(.need("317ef1")); XCTAssertEqual(page, .health, "without a program to bring forward, it opens Agents")
+        XCTAssertGreaterThan(AppDelegate.signs(watch).image(beside: Mark.well.image()).size.width, Mark.well.image().size.width); XCTAssertTrue(AppDelegate.signs(watch).image(beside: Mark.well.image()).isTemplate)
     }
 }

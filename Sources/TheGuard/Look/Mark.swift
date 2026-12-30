@@ -14,19 +14,39 @@ extension Mark {
     }
 }
 
+extension BarSigns {
+    static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+    /// The mark and its signs as one picture, so the menu bar colours all of it alike.
+    func image(beside mark: NSImage) -> NSImage {
+        guard !signs.isEmpty else { return mark }
+        let look = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium), h = max(16, mark.size.height)
+        let parts = signs.map { s in (NSImage(systemSymbolName: s.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(look), NSAttributedString(string: s.text, attributes: [.font: Self.font, .foregroundColor: NSColor.black])) }
+        let wide = parts.reduce(mark.size.width) { $0 + 6 + ($1.0?.size.width ?? 0) + 2 + ceil($1.1.size().width) }
+        let m = NSImage(size: NSSize(width: wide, height: h), flipped: false) { _ in
+            mark.draw(in: NSRect(x: 0, y: (h - mark.size.height) / 2, width: mark.size.width, height: mark.size.height)); var x = mark.size.width
+            for (i, t) in parts { x += 6
+                if let i { i.draw(in: NSRect(x: x, y: (h - i.size.height) / 2, width: i.size.width, height: i.size.height)); x += i.size.width }
+                x += 2; let s = t.size(); t.draw(at: NSPoint(x: x, y: (h - s.height) / 2)); x += ceil(s.width) }
+            return true
+        }
+        m.isTemplate = true; m.accessibilityDescription = mark.accessibilityDescription; return m
+    }
+}
+
 /// Keeps the mark in the menu bar right. It draws itself once, when TheGuard starts, and then only changes when something does.
 @MainActor final class MarkPainter {
     private weak var button: NSStatusBarButton?
-    private var mark = Mark.well, began: Date?, timer: Timer?
+    private var mark = Mark.well, signs = BarSigns(signs: []), began: Date?, timer: Timer?
     init(_ b: NSStatusBarButton?) {
         button = b; guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
         began = Date(); let t = Timer(timeInterval: 1 / 30, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.paint() } }; RunLoop.main.add(t, forMode: .common); timer = t
     }
+    func show(_ s: BarSigns) { signs = s; button?.setAccessibilityValue(s.says); paint() }
     func show(_ m: Mark) { mark = m; button?.setAccessibilityLabel("TheGuard, " + m.says); paint() }
     private func paint() {
         let p = min(1, began.map { Date().timeIntervalSince($0) / 1.3 } ?? 1)
         if p >= 1 { timer?.invalidate(); timer = nil; began = nil }
-        button?.image = mark.image(p)
+        button?.image = signs.image(beside: mark.image(p))
     }
 }
 
