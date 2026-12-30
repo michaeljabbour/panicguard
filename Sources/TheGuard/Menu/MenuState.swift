@@ -160,7 +160,7 @@ struct Facts: Equatable {
         case .connections: watch.openAgents(.connections)
         case .extra: extra.toggle()
         case .feedback: watch.feedback.beginAtMenu()
-        case .update: watch.installUpdate()
+        case .update: watch.updateFromMenu()
         case .console: watch.openConsole()
         case .snooze: watch.snooze(!snoozed)
         case .sound: LineSound.turn(!LineSound.on); objectWillChange.send()
@@ -262,6 +262,8 @@ struct Facts: Equatable {
 
     var needsShown: [AgentNeed] { Array(watch.feed.needs.prefix(2)) }
     /// Where the pressure of agents leads in the small menu: to the sessions, or to where they are connected. Nil when no AI is about, so nobody else is bothered with it.
+    /// Whether the rarely needed things have to hold the way to the setup, because nothing else here does.
+    var linksSetup: Bool { !wide && link != .connections }
     var link: Spot? { !watch.feed.active.isEmpty || !watch.feed.limits.isEmpty ? .agents : watch.apps.contains { Privacy.isAI($0.name) } ? .connections : nil }
 
     // MARK: keyboard
@@ -281,7 +283,11 @@ struct Facts: Equatable {
         s.append(.who)
         if day { s.append(.access) }
         if watch.newer != nil { s.append(.update) }
-        if extra { s += [.feedback, .sound, .quit] }
+        if extra {
+            if linksSetup { s.append(.connections) }
+            if watch.newer == nil { s.append(.update) }
+            s += [.feedback, .sound, .quit]
+        }
         s += [.console, .snooze, .settings]
         if canExpand || wide { s.append(.size) }
         s.append(.extra)
@@ -323,10 +329,10 @@ struct Facts: Equatable {
         case .need(let id): return watch.feed.needs.first { $0.id == id }.map { "Show \($0.name). \($0.words(watch.feed.now))" } ?? "Show"
         case .allNeeds: return "Open every agent that needs you"
         case .extra: return extra ? "Fewer choices" : "More choices"
-        case .connections: return "Open agent setup"
-        case .agents: return "Open agent sessions" + (wide ? "" : [watch.feed.fullest.map { ". Context, \($0.row.name), \(Int($0.value))% used" }, PlanLimit.tightest(watch.feed.limits, now: watch.feed.now).map { ". \($0.span.rawValue), \(Int($0.used))% used. \($0.words(watch.feed.now))" }].compactMap { $0 }.joined())
+        case .connections: return "Open agent connections and AI sources"
+        case .agents: return "Open agent sessions" + (wide ? "" : [watch.feed.fullest.map { ". Context, \($0.row.name), \(Int($0.value))% used" }, PlanLimit.tightest(watch.feed.limits, now: watch.feed.now).map { ". \($0.title), \(Int($0.used))% used. \($0.words(watch.feed.now))" }].compactMap { $0 }.joined())
         case .feedback: return "Report an issue or suggest an idea"
-        case .update: return "Install update and restart"
+        case .update: return watch.updateTitle
         case .console: return "Console"; case .snooze: return snoozed ? "Unsnooze" : "Snooze"; case .sound: return "Strings sound when you touch them, \(LineSound.on ? "on" : "off")"; case .settings: return "Settings"; case .quit: return "Quit"
         }
     }

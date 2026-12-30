@@ -22,16 +22,42 @@ import TheGuardCore
     var expectedHelpers = Set<UInt64>()
     @Published var agents = AgentsState()
     let feed = Feed()
+    let resources = Resources()
     var turns: TurnTaking?                          // set in start(), so demos have none
     @Published var installing = false
+    @Published var downloadPercent = 0
+    @Published private(set) var checkingVersion = false
+    @Published private(set) var checkedVersion: Updates.Answer?
+    var updateTitle: String {
+        if installing {
+            if downloadPercent >= 100 { return "Verifying…" }
+            return downloadPercent == 0 ? "Downloading…" : "Downloading \(downloadPercent)%"
+        }
+        if let newer { return "Install " + newer + " and restart" }
+        if checkingVersion { return "Checking…" }
+        if checkedVersion == .unknown { return "Retry update check" }
+        if checkedVersion == .current { return "Up to date" }
+        return "Check for updates"
+    }
+    func updateFromMenu() {
+        guard !demo, !checkingVersion, !installing else { return }
+        if newer != nil { installUpdate() }
+        else { Task { _ = await checkForUpdates() } }
+    }
     var restart: () -> Void = {}
     func installUpdate() {
         guard !demo, !installing, let version = newer else { return }
+        downloadPercent = 0
         installing = true
         Task {
             do {
                 let app = Bundle.main.bundleURL
-                let candidate = try await MacRelease.prepare(version: version, mine: Self.version, app: app)
+                let candidate = try await MacRelease.prepare(version: version, mine: Self.version, app: app) { [self] percent in
+                    Task { @MainActor in
+                        guard self.installing, self.downloadPercent < percent else { return }
+                        self.downloadPercent = percent
+                    }
+                }
                 try MacRelease.replace(app, with: candidate)
                 restart()
             } catch {
@@ -72,6 +98,7 @@ import TheGuardCore
 
     let demo: Bool
     let folder: URL
+    var openAgentSettings: () -> Void = {}
     var openAgents: (AgentsView.Page) -> Void = { _ in }
     var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
@@ -98,7 +125,7 @@ import TheGuardCore
 
     /// A test copy that may skip the first ten minutes of asking. See `Place.knowsUse`.
     var knowsUse = Place.knowsUse()
-    init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder }
+    init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder; feed.follow(resources) }
 
     func start() {
         guard !demo else { return }
@@ -174,11 +201,15 @@ import TheGuardCore
     }
     private func checkIfDue() async {
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
-        _ = await checkForUpdates()
+        _ = await checkForUpdates(showResult: false)
     }
-    func checkForUpdates() async -> Updates.Answer {
+    func checkForUpdates(showResult: Bool = true) async -> Updates.Answer {
+        guard !demo, !checkingVersion else { return checkedVersion ?? .unknown }
+        checkingVersion = true
+        defer { checkingVersion = false }
         Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastVersionCheck")
         let answer = await Updates.check(Self.version)
+        checkedVersion = showResult ? answer : nil
         if case .newer(let v) = answer { newer = v } else if answer == .current { newer = nil }
         Prefs.d.set(newer, forKey: "availableVersion")
         return answer

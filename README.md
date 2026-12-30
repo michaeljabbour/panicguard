@@ -9,13 +9,13 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 - **It keeps a runaway app from taking the computer down.** It names the app in plain words, and pauses it when memory is nearly gone. Pausing can be undone.
 - **It tells you who's watching.** You're told when an app uses your camera, microphone or screen, with AI apps marked.
 - **It makes AI agents take turns.** They claim memory before heavy work instead of all starting at once.
-- **It keeps to itself.** No account, no permissions on a Mac, and nothing about you leaves the computer unless you send it. [What it keeps and what it asks the internet](docs/PRIVACY.md).
+- **It keeps to itself.** No TheGuard account. Monitoring is local. Optional subscription refreshes use your signed-in provider tools. [What it keeps and what it asks the internet](docs/PRIVACY.md).
 
 ## Release status
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
-**0.6.1**, not yet released, starts the menu and console with the agents that need you, then context and subscription limits. It also adds History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [See what changed](CHANGELOG.md).
+**0.6.1**, not yet released, starts the menu and console with the agents that need you, then context and subscription limits. It also adds History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
 
 **0.5.4** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 

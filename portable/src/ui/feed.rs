@@ -2,13 +2,13 @@
 use super::{finish::{medium, regular}, *};
 use crate::insight::{self, Live, Need};
 
-#[derive(Default)] pub struct Feed { pub live: Vec<Live>, pub now: u64, read: Option<std::time::Instant> }
+#[derive(Default)] pub struct Feed { pub live: Vec<Live>, pub limits: Vec<insight::Limit>, pub now: u64, read: Option<std::time::Instant> }
 
 impl Ui {
     /// Reads the reports again every few seconds, while a window that shows them is open.
     pub fn hear(&mut self) {
         let now = if self.v.time > 0 { self.v.time } else { crate::now() };
-        if self.feed.read.is_none_or(|t| t.elapsed().as_secs() >= 4) { self.feed.read = Some(std::time::Instant::now()); self.feed.live = insight::live(&self.act.reported(), now) } self.feed.now = now;
+        if self.feed.read.is_none_or(|t| t.elapsed().as_secs() >= 4) { self.feed.read = Some(std::time::Instant::now()); self.feed.live = insight::live(&self.act.reported(), now); self.feed.limits = crate::budgets::limits(&self.act.allowances(), now) } self.feed.now = now;
     }
 
     // ---- parts that follow one another down a column
@@ -57,7 +57,7 @@ impl Ui {
         match l.context { Some(v) => self.meter(ui, &l.name, v, &format!("{v:.0}% used"), &l.status, None, false), None => { self.pair(ui, &l.name, "", false); self.words(ui, &format!("{}. Context not reported", l.status), regular(11.5), self.c.quiet) } } ui.add_space(6.0)
     }
     pub fn subscription(&self, ui: &mut Egui, brief: bool) {
-        self.titled(ui, "Subscription", ""); let now = self.feed.now; let all = insight::limits(&self.feed.live, now); if all.is_empty() { self.words(ui, "No limit reported. Claude Code reports it on Pro, Max and Ultra plans, after its first answer.", regular(12.0), self.c.quiet) }
-        for l in all { if brief { let used = format!("{:.0}%", l.used); self.meter(ui, l.title(), l.used, &l.resets.map_or(used.clone(), |r| format!("{used}, resets in {}", insight::span(r.saturating_sub(now)))), "", l.elapsed(now), l.ahead(now)); ui.add_space(5.0); continue } self.meter(ui, &format!("{} \u{b7} {}", l.source, l.title()), l.used, &format!("{:.0}% used", l.used), &l.words(now), l.elapsed(now), l.ahead(now)); ui.add_space(6.0) }
+        self.titled(ui, "Subscription", ""); let now = self.feed.now; let all = insight::latest(self.feed.limits.clone(), now); if all.is_empty() { self.words(ui, "No limit reported. docs/USAGE.md says how to connect a provider.", regular(12.0), self.c.quiet) }
+        for l in all { if brief { let used = format!("{:.0}%", l.used); self.meter(ui, &format!("{} {}", l.source, l.title().trim_end_matches(" limit").to_lowercase()), l.used, &l.resets.map_or(used.clone(), |r| format!("{used}, {} left", insight::span(r.saturating_sub(now)))), "", l.elapsed(now), l.ahead(now)); ui.add_space(5.0); continue } self.meter(ui, &format!("{} \u{b7} {}", l.source, l.title()), l.used, &format!("{:.0}% used", l.used), &l.words(now), l.elapsed(now), l.ahead(now)); ui.add_space(6.0) }
     }
 }

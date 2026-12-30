@@ -153,9 +153,12 @@ impl Book {
         if over { return json!({"answer": "use_less", "claim": id, "mb": w.claim.mb, "within_seconds": 10}) }
         json!({"answer": "go", "claim": id, "mb": w.claim.mb, "price": w.price, "renew_within_seconds": LAPSE})
     }
-    pub fn release(&mut self, k: Key, id: u32, now: u64) -> Value {
+    #[cfg(test)]
+    pub fn release(&mut self, k: Key, id: u32, now: u64) -> Value { self.finish(k, id, now, None) }
+    pub fn finish(&mut self, k: Key, id: u32, now: u64, outcome: Option<&str>) -> Value {
+        let label = match outcome { Some("failed") => "reported failure", Some("cancelled") => "reported cancellation", Some("succeeded") => "reported success", _ => "released its claim" };
         self.spoke(k); let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "none", "status": "invalid", "message": "That claim has already ended, or was never yours."}) };
-        let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} finished.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); a.holds.remove(&Why::Signal("over".into())); } json!({"answer": "released", "claim": id})
+        let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} {label}.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); a.holds.remove(&Why::Signal("over".into())); } json!({"answer": "released", "claim": id})
     }
     pub fn runs(&self, k: Key) -> bool { self.work.iter().any(|w| w.granted.is_some() && w.claim.owner(k)) }
     /// It asked again to pause something the person had resumed.
@@ -298,7 +301,7 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     #[test] fn claim_renew_release() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(5_000, 10), 0); assert_eq!((a(&r), &r["mb"], &r["price"], &r["renew_within_seconds"]), ("go", &json!(5000), &json!(0), &json!(90)));
         let w = b.claim(y, &q(5_000, 90), 1); assert_eq!(a(&w), "wait"); assert_eq!(w["about_seconds"], 59); assert!(w["behind"].is_null()); assert_eq!(a(&b.claim(y, &q(14_000, 90), 1)), "too_big");
-        assert_eq!(a(&b.renew(x, id(&r), 30)), "go"); assert_eq!(a(&b.renew(y, id(&r), 30)), "stop", "not its claim"); assert_eq!(a(&b.release(y, id(&r), 30)), "none"); assert_eq!(a(&b.release(x, id(&r), 40)), "released"); assert_eq!(a(&b.renew(y, id(&w), 41)), "go"); assert!(has(&b, "Codex finished."));
+        assert_eq!(a(&b.renew(x, id(&r), 30)), "go"); assert_eq!(a(&b.renew(y, id(&r), 30)), "stop", "not its claim"); assert_eq!(a(&b.release(y, id(&r), 30)), "none"); assert_eq!(a(&b.release(x, id(&r), 40)), "released"); assert_eq!(a(&b.renew(y, id(&w), 41)), "go"); assert!(has(&b, "Codex released its claim."));
     }
     #[test] fn a_claim_not_renewed_ends() {
         let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(5_000, 0), 0); tick(&mut b, 89, |_| (500, 0)); assert!(b.runs(x)); tick(&mut b, 90, |_| (500, 0)); assert!(!b.runs(x)); assert!(!b.agents[&x].holds.is_empty() && has(&b, "Codex stopped answering, so its claim ended."));

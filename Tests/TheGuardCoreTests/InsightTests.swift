@@ -6,17 +6,26 @@ final class InsightTests: XCTestCase {
     let t = 1_800_000_000
 
     func testTheNewestReportOfALimitStands() {
-        func l(_ span: PlanLimit.Span, _ used: Double, _ resets: Int?, _ seen: Int) -> PlanLimit { PlanLimit(source: "Claude", span: span, used: used, resets: resets, seen: seen) }
-        let x = PlanLimit.latest([l(.five, 40, t + 3600, t - 900), l(.five, 64, t + 3600, t - 10), l(.week, 30, t + 86_400, t - 50)], now: t)
+        func l(_ minutes: Int, _ used: Double, _ resets: Int?, _ seen: Int) -> PlanLimit { PlanLimit(source: "Claude", minutes: minutes, used: used, resets: resets, seen: seen) }
+        let x = PlanLimit.latest([l(300, 40, t + 3600, t - 900), l(300, 64, t + 3600, t - 10), l(10_080, 30, t + 86_400, t - 50)], now: t)
         XCTAssertEqual(x.map(\.used), [64, 30]); XCTAssertEqual(PlanLimit.tightest(x, now: t)?.used, 64)
-        XCTAssertEqual(PlanLimit.latest([l(.five, 99, t - 1, t - 20)], now: t), [], "it has started again since, and nothing is known about the new one")
-        XCTAssertEqual(PlanLimit.latest([l(.five, 99, nil, t - 1000)], now: t), []); XCTAssertEqual(PlanLimit.latest([l(.five, 99, t + 90 * 86_400, t)], now: t), [], "that can't be a time it resets")
+        XCTAssertEqual(PlanLimit.latest([l(300, 99, t - 1, t - 20)], now: t), [], "it has started again since, and nothing is known about the new one")
+        XCTAssertEqual(PlanLimit.latest([l(300, 99, nil, t - 4000)], now: t), []); XCTAssertEqual(PlanLimit.latest([l(300, 99, t + 90 * 86_400, t)], now: t), [], "that can't be a time it resets")
+    }
+    func testAllowancesBecomeLimits() throws {
+        func a(_ more: String) throws -> Allowance { try JSONDecoder().decode(Allowance.self, from: Data(#"{"provider":"Codex","slot":"work","bucket":"spark","seen":\#(t),\#(more)}"#.utf8)) }
+        let l = try XCTUnwrap(PlanLimit(a(#""minutes":10080,"remaining":20,"reset":\#(t + 400_000),"history":[[\#(t - 1200),30],[\#(t - 2400),40]]"#)))
+        XCTAssertEqual(l.source, "Codex · work · spark"); XCTAssertEqual(l.title, "Weekly limit"); XCTAssertEqual(l.used, 80); XCTAssertEqual(l.runsOut, t + 2400)
+        XCTAssertEqual(l.words(t), "Resets in 4 days, may run out in 40 min"); XCTAssertTrue(l.ahead(t))
+        XCTAssertNil(PlanLimit(try a(#""minutes":0,"spent":4,"history":[]"#)), "credits have no end to measure against")
+        let open = try XCTUnwrap(PlanLimit(a(#""minutes":0,"remaining":70,"reset":\#(t + 9_000_000),"history":[]"#)))
+        XCTAssertEqual(PlanLimit.latest([open], now: t), [open]); XCTAssertEqual(open.title, "Current limit"); XCTAssertNil(open.elapsed(t)); XCTAssertFalse(open.ahead(t))
     }
     func testALimitUsedFasterThanItsTimeSaysSo() {
-        let l = PlanLimit(source: "Claude", span: .five, used: 64, resets: t + 9000, seen: t)       // half its time has gone
+        let l = PlanLimit(source: "Claude", minutes: 300, used: 64, resets: t + 9000, seen: t)       // half its time has gone
         XCTAssertEqual(l.elapsed(t)!, 0.5, accuracy: 0.001); XCTAssertTrue(l.ahead(t)); XCTAssertEqual(l.words(t), "Resets in 2 h 30 min, going faster than the time")
         var calm = l; calm.used = 55; XCTAssertFalse(calm.ahead(t)); calm.resets = nil; XCTAssertFalse(calm.ahead(t)); XCTAssertEqual(calm.words(t), "Reset time not reported")
-        let week = PlanLimit(source: "Claude", span: .week, used: 70, resets: t + 86_400, seen: t); XCTAssertEqual(PlanLimit.tightest([l, week], now: t), l, "the one that runs out first")
+        let week = PlanLimit(source: "Claude", minutes: 10_080, used: 70, resets: t + 86_400, seen: t); XCTAssertEqual(PlanLimit.tightest([l, week], now: t), l, "the one that runs out first")
     }
     func testWhoWaitedLongestComesFirst() {
         let q = AgentNeed.queue([.init(id: "a", name: "a", kind: .failures, since: t - 900), .init(id: "b", name: "b", kind: .approval, since: t - 60), .init(id: "c", name: "c", kind: .approval, since: t - 600)])

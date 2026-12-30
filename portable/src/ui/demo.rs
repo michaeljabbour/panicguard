@@ -99,8 +99,9 @@ impl Act for Demo {
             let mut x = vec![Note { k: Some(400_000 + k * 1700), u: Some(60_000 + k * 90), w: Some(200_000), c: Some(30 + k * 45 / 1000), mb: Some(700 + k * 5), ..note("317ef19c02aa4d10", "Claude", "tool") }, Note { q: 540, u: Some(48_000), mb: Some(1300), o: 1, ..note("523c1c77b0e94f31", "Codex", "approval") }];
             if t >= half { x.push(Note { k: Some(90_000), mb: Some(1300), o: 1, ..note("9be0215d6c3f8a44", "Codex", "working") }) } Moment { t, x } }).collect()
     }
+    fn allowances(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); [("Claude", 300, 36, 8040), ("Claude", 10_080, 62, 259_200), ("Codex", 10_080, 78, 345_600)].iter().map(|(p, m, left, r)| serde_json::json!({"provider": p, "slot": "default", "bucket": p.to_lowercase(), "minutes": m, "remaining": left, "reset": t + r, "seen": t - 8, "history": []})).collect() }
     fn reported(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); vec![
-        serde_json::json!({"id": "317ef1", "source": "Claude", "folder": "theguard", "state": "approval", "progress": t - 340, "since": t - 340, "seen": t - 8, "percent": 81, "used": 130_000, "window": 200_000, "quota": 64, "quota_resets": t + 8040, "week": 38, "week_resets": t + 259_200, "quota_seen": t - 8}),
+        serde_json::json!({"id": "317ef1", "source": "Claude", "folder": "theguard", "state": "approval", "progress": t - 340, "since": t - 340, "seen": t - 8, "percent": 81, "used": 130_000, "window": 200_000}),
         serde_json::json!({"id": "523c1c", "source": "Codex", "folder": "site", "used": 48_000, "window": 272_000, "state": "tool", "progress": t - 40, "seen": t - 30, "started": t - 660}),
         serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4})] }
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> {

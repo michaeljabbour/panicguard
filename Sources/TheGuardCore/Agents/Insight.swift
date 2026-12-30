@@ -3,35 +3,49 @@ import Foundation
 // What the reports of agent sessions add up to. No drawing and no reading of the computer here, so every rule can be tested.
 // The same rules are in `portable/src/insight.rs`.
 
-/// One limit of a subscription, as the client last reported it.
+/// One limit of a subscription, as its provider last reported it.
 public struct PlanLimit: Equatable, Identifiable, Sendable {
-    public enum Span: String, Sendable {
-        case five = "5-hour limit", week = "Weekly limit"
-        public var seconds: Int { self == .five ? 5 * 3600 : 7 * 86_400 }
-    }
-    public var id: String { source + span.rawValue }
-    public var source: String, span: Span, used: Double, resets: Int?, seen: Int
-    public init(source: String, span: Span, used: Double, resets: Int?, seen: Int) { self.source = source; self.span = span; self.used = used; self.resets = resets; self.seen = seen }
+    /// What it belongs to: "Claude", or "Codex · work · spark" when an account or a group of models has a limit of its own.
+    public var source: String
+    /// How long the limit runs before it starts again. 0 when the provider didn't say.
+    public var minutes: Int
+    public var used: Double, resets: Int?, seen: Int
+    /// When it would be used up at the rate of the last readings, if that is before it starts again.
+    public var runsOut: Int?
+    public var id: String { "\(source)/\(minutes)" }
+    public init(source: String, minutes: Int, used: Double, resets: Int?, seen: Int, runsOut: Int? = nil) { self.source = source; self.minutes = minutes; self.used = used; self.resets = resets; self.seen = seen; self.runsOut = runsOut }
 
+    public var title: String {
+        switch minutes {
+        case 0: return "Current limit"
+        case 300: return "5-hour limit"
+        case 1440: return "Daily limit"
+        case 10_080: return "Weekly limit"
+        case 40_320...44_640: return "Monthly limit"
+        default: return "\(Insight.span(minutes * 60)) limit"
+        }
+    }
     /// A limit belongs to the account, so the newest report stands for every session. One that has started again since is dropped, because nothing is known about the new one.
     public static func latest(_ all: [PlanLimit], now: Int) -> [PlanLimit] {
         var best: [String: PlanLimit] = [:]
-        for l in all where l.used.isFinite && l.used >= 0 && l.seen <= now + 60 {
-            if let r = l.resets { guard r > now, r <= now + l.span.seconds + 3600 else { continue } } else if now - l.seen > 900 { continue }
+        for l in all where l.used.isFinite && l.used >= 0 && l.minutes >= 0 && l.seen <= now + 60 {
+            if let r = l.resets { guard r > now, l.minutes == 0 || r <= now + l.minutes * 60 + 3600 else { continue } } else if now - l.seen > 3600 { continue }
             if best[l.id].map({ $0.seen < l.seen }) ?? true { best[l.id] = l }
         }
-        return best.values.sorted { ($0.source, $0.span.seconds) < ($1.source, $1.span.seconds) }
+        return best.values.sorted { ($0.source, $0.minutes) < ($1.source, $1.minutes) }
     }
     /// The one that runs out first at this rate, or failing that the fuller one.
     public static func tightest(_ all: [PlanLimit], now: Int) -> PlanLimit? { all.max { $0.strain(now) < $1.strain(now) } }
     private func strain(_ now: Int) -> Double { used + (ahead(now) ? 25 : 0) }
-    /// How much of its time has gone, 0 to 1. Nil when the client didn't say when it starts again.
-    public func elapsed(_ now: Int) -> Double? { resets.map { min(1, max(0, 1 - Double($0 - now) / Double(span.seconds))) } }
+    /// How much of its time has gone, 0 to 1. Nil when the provider didn't say when it starts again, or how long it runs.
+    public func elapsed(_ now: Int) -> Double? { minutes == 0 ? nil : resets.map { min(1, max(0, 1 - Double($0 - now) / Double(minutes * 60))) } }
     /// Used faster than its time is passing, by enough to matter.
-    public func ahead(_ now: Int) -> Bool { elapsed(now).map { used >= 25 && used > $0 * 100 + 10 } ?? false }
+    public func ahead(_ now: Int) -> Bool { runsOut.map { $0 > now } ?? false || elapsed(now).map { used >= 25 && used > $0 * 100 + 10 } ?? false }
     public func words(_ now: Int) -> String {
-        guard let resets else { return "Reset time not reported" }
-        return "Resets in \(Insight.span(resets - now))" + (ahead(now) ? ", going faster than the time" : "")
+        let old = now - seen > 3600 ? ", reported \(Insight.span(now - seen)) ago" : ""
+        guard let resets else { return "Reset time not reported" + old }
+        let pace = runsOut.map { $0 > now ? ", may run out in \(Insight.span($0 - now))" : "" } ?? ""
+        return "Resets in \(Insight.span(resets - now))" + (!pace.isEmpty ? pace : ahead(now) ? ", going faster than the time" : "") + old
     }
 }
 

@@ -6,6 +6,7 @@ import TheGuardCore
 struct MCPConnection: Equatable {
     let name: String
     let scope: String
+    var phase = "Connected"
 
     static func client(_ raw: String) -> String {
         switch raw.lowercased() {
@@ -13,6 +14,7 @@ struct MCPConnection: Equatable {
         case "claude-code", "claude code": return "Claude Code"
         case "claude-desktop", "claude desktop": return "Claude Desktop"
         case "amplifier": return "Amplifier"
+        case "antigravity", "antigravity ide", "antigravity-ide", "antigravity-cli", "google antigravity", "agy": return "Antigravity"
         case "gemini-cli", "gemini cli": return "Gemini CLI"
         case "qwen-code", "qwen code": return "Qwen Code"
         case "cursor", "cursor-vscode": return "Cursor"
@@ -24,7 +26,7 @@ struct MCPConnection: Equatable {
 
     static var directory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("theguard-mcp", isDirectory: true) }
 
-    /// Empty, owner-only files in the user's temporary directory. A process
+    /// Owner-only markers contain at most the last renewal time. A process
     /// killed before EOF cannot leave a live session, even if its PID is reused.
     func mark(in folder: URL = directory) -> URL? {
         let pid = getpid(), started = Processes.startTime(pid)
@@ -56,7 +58,45 @@ struct MCPConnection: Equatable {
                 if current != 0 || (kill(pid, 0) != 0 && errno == ESRCH) { unlink(folder.appendingPathComponent(file).path) }
                 return nil
             }
-            return Self(name: parts[2], scope: parts[3])
+            var connection = Self(name: parts[2], scope: parts[3])
+            let url = folder.appendingPathComponent(file)
+            if let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+               info.isRegularFile == true, info.isSymbolicLink == false, (info.fileSize ?? 20) <= 12,
+               let value = try? String(contentsOf: url, encoding: .utf8), let stamp = Int(value) {
+                let now = Int(Date().timeIntervalSince1970)
+                connection.phase = (now-89...now).contains(stamp) ? "Coordinating" : "Participating"
+            }
+            return connection
         }.sorted { ($0.name, $0.scope) < ($1.name, $1.scope) }
+    }
+}
+
+/// Evidence belongs to this stdio process alone. Keep no arguments or reasons.
+struct MCPActivity {
+    var participating = false
+    var renewed = [UInt32: Int]()
+
+    mutating func observe(_ response: String, renewing: Bool, marker: URL, now: Int) {
+        struct Envelope: Decodable {
+            struct Result: Decodable {
+                struct Item: Decodable { let text: String }
+                let content: [Item]
+            }
+            let result: Result
+        }
+        guard let text = (try? JSONDecoder().decode(Envelope.self, from: Data(response.utf8)))?.result.content.first?.text,
+              let reply = try? JSONDecoder().decode(TurnReply.self, from: Data(text.utf8)),
+              let id = reply.claim else { return }
+        renewed = renewed.filter { $0.value == 0 || $0.value > now - 90 }
+        switch reply.answer {
+        case "go", "wait", "use_less":
+            participating = true
+            if renewed.count < 256 || renewed[id] != nil { renewed[id] = renewing ? now : 0 }
+        case "released", "stop": renewed[id] = nil
+        default: return
+        }
+        guard participating else { return }
+        let stamp = renewed.values.max() ?? 0
+        try? Data(String(stamp).utf8).write(to: marker, options: .atomic)
     }
 }

@@ -20,22 +20,24 @@ fn capital(s: String) -> String { let mut c = s.chars(); c.next().map_or(String:
 
 // ---- the subscription
 
-/// One limit of a subscription, as the client last reported it.
-#[derive(Clone, Debug, PartialEq)] pub struct Limit { pub source: String, pub week: bool, pub used: f64, pub resets: Option<u64>, pub seen: u64 }
+/// One limit of a subscription, as its provider last reported it. `source` is "Claude", or "Codex · work · spark" when an account or a group of models has a limit of its own. `minutes` is 0 when the provider didn't say how long it runs.
+#[derive(Clone, Debug, PartialEq)] pub struct Limit { pub source: String, pub minutes: u64, pub used: f64, pub resets: Option<u64>, pub seen: u64, pub runs_out: Option<u64> }
 impl Limit {
-    pub fn title(&self) -> &'static str { if self.week { "Weekly limit" } else { "5-hour limit" } }
-    fn seconds(&self) -> u64 { if self.week { 7 * 86_400 } else { 5 * 3600 } }
-    /// How much of its time has gone, 0 to 1. None when the client didn't say when it starts again.
-    pub fn elapsed(&self, now: u64) -> Option<f64> { self.resets.map(|r| (1.0 - (r as f64 - now as f64) / self.seconds() as f64).clamp(0.0, 1.0)) }
+    pub fn title(&self) -> String { match self.minutes { 0 => "Current limit".into(), 300 => "5-hour limit".into(), 1440 => "Daily limit".into(), 10_080 => "Weekly limit".into(), 40_320..=44_640 => "Monthly limit".into(), m => format!("{} limit", span(m * 60)) } }
+    /// How much of its time has gone, 0 to 1. None when the provider didn't say when it starts again, or how long it runs.
+    pub fn elapsed(&self, now: u64) -> Option<f64> { if self.minutes == 0 { return None } self.resets.map(|r| (1.0 - (r as f64 - now as f64) / (self.minutes * 60) as f64).clamp(0.0, 1.0)) }
     /// Used faster than its time is passing, by enough to matter.
-    pub fn ahead(&self, now: u64) -> bool { self.elapsed(now).is_some_and(|e| self.used >= 25.0 && self.used > e * 100.0 + 10.0) }
-    pub fn words(&self, now: u64) -> String { self.resets.map_or("Reset time not reported".into(), |r| format!("Resets in {}{}", span(r.saturating_sub(now)), if self.ahead(now) { ", going faster than the time" } else { "" })) }
+    pub fn ahead(&self, now: u64) -> bool { self.runs_out.is_some_and(|t| t > now) || self.elapsed(now).is_some_and(|e| self.used >= 25.0 && self.used > e * 100.0 + 10.0) }
+    pub fn words(&self, now: u64) -> String {
+        let age = now.saturating_sub(self.seen); let old = if age > 3600 { format!(", reported {} ago", span(age)) } else { String::new() }; let Some(r) = self.resets else { return format!("Reset time not reported{old}") };
+        let pace = match self.runs_out.filter(|t| *t > now) { Some(t) => format!(", may run out in {}", span(t - now)), None if self.ahead(now) => ", going faster than the time".into(), None => String::new() }; format!("Resets in {}{pace}{old}", span(r.saturating_sub(now)))
+    }
 }
 /// A limit belongs to the account, so the newest report stands for every session. One that has started again since is dropped, because nothing is known about the new one.
 pub fn latest(all: Vec<Limit>, now: u64) -> Vec<Limit> {
-    let mut best: BTreeMap<(String, bool), Limit> = BTreeMap::new();
-    for l in all { if !l.used.is_finite() || l.used < 0.0 || l.seen > now + 60 { continue } if match l.resets { Some(r) => r <= now || r > now + l.seconds() + 3600, None => now.saturating_sub(l.seen) > 900 } { continue }
-        let k = (l.source.clone(), l.week); if best.get(&k).is_none_or(|b| b.seen < l.seen) { best.insert(k, l); } }
+    let mut best: BTreeMap<(String, u64), Limit> = BTreeMap::new();
+    for l in all { if !l.used.is_finite() || l.used < 0.0 || l.seen > now + 60 { continue } if match l.resets { Some(r) => r <= now || l.minutes > 0 && r > now + l.minutes * 60 + 3600, None => now.saturating_sub(l.seen) > 3600 } { continue }
+        let k = (l.source.clone(), l.minutes); if best.get(&k).is_none_or(|b| b.seen < l.seen) { best.insert(k, l); } }
     best.into_values().collect()
 }
 
@@ -43,7 +45,7 @@ pub fn latest(all: Vec<Limit>, now: u64) -> Vec<Limit> {
 
 const RUNTIMES: [&str; 2] = ["Ollama", "llama.cpp"];
 /// What one session last reported. Any program of this person's can write that file, so nothing in it is taken on trust.
-#[derive(Clone, Debug, PartialEq)] pub struct Live { pub id: String, pub source: String, pub name: String, pub state: String, pub status: String, pub seen: u64, progress: u64, since: Option<u64>, pub pid: Option<u32>, pub told: u64, pub context: Option<f64>, pub detail: String, limits: Vec<Limit> }
+#[derive(Clone, Debug, PartialEq)] pub struct Live { pub id: String, pub source: String, pub name: String, pub state: String, pub status: String, pub seen: u64, progress: u64, since: Option<u64>, pub pid: Option<u32>, pub told: u64, pub context: Option<f64>, pub detail: String }
 pub fn live(rows: &[Value], now: u64) -> Vec<Live> {
     let mut out: Vec<Live> = rows.iter().filter_map(|v| {
         let source = v["source"].as_str().filter(|s| ["Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp"].contains(s))?; let id = v["id"].as_str()?; let state = v["state"].as_str()?; let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite() && *x >= 0.0); let i = |k: &str| n(k).map(|x| x as u64);
@@ -64,8 +66,7 @@ pub fn live(rows: &[Value], now: u64) -> Vec<Live> {
     if let Some(g) = v["growth"].as_f64() { d.push(format!("{g:+.0} tokens a minute")) } if let Some(c) = i("compactions").filter(|c| *c > 0) { let r = v["compact_times"].as_array().map_or(0, |t| t.iter().filter(|t| t.as_u64().unwrap_or(0) > now.saturating_sub(3600)).count()); d.push(format!("{c} compactions, {r} in the last hour")) }
     if let Some(f) = i("failures").filter(|f| *f > 0) { d.push(format!("{f} failures or retries")) } if let Some(t) = i("tokens") { d.push(format!("{} {}tokens so far", sessions::short(t), if source == "Claude" { "input " } else { "" })) } if let Some(o) = i("output") { d.push(format!("{} output tokens", sessions::short(o))) } if let Some(c) = n("cost") { d.push(format!("${c:.2} estimated")) }
     for (k, w) in [("bytes", "in memory"), ("vram", "on the graphics card")] { if let Some(b) = i(k) { d.push(format!("{} {w}", size(b >> 20))) } } if let Some(t) = n("tps") { d.push(format!("{t:.0} tokens a second")) } if let Some(q) = i("queue") { d.push(format!("{q} queued")) }
-    let limits = i("quota_seen").map_or(vec![], |at| [("quota", "quota_resets", false), ("week", "week_resets", true)].into_iter().filter_map(|(k, r, week)| Some(Limit { source: source.into(), week, used: n(k)?.min(100.0), resets: i(r), seen: at })).collect());
-    Live { id: id.into(), source: source.into(), name, state: state.into(), status, seen, progress, since: i("since"), pid: i("pid").and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1), told: i("pid_seen").unwrap_or(seen).min(seen), context, detail: d.join(", "), limits }
+    Live { id: id.into(), source: source.into(), name, state: state.into(), status, seen, progress, since: i("since"), pid: i("pid").and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1), told: i("pid_seen").unwrap_or(seen).min(seen), context, detail: d.join(", ") }
 }
 impl Live {
     pub fn over(&self) -> bool { self.status == "Finished" || self.status == "Quiet" }
@@ -82,7 +83,6 @@ impl Need {
 }
 pub fn needs(all: &[Live]) -> Vec<Need> { let mut v: Vec<Need> = all.iter().filter_map(Live::need).collect(); v.sort_by(|a, b| (a.kind, a.since, &a.id).cmp(&(b.kind, b.since, &b.id))); v }
 pub fn waiting(n: usize) -> String { if n == 1 { "1 agent needs you".into() } else { format!("{n} agents need you") } }
-pub fn limits(all: &[Live], now: u64) -> Vec<Limit> { latest(all.iter().flat_map(|l| l.limits.clone()).collect(), now) }
 
 /// Whether trouble is with one session or with the provider behind several.
 #[derive(Clone, Debug, PartialEq)] pub struct Provider { pub source: String, pub sessions: usize, pub struggling: usize }
@@ -273,9 +273,10 @@ pub fn measure(folders: &[PathBuf]) -> Disk {
     fn run(pid: u32, up: u32, name: &str, mb: u64, args: &[&str]) -> Running { Running { pid, up, name: name.into(), bytes: mb << 20, start: pid as u64, args: args.iter().map(|a| a.to_string()).collect() } }
 
     #[test] fn the_newest_report_of_a_limit_stands() {
-        let v = live(&[row("a", json!({"quota": 40, "quota_resets": T + 9000, "quota_seen": T - 600})), row("b", json!({"quota": 64, "quota_resets": T + 9000, "week": 38, "week_resets": T + 86_400, "quota_seen": T - 5}))], T); let l = limits(&v, T);
-        assert_eq!(l.iter().map(|l| (l.week, l.used)).collect::<Vec<_>>(), [(false, 64.0), (true, 38.0)]); assert_eq!(l[0].words(T), "Resets in 2 h 30 min, going faster than the time"); assert!(!l[1].ahead(T));
-        assert!(limits(&live(&[row("a", json!({"quota": 99, "quota_resets": T - 1, "quota_seen": T - 5}))], T), T).is_empty(), "it has started again since, and nothing is known about the new one");
+        let l = |minutes, used, resets, seen| Limit { source: "Claude".into(), minutes, used, resets, seen, runs_out: None }; let v = latest(vec![l(300, 40.0, Some(T + 9000), T - 600), l(300, 64.0, Some(T + 9000), T - 5), l(10_080, 38.0, Some(T + 86_400), T - 5)], T);
+        assert_eq!(v.iter().map(|l| (l.title(), l.used)).collect::<Vec<_>>(), [("5-hour limit".to_string(), 64.0), ("Weekly limit".to_string(), 38.0)]); assert_eq!(v[0].words(T), "Resets in 2 h 30 min, going faster than the time"); assert!(!v[1].ahead(T));
+        assert!(latest(vec![l(300, 99.0, Some(T - 1), T - 5)], T).is_empty(), "it has started again since, and nothing is known about the new one"); assert!(latest(vec![l(300, 99.0, None, T - 4000)], T).is_empty());
+        let open = l(0, 30.0, Some(T + 9_000_000), T); assert_eq!((latest(vec![open.clone()], T).len(), open.title().as_str(), open.elapsed(T)), (1, "Current limit", None)); assert_eq!(Limit { runs_out: Some(T + 2400), ..l(300, 80.0, Some(T + 9000), T) }.words(T), "Resets in 2 h 30 min, may run out in 40 min");
     }
     #[test] fn whoever_waits_comes_first() {
         let v = live(&[row("d", json!({"percent": 90})), row("a", json!({"state": "retry", "failures": 4})), row("b", json!({"state": "approval", "since": T - 60})), row("c", json!({"state": "approval", "since": T - 600})), row("e", json!({"state": "tool", "started": T - 900, "progress": T - 700})), row("f", json!({"state": "closed"})), row("g", json!({"state": "limited"}))], T);

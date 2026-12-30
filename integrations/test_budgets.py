@@ -1,0 +1,87 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import budgets as b
+import health
+
+
+class BudgetTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def rows(self):
+        return json.loads((self.root / "budgets.json").read_text())
+
+    def test_claude_limits_without_context_or_session_id(self):
+        report = {"rate_limits": {"five_hour": {"used_percentage": 35, "resets_at": 2000000000},
+                                  "seven_day": {"used_percentage": 74, "resets_at": 2000300000}}}
+        with patch.object(health, "ROOT", self.root):
+            health.decode("Claude", report)
+            health.decode("Claude", dict(report, session_id="secret-anything"))
+        rows = self.rows()
+        self.assertEqual({(r["minutes"], r["remaining"]) for r in rows}, {(300, 65), (10080, 26)})
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(health.reduce_event({"quota": 75}, "usage", {"percent": 32}, 3).get("quota"), None)
+
+    def test_codex_multiple_buckets_and_no_private_fields(self):
+        primary = {"usedPercent": 35, "windowDurationMins": 300}
+        group = {"primary": primary, "secondary": dict(primary, windowDurationMins=10080)}
+        event = {"method": "account/rateLimits/updated", "params": {"rateLimits": group,
+                 "rateLimitsByLimitId": {"codex": group, "secret-id": group},
+                 "user": "secret-email", "token": "secret-token"}}
+        with patch.object(health, "ROOT", self.root):
+            health.decode("Codex", event)
+        self.assertEqual(len(self.rows()), 4)
+        self.assertEqual(self.rows()[0]["remaining"], 65)
+        for f in self.root.iterdir():
+            self.assertNotIn(b"secret-", f.read_bytes())
+
+    def test_google_accounts_are_distinct_and_percent_is_remaining(self):
+        row = {"quota": {"gemini-weekly": {"remaining_fraction": .85, "reset_time": "2027-01-04T00:00:00Z"},
+                         "disabled": {"disabled": True, "remaining_amount": 10}}}
+        ag = b.normalize("Antigravity", row, 100)
+        self.assertEqual(ag[0]["remaining"], 85)
+        self.assertEqual(ag[0]["minutes"], 10080)
+        self.assertEqual(len(ag), 1)
+        self.assertEqual(ag[0]["bucket"], "gemini")
+        self.assertEqual(b.normalize("Gemini", {"buckets": [{"modelId": "gemini", "remainingAmount": 12}]}, 100)[0]["amount"], 12)
+        b.save(self.root, ag + b.normalize("Antigravity", row, 100, "work"), 100)
+        self.assertEqual(len(self.rows()), 2)
+
+    def test_counted_allowance_and_cli_envelope(self):
+        payload = [{"bucket_id":"gemini-5h", "remaining_amount":0, "reset_in_seconds":1800}]
+        row = b.normalize("Antigravity", {"response":json.dumps(payload)}, 10)[0]
+        self.assertEqual((row["bucket"], row["remaining"], row["reset"]), ("gemini", 0, 1810))
+        payload[0]["remaining_amount"] = 12
+        self.assertNotIn("remaining", b.normalize("Antigravity", payload, 10)[0])
+        payload[0]["reset_time"] = "bad date"
+        self.assertFalse(b.normalize("Antigravity", payload, 10))
+        self.assertFalse(b.normalize("Antigravity", {"response":"quota unavailable"}, 10))
+
+    def test_history_reset_and_pruning(self):
+        for t in [100, 130, 800, 1500, 2400]:
+            payload = {"rate_limits": {"five_hour": {"used_percentage": t / 100, "resets_at": 2500}}}
+            b.save(self.root, b.normalize("Claude", payload, t), t)
+        self.assertEqual(len(self.rows()[0]["history"]), 3)
+        payload["rate_limits"]["five_hour"]["resets_at"] = 8000
+        b.save(self.root, b.normalize("Claude", payload, 3000), 3000)
+        self.assertFalse(self.rows()[0]["history"])
+        b.save(self.root, b.normalize("Gemini", {"quota": {"default": {"remaining_fraction": 0}}}, 800000), 800000)
+        self.assertEqual(len(self.rows()), 1)
+        self.assertEqual(self.rows()[0]["remaining"], 0)
+
+    def test_invalid_inputs_are_unknown(self):
+        for n in [-1, 110, True, "99", None, float("nan")]:
+            self.assertFalse(b.normalize("Claude", {"rate_limits":{"five_hour":{"used_percentage":n}}}, 1))
+        self.assertFalse(b.normalize("Codex", {"rateLimits":{"primary":{"usedPercent":91,"resetsAt":10}}}, 11))
+
+    def test_github_consumption_is_not_a_balance(self):
+        v = {"usageItems":[{"product":"Copilot AI Credits","unitType":"ai-credits","grossQuantity":125}]}
+        row = b.normalize("Copilot", v, 12)[0]
+        self.assertEqual(row["spent"], 125)
+        self.assertNotIn("remaining", row)

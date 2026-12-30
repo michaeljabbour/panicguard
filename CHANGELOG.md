@@ -3,7 +3,7 @@
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.
-- See context and subscription limits in the menu and on Now, with the weekly limit and reset times when Claude Code reports them.
+- See context and subscription limits in the menu and on Now, with reset times. [Claude, Codex, Antigravity, Copilot and Gemini](docs/USAGE.md) each report different things.
 - Small and Large are redesigned on Mac. Large is one layout with context, limits and sessions beside the apps.
 - Sessions carry the name of their folder instead of a code. Only the folder's name is kept, on this computer.
 - Reports is now History. It says what sessions did, how long they waited for you, and which session changed most before a slowdown. Crash reports are inside.
@@ -14,6 +14,12 @@
 - An optional receiver takes OpenTelemetry events from Claude Code and Codex, and shows each session's model, tokens and estimated cost under Agents. It listens on this computer only, only while you run it, and only to clients with your key. Prompts, replies and tool details are discarded.
 - The Linux download includes the scripts that connect AI agents, so registration and session hooks no longer need a copy of the repository.
 - Session setup finds a new Claude Code profile that has no settings file yet.
+- Connect one agent or usage source at a time from the menu, Now or Settings. Review access and disconnect each independently.
+- Check for updates directly from the menu, including when no update is pending. See download progress in the menu and Settings. Slow transfers can continue for up to 20 minutes.
+- Enable optional quota-aware bidding and preview a resource request before starting work.
+- Register Antigravity and see which Mac clients have requested and renewed turns.
+- Identify repeated startup crashes on Mac, including Blender failures during Metal initialization.
+- Report command outcomes and distinguish released reservations from successful runs.
 
 ## 0.5.4, December 28, 2026
 

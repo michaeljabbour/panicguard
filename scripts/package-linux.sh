@@ -9,7 +9,7 @@ mkdir -p "$3"; STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT; D="$STAGE/$NAM
 # Named one by one, so tests and leftovers never get in. The updater reads $NAME/theguard, so that path can't change.
 install -Dm755 "$2" "$D/theguard"
 install -Dm644 "$ROOT/portable/DOWNLOAD.md" "$D/README.md"
-for f in LICENSE scripts/connect-agents.py integrations/{health.py,otel.py,setup_sessions.py,pyproject.toml,amplifier_module_hooks_theguard/__init__.py}; do
+for f in LICENSE scripts/connect-agents.py integrations/{health.py,budgets.py,otel.py,setup_sessions.py,pyproject.toml,amplifier_module_hooks_theguard/__init__.py}; do
   install -Dm644 "$ROOT/$f" "$D/$f"
 done
 chmod -R u=rwX,go=rX "$D"

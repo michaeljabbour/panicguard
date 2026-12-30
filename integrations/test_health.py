@@ -31,13 +31,13 @@ class HealthTests(unittest.TestCase):
         line = dict(session_id="p", context_window={"used_percentage": 20}, rate_limits={
             "five_hour": {"used_percentage": 64.5, "resets_at": now + 900}, "seven_day": {"used_percentage": 31, "resets_at": now + 90000}})
         h.decode("Claude", line)
-        row = self.rows()[0]
-        self.assertEqual([row[k] for k in ("quota", "quota_resets", "week", "week_resets")], [64.5, now + 900, 31, now + 90000])
-        self.assertAlmostEqual(row["quota_seen"], now, delta=2)
+        plan = json.loads((h.ROOT / "budgets.json").read_text())
+        self.assertEqual(sorted((r["minutes"], r["remaining"], r["reset"]) for r in plan), [(300, 35.5, now + 900), (10080, 69, now + 90000)])
+        self.assertFalse([k for r in self.rows() for k in r if k.startswith(("quota", "week"))], "a plan belongs to the account, not to a session")
         for odd in (None, [], "x", {"five_hour": 5}, {"seven_day": {"used_percentage": "secret-filter"}}):
             h.decode("Claude", dict(session_id="odd", context_window={}, rate_limits=odd))
-        self.assertNotIn("secret-filter", json.dumps(self.rows()))
-        self.assertFalse([r for r in self.rows() if "quota_seen" in r and r["id"] != row["id"]])
+        for file in h.ROOT.iterdir():
+            self.assertNotIn(b"secret-filter", file.read_bytes())
 
     def test_only_the_name_of_a_folder_is_kept(self):
         for place, name in (("/home/secret-filter/work/theguard/", "theguard"), ("C:\\secret-filter\\site", "site"),

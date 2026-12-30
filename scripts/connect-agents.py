@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Register TheGuard's resource-only stdio server once per installed client. Python 3.11+."""
+"""Register TheGuard's resource-only stdio server once per installed client. Python 3.9+, 3.11+ for Codex."""
 import argparse
 import json
 import os
@@ -8,10 +8,13 @@ import shutil
 import stat
 import sys
 import tempfile
-if sys.version_info < (3, 11):
-    print("Python 3.11 or newer required", file=sys.stderr)
+if sys.version_info < (3, 9):
+    print("Python 3.9 or newer required", file=sys.stderr)
     sys.exit(11)
-import tomllib
+try:
+    import tomllib
+except ImportError:
+    tomllib = None
 
 HOME = Path.home()
 CONFIG = Path(os.getenv("XDG_CONFIG_HOME", HOME / ".config"))
@@ -19,6 +22,7 @@ FILES = {
     "Claude Code": HOME / ".claude.json",
     "Codex": Path(os.getenv("CODEX_HOME", HOME / ".codex")) / "config.toml",
     "Amplifier": HOME / ".amplifier/mcp.json",
+    "Antigravity": HOME / ".gemini/config/mcp_config.json",
     "Gemini CLI": HOME / ".gemini/settings.json",
     "Qwen Code": HOME / ".qwen/settings.json",
     "Cursor": HOME / ".cursor/mcp.json",
@@ -65,7 +69,7 @@ def modify(name, text, binary, remove=False):
         if parsed != original:
             raise ValueError("ambiguous TOML section")
         return result, not remove
-    doc = json.loads(text, object_pairs_hook=unique_object)
+    doc = json.loads("{}" if name == "Antigravity" and not text.strip() else text, object_pairs_hook=unique_object)
     if name == "OpenCode":
         mcp = doc.setdefault("mcp", {})
         servers = mcp.get("servers", mcp)
@@ -93,7 +97,7 @@ def inventory(name, text, binary):
     if name == "Codex":
         servers = tomllib.loads(text).get("mcp_servers", {})
     else:
-        doc = json.loads(text, object_pairs_hook=unique_object)
+        doc = json.loads("{}" if name == "Antigravity" and not text.strip() else text, object_pairs_hook=unique_object)
         if name == "OpenCode":
             mcp = doc.get("mcp", {})
             servers = mcp.get("servers", mcp)
@@ -136,12 +140,49 @@ def replace(path, old, new):
         temp.unlink(missing_ok=True)
 
 
+RULE = """---
+trigger: always_on
+---
+Before a render, build, large test, local model or parallel workload, use TheGuard
+when available. Call claim with estimated mb, minutes, bid (0–100) and a
+short nonprivate why. For model work billed by Antigravity include provider
+"Antigravity" and the matching bucket if known. For local work omit provider.
+For Blender include uses ["blender"]. Check compatibility and budget advice.
+Preview reserves nothing. On defer wait for fresh quota. Start only on go.
+Renew the same claim
+every 30 seconds while waiting or working. Respect wait, use_less and stop.
+Release even on failure, reporting outcome succeeded, failed or cancelled.
+Avoid retrying identical startup failures. Never switch accounts, spend extra
+credits or change permissions without the user's approval.
+"""
+
+
+def guidance(profile, remove):
+    folder = profile.parent / "rules"
+    path = folder / "theguard.md"
+    if folder.is_symlink() or path.is_symlink():
+        raise ValueError("link")
+    if path.exists():
+        if not path.is_file() or path.stat().st_size != len(RULE.encode()) or path.read_bytes() != RULE.encode():
+            return "Custom rule kept"
+        if remove:
+            path.unlink()
+            return "Rule removed"
+    elif not remove:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        with path.open("x", encoding="utf-8") as out:
+            out.write(RULE)
+    return "No rule" if remove else "Rule installed"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=installed())
     parser.add_argument("--apply", action="store_true", help="write changes instead of previewing")
     parser.add_argument("--remove", action="store_true", help="remove only matching entries")
     parser.add_argument("--inventory", action="store_true", help="read-only TheGuard profile summary in JSON")
+    parser.add_argument("--rule", action="store_true", help="also install the Antigravity global coordination rule")
+    parser.add_argument("--client", choices=tuple(FILES), help="limit the operation to one client")
     options = parser.parse_args()
     if options.inventory and (options.apply or options.remove):
         parser.error("Inventory is read-only")
@@ -150,18 +191,41 @@ if __name__ == "__main__":
         parser.error("Install TheGuard first or provide --binary")
     binary = str(options.binary.absolute())
     for name, path in FILES.items():
+        if options.client and options.client != name:
+            continue
         try:
             if path.is_symlink() or not path.is_absolute():
                 raise ValueError("expected regular file")
+            if name == "Antigravity" and (path.parent.is_symlink() or path.parent.parent.is_symlink()):
+                raise ValueError("linked folder")
             if not path.is_file():
+                continue
+            if name == "Codex" and tomllib is None:
+                status = "Needs Python 3.11"
+                if options.inventory:
+                    profiles.append({"name": name, "status": status})
+                else:
+                    print(name + " · " + status)
                 continue
             if options.inventory:
                 with path.open("rb") as src:
                     data = src.read(8 * 1024 * 1024 + 1)
                 if len(data) > 8 * 1024 * 1024:
                     raise ValueError("profile too large")
-                profiles.append({"name": name, **inventory(name, data.decode(), binary)})
+                text = data.decode()
+                row = {"name": name, **inventory(name, text, binary)}
+                if row["status"] == "Registered":
+                    row["managed"] = modify(name, text, binary, True)[0] != text
+                if name == "Antigravity":
+                    rule = path.parent / "rules/theguard.md"
+                    row["guidance"] = ("Custom" if rule.parent.is_symlink() or rule.is_symlink() else
+                                       "Missing" if not rule.exists() else
+                                       "Installed" if rule.is_file() and rule.stat().st_size == len(RULE.encode())
+                                       and rule.read_bytes() == RULE.encode() else "Custom")
+                profiles.append(row)
                 continue
+            if path.stat().st_size > 8 * 1024 * 1024:
+                raise ValueError("profile too large")
             old = path.read_bytes()
             new, connected = modify(name, old.decode(), binary, options.remove)
             if new.encode() == old:
@@ -174,6 +238,11 @@ if __name__ == "__main__":
                 status = "Registered" if connected else "Removed"
             else:
                 status = "Ready to register" if connected else "Ready to remove"
+            if name == "Antigravity" and options.apply and (options.remove and status == "Removed" or options.rule and connected):
+                try:
+                    print("Antigravity guidance · " + guidance(path, options.remove))
+                except (OSError, ValueError):
+                    print("Antigravity guidance · Check rules folder")
         except (ValueError, AttributeError, TypeError, OSError, RecursionError):
             status = "Skipped · check file or permissions"
         if options.inventory:

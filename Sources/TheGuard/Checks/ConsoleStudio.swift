@@ -10,6 +10,7 @@ import TheGuardCore
     static func watch(paused: Bool = false, strain: Double = 1) -> Watch {
         let w = Watch(demo: true), now = Date(), total: UInt64 = 64 << 30
         w.reading = Reading(freePercent: 71, cpu: 50, gpu: 50, usedBytes: UInt64(17.9 * strain * 1_073_741_824), totalBytes: total)
+        w.resources.rows = StudioAgents.exampleAllowances()
         w.apps = apps.map { n, path, gb, c, g, why in let m = Int(gb * strain * 1024), pc = m * 100 / 65_536; return AppLoad(name: n, rag: Loads.rag(memory: pc, cpu: c, gpu: g), memoryMB: m, memory: pc, cpu: c, gpu: g, paused: paused && n == "Music", whyNot: why, path: path) }
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 2 << 30)] }
         w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); w.agents = StudioAgents.sample()

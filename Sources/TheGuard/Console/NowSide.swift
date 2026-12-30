@@ -14,6 +14,11 @@ struct NowSide: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) { if let notes { past(notes) } else { present } }.padding(.top, 6).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
             }.scrollBounceBehavior(.basedOnSize)
+            HStack(spacing: 4) {
+                Button("Open Agents") { watch.openAgents(.health) }.accessibilityIdentifier("console.activity").tabbed { watch.openAgents(.health) }
+                Spacer(minLength: 0)
+                Button("Connections") { watch.openAgents(.connections) }.accessibilityIdentifier("console.connections").tabbed { watch.openAgents(.connections) }
+            }.buttonStyle(QuietButton(quiet: true, height: 24, side: 0)).padding(.vertical, 6)
             Divider()
             ConsoleSenses(watch: watch, at: at).padding(.vertical, 12)
         }.padding(.leading, 18).padding(.trailing, 20).overlay(alignment: .leading) { Rectangle().fill(p.edge).frame(width: 1) }.font(.system(size: 13))
@@ -21,18 +26,19 @@ struct NowSide: View {
     private func link(_ t: String, _ page: AgentsView.Page) -> some View { Button(t) { watch.openAgents(page) }.buttonStyle(QuietButton(quiet: true, height: 24, side: 0)).tabbed { watch.openAgents(page) } }
 
     @ViewBuilder private var present: some View {
-        let needs = feed.needs, rows = feed.active, limits = feed.limits, s = watch.agents
+        let needs = feed.needs, rows = feed.active, s = watch.agents
         if !needs.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(needs.prefix(2)) { n in NeedRow(need: n, now: feed.now) { SessionDoor.open(n, watch) } }
                 if needs.count > 2 { link("\(needs.count - 2) more", .health) }
             }.padding(.horizontal, 10).padding(.vertical, 4).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, -6).accessibilityElement(children: .contain).accessibilityLabel(AgentNeed.title(needs.count))
         }
+        LaunchWarnings(resources: watch.resources, compact: true)
         Text("Context").partHeading()
         if rows.isEmpty { Text("No session is reporting.").foregroundStyle(p.quiet); link("Connect your agents", .connections) }
         ForEach(rows.prefix(3)) { SessionLine(row: $0, now: feed.now) }
         if rows.count > 3 { link("\(rows.count - 3) more", .health) }
-        if !limits.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }
+        if !feed.budgets.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }
         if s.sharing, s.roomMB > 0 || s.keptFreeMB > 0 { Text(AgentWords.room(s)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
     }
     @ViewBuilder private func past(_ notes: [SessionNote]) -> some View {

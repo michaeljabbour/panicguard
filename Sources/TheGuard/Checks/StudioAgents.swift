@@ -55,7 +55,20 @@ import TheGuardCore
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 41), measured: m) }
         s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its work is on hold.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
     }
-    static func watch(_ s: AgentsState) -> Watch { let w = StudioMenu.watch(.calm); w.agents = s; w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); return w }
+    static func exampleAllowances() -> [Allowance] {
+        let t = Int(Date().timeIntervalSince1970)
+        let example = """
+        [{"provider":"Codex","bucket":"codex","slot":"default","seen":\(t),"minutes":10080,"remaining":78,"reset":\(t+345600),"history":[]},
+         {"provider":"Claude","bucket":"claude","slot":"default","seen":\(t),"minutes":300,"remaining":36,"reset":\(t+8040),"history":[]},
+         {"provider":"Claude","bucket":"claude","slot":"default","seen":\(t),"minutes":10080,"remaining":62,"reset":\(t+259200),"history":[]}]
+        """
+        return (try? JSONDecoder().decode([Allowance].self, from: Data(example.utf8))) ?? []
+    }
+    static func watch(_ s: AgentsState) -> Watch {
+        let w = StudioMenu.watch(.calm); w.agents = s; w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample)
+        w.resources.rows = exampleAllowances()
+        return w
+    }
     static let deeds = AgentDeeds(act: { _, _ in }, resume: { _ in }, judged: { _, _ in }, propose: { _ in ["This week it would have missed 2 that mattered."] }, trial: { r in Trial(caught: 15, missed: 0, falseAlarms: r.signals[0].less > 1.25 ? 4 : 7) }, share: {})
     private static func frame<V: View>(_ v: V, _ f: Finish, _ size: CGSize) -> some View {
         let p = Palette(f); return v.frame(width: size.width, height: size.height).environment(\.palette, p).foregroundStyle(p.ink).tint(p.ink).background(p.ground).environment(\.colorScheme, f.isDark ? .dark : .light)
@@ -70,6 +83,12 @@ import TheGuardCore
         var none = AgentsState(); none.roomMB = 38 << 10; none.keptFreeMB = 6554; none.rubric = rubric(); var off = none; off.sharing = false
         for f in Finish.choices { shot("turns-\(f)", sample(), f, big); shot("signals-\(f)", sample(), f, big, page: .signals); shot("rubric-\(f)", sample(), f, big, page: .rubric) }
         for f in [Finish.black, .stone] { shot("why-\(f)", sample(), f, big, picked: 4); shot("how-\(f)", sample(), f, big, explaining: true) }
+        let candidate = watch(sample())
+        let menu = MenuState(candidate)
+        menu.canExpand = true
+        Studio.write(MenuPanel(watch: candidate, state: menu), dir.appendingPathComponent("agents-menu.png"), scale: 2)
+        Studio.write(frame(ClientPermission(profile: .init(name: "Antigravity", status: "Ready", guidance: "Missing"), sharing: true) { _ in }, .black, CGSize(width: 440, height: 302)), dir.appendingPathComponent("agents-permission.png"), scale: 2)
+        Studio.write(frame(SourcePermission(source: .codex, resources: candidate.resources, hook: nil, installed: true) { _ in }, .black, CGSize(width: 554, height: 280)), dir.appendingPathComponent("agents-source.png"), scale: 2)
         shot("connections", sample(), .black, big, page: .connections)
         shot("connections-small", sample(), .stone, small, page: .connections)
         shot("health", sample(), .black, small, page: .health); shot("health-big", sample(), .stone, big, page: .health)
@@ -108,6 +127,7 @@ import TheGuardCore
         let connections = all().map(\.0)
         say("connections: registered and live counts are distinct", connections.contains("5 registered") && connections.contains("3 live"))
         say("connections: client, registration and scope are spoken together", connections.contains { $0.contains("Codex") && $0.contains("Registered") && $0.contains("2 × Resources") })
+        say("connections: MCP and usage have separate actions", connections.contains("Connect Antigravity MCP") && connections.contains("Connect Antigravity usage"))
         await open(.turns); for _ in 0..<12 where all().isEmpty { await wait() }
         let words = all().map(\.0); say("turns: every agent is read out in full", w.agents.turns.allSatisfy { t in words.contains { $0.contains(AgentWords.spoken(t)) } })
         if let e = all().first(where: { $0.0.hasPrefix("Gemini, waiting") })?.1 {

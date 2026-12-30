@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TheGuardCore
 
@@ -6,12 +7,15 @@ import TheGuardCore
 @MainActor final class Feed: ObservableObject {
     @Published private(set) var rows: [HealthRow] = []
     @Published private(set) var live: [MCPConnection] = []
+    /// What the providers last said about the subscriptions, whichever client asked.
+    @Published private(set) var budgets: [Allowance] = []
     @Published private(set) var now = Int(Date().timeIntervalSince1970)
     private var timer: Timer?, last = Date.distantPast, reading = false
     var watched: () -> Bool = { false }
 
     /// For demos and pictures. Nothing is read.
     func pretend(_ r: [HealthRow], live l: [MCPConnection] = []) { rows = r; live = l; now = Int(Date().timeIntervalSince1970) }
+    func follow(_ r: Resources) { r.$rows.removeDuplicates().assign(to: &$budgets) }
     func start() {
         guard timer == nil else { return }
         let t = Timer(timeInterval: 5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }; t.tolerance = 1
@@ -24,7 +28,7 @@ import TheGuardCore
         Task {
             let (r, l) = await Task.detached(priority: .utility) { (HealthRow.read(), look ? MCPConnection.live() : nil) }.value
             reading = false; if r != rows { rows = r }; if let l, l != live { live = l }
-            let t = Int(Date().timeIntervalSince1970); if look || !rows.isEmpty { now = t }
+            let t = Int(Date().timeIntervalSince1970); if look || !rows.isEmpty || !budgets.isEmpty { now = t }
         }
     }
 
@@ -35,7 +39,7 @@ import TheGuardCore
     /// The ones still going, for the lists.
     var active: [HealthRow] { sessions.filter { let s = $0.status(now); return s != "Finished" && !s.hasPrefix("Stale") } }
     var needs: [AgentNeed] { AgentNeed.queue(sessions.compactMap { $0.need(now) }.filter(\.calls)) }
-    var limits: [PlanLimit] { PlanLimit.latest(rows.flatMap(\.limits), now: now) }
+    var limits: [PlanLimit] { PlanLimit.latest(budgets.compactMap(PlanLimit.init), now: now) }
     var fullest: (row: HealthRow, value: Double)? { sessions.compactMap { r in r.context(now).map { (r, $0) } }.max { $0.1 < $1.1 } }
     var providers: [ProviderState] { ProviderState.of(rows.map { .init(source: $0.source, state: $0.state, seen: $0.seen) }, now: now) }
     /// The sessions whose program is known, for tracing what they started.
@@ -54,10 +58,6 @@ extension HealthRow {
         let s = status(now), kind: AgentNeed.Kind
         switch s { case "Needs approval": kind = .approval; case "Rate limited": kind = .limited; case "Repeated failures or retries": kind = .failures; case let x where x.hasPrefix("Possible stall"): kind = .stall; default: return nil }
         return AgentNeed(id: id, name: name, kind: kind, since: kind == .stall ? progress : since ?? progress, pid: program)
-    }
-    var limits: [PlanLimit] {
-        guard let at = quota_seen else { return [] }
-        return [(PlanLimit.Span.five, quota, quota_resets), (.week, week, week_resets)].compactMap { s, used, r in used.map { PlanLimit(source: source, span: s, used: min(100, $0), resets: r.flatMap { $0.isFinite && $0 < 1e11 ? Int($0) : nil }, seen: at) } }
     }
 }
 
@@ -103,7 +103,7 @@ struct LimitMeter: View {
     let limit: PlanLimit, now: Int
     var short = false
     var body: some View {
-        Meter(title: short ? limit.span.rawValue : "\(limit.source) · \(limit.span.rawValue)", value: limit.used, caption: "\(Int(limit.used))% used", note: limit.words(now), tick: limit.elapsed(now), ahead: limit.ahead(now))
+        Meter(title: short ? limit.title : "\(limit.source) · \(limit.title)", value: limit.used, caption: "\(Int(limit.used))% used", note: limit.words(now), tick: limit.elapsed(now), ahead: limit.ahead(now))
             .help("The mark shows how much of this limit\u{2019}s time has gone.")
     }
 }
@@ -113,9 +113,13 @@ struct Subscription: View {
     @Environment(\.palette) private var p
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let l = feed.limits
-            if l.isEmpty { Text("No limit reported. Claude Code reports it on Pro, Max and Ultra plans, after its first answer.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+            let l = feed.limits, spent = feed.budgets.filter { $0.remaining == nil && ($0.spent ?? $0.amount) != nil && $0.current(feed.now) }
+            if l.isEmpty && spent.isEmpty { Text("No limit reported. Connect a source in Agents, under Setup.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
             ForEach(l) { LimitMeter(limit: $0, now: feed.now) }
+            ForEach(spent) { a in
+                HStack { Text(a.owner).lineLimit(1); Spacer(minLength: 4); Text(a.spent.map { String(format: "%.1f credits used", $0) } ?? String(format: "%.1f left", a.amount ?? 0)).foregroundStyle(p.quiet).monospacedDigit() }
+                    .font(.system(size: 12.5)).accessibilityElement(children: .combine)
+            }
         }
     }
 }

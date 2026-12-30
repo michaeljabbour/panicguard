@@ -4,6 +4,8 @@ Open **Console → Agents → Sessions**. TheGuard measures participating proces
 
 On Mac, expand a surviving helper to inspect its PID, memory, processor use and elapsed time since the agent closed. **Expected until exit** hides it until the process exits or TheGuard restarts. **Hide for now** lasts for the current view. TheGuard remembers up to 256 observed helpers in memory and checks process identity on each sample. Windows and Linux show surviving work grouped by agent. Work started outside the observed tree, including jobs inside a container, may be missed.
 
+See [Subscription usage](USAGE.md) for billing windows, reset times, optional provider refreshes and quota-aware bidding.
+
 ## Reading the signals
 
 - A claim renewal reserves resources. Only separate harness events provide evidence of progress. Completing a tool can count as progress even if its result was unhelpful.
@@ -16,7 +18,7 @@ On Mac, expand a surviving helper to inspect its PID, memory, processor use and 
 
 Claude Code's status line reports how much of the five-hour and weekly limits is used and when each resets. It does so on Pro, Max and Ultra plans, after the first answer in a session. TheGuard shows the newest figure any session sent. When a reset time passes, the figure is dropped until a new one arrives.
 
-A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex's limits aren't read yet, and API keys have none. Both show as not reported. Limits aren't kept in the history, so an earlier moment can't show them.
+A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex, Antigravity, Copilot and Gemini need [a usage source](USAGE.md). API keys have no limit to show. Limits aren't kept in the history, so an earlier moment can't show them.
 
 ## Workload
 
@@ -41,7 +43,7 @@ Open **Console → Now**, choose **Week** and click the slow moment. The session
 
 ## Mac setup
 
-Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Settings → AI agents → Session reporting**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
+Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Connections → AI sources** and choose **Connect** beside Claude Code or Codex sessions, then **Allow reports**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
 
 Review new hooks in your clients, then start a session. Codex offers Settings → Hooks or `/hooks`. Its model events can report input counts without a context window. TheGuard shows the count without inferring a percentage. The desktop app and CLI may expose different events. Resource negotiation is configured separately.
 
@@ -137,10 +139,10 @@ Send a line per event to `python3 integrations/health.py Generic`. This works wi
 {"session_id":"build-1","event":"progress","tps":41,"first_ms":270,"load_ms":130,"requests":1,"queue":0,"kv":25}
 ```
 
-Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), output tokens (`output`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown. Put the process ID of your harness in `pid` in every event to have its memory measured.
+Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, cached tokens (`cached`), estimated USD (`cost`), output tokens (`output`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown. Put the process ID of your harness in `pid` in every event to have its memory measured.
 
 ## Privacy and removal
 
-The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, subscription use and reset times, the source, the harness's process ID, the name of the folder it works in and optional sanitized model name. The folder's name is kept, never its path. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks and telemetry settings, stop polling and the receiver, and delete that dedicated folder to clear the data. Deleting it also deletes the receiver's key, so clients need new settings afterwards.
+The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source, the harness's process ID, the name of the folder it works in and optional sanitized model name. The folder's name is kept, never its path. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks and telemetry settings, stop polling and the receiver, and delete that dedicated folder to clear the data. Deleting it also deletes the receiver's key, so clients need new settings afterwards.
 
 The running app keeps a longer history in its own folder, in at most 10 MB. [Privacy](PRIVACY.md#session-reporting-on-mac) says what it holds and how to remove it.

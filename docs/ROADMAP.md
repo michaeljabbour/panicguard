@@ -103,6 +103,15 @@ These are built and waiting to be released. Mac, Windows and Linux have all of t
 - [x] Show open ports, their owners and ports held twice.
 - [x] Summarize what happened in a period: turns, waits, errors and, on Mac, leftover helpers.
 - [x] Name the session that changed most before a slowdown.
+- [x] Open Connections from Now, the menu and Settings.
+- [x] Authorize or disconnect individual clients, usage sources and session hooks. Import local quota files and preserve custom profiles.
+- [x] Check for updates from the menu at any time, and see the download's progress.
+- [x] Register Antigravity separately from Gemini CLI and optionally add coordination guidance.
+- [x] Distinguish live connections, participation and recent renewals on Mac.
+- [x] Show subscription windows, freshness, forecasts and history separately from context on Mac.
+- [x] Support quota advice, optional bid reductions, deferral and owner-selected alternatives.
+- [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
+- [x] Separate a released claim from reported success, failure, cancellation and expiration.
 
 ## Release and validation work
 
@@ -117,7 +126,7 @@ These are built and waiting to be released. Mac, Windows and Linux have all of t
 
 | Question | What works already | What remains |
 | --- | --- | --- |
-| How much of my Codex limit is left? | Claude Code reports its limits. | Find a source for Codex's limits. |
+| Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
 | Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
 | Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 

@@ -43,20 +43,54 @@ public struct MacRelease: Sendable {
         try p.run(); p.waitUntilExit()
         guard p.terminationStatus == 0 else { throw Failure.install }
     }
-    public static func prepare(version: String, mine: String, app: URL) async throws -> URL {
+    // Slow connections can keep making progress well past three minutes.
+    // The request timer restarts as bytes arrive. Keep a separate total bound.
+    static func transferConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 20 * 60
+        config.httpAdditionalHeaders = ["User-Agent": "TheGuard"]
+        return config
+    }
+    final class Transfer: NSObject, URLSessionTaskDelegate {
+        let size: Int64
+        let report: @Sendable (Int) -> Void
+        init(size: Int, report: @escaping @Sendable (Int) -> Void) {
+            self.size = Int64(size)
+            self.report = report
+        }
+        func percent(_ written: Int64) -> Int {
+            Int(min(size, max(0, written)) * 100 / size)
+        }
+        // Async downloads own the file and don't deliver didWriteData callbacks.
+        func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+            Task { [weak task] in
+                var last = 0
+                while let task, task.state != .completed, task.state != .canceling {
+                    let current = percent(task.countOfBytesReceived)
+                    if current > last && current < 100 {
+                        last = current
+                        report(current)
+                    }
+                    try await Task.sleep(for: .milliseconds(400))
+                }
+            }
+        }
+    }
+    public static func prepare(version: String, mine: String, app: URL,
+                               progress: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> URL {
         let fm = FileManager.default, parent = app.deletingLastPathComponent()
         guard app.pathExtension == "app", fm.isWritableFile(atPath: parent.path),
               app.resolvingSymlinksInPath().path == app.path else { throw Failure.location }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForResource = 180
-        config.httpAdditionalHeaders = ["User-Agent": "TheGuard"]
-        let session = URLSession(configuration: config)
+        let session = URLSession(configuration: transferConfiguration())
         defer { session.invalidateAndCancel() }
         let (json, response) = try await session.data(from: Updates.source)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.missing }
         let asset = try MacRelease(json, version: version, mine: mine)
-        let (file, download) = try await session.download(from: asset.url)
+        let transfer = Transfer(size: asset.size, report: progress)
+        let (file, download) = try await session.download(from: asset.url, delegate: transfer)
         guard (download as? HTTPURLResponse)?.statusCode == 200, download.url?.scheme == "https" else { throw Failure.integrity }
+        progress(100)
         try asset.verify(Data(contentsOf: file, options: .mappedIfSafe))
         let stage = parent.appendingPathComponent(".theguard-" + UUID().uuidString)
         try fm.createDirectory(at: stage, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])

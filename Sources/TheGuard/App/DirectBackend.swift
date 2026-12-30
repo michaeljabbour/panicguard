@@ -33,10 +33,15 @@ struct DirectBackend: AgentBackend {
             sleep(5); wait += 5; var n = Line.Request(verb: "renew"); n.claim = id; r = turn(n); warn(r.turn)
             if r.turn?.answer == "stop", r.turn?.message.contains("has ended") == true { r = turn(q) }
         }
-        if r.turn?.answer == "too_big" { say(r.message); return 75 }
-        if r.turn?.answer != "go" { say(r.message + " Starting anyway.") }        // nobody is taking turns, so there is nothing to wait for
+        if let warning = r.turn?.compatibility { say(warning) }
+        if let advice = r.turn?.advice { say("Subscription · " + advice.status) }
+        if r.turn?.answer == "defer" || r.turn?.answer == "too_big" { say(r.message); return 75 }
+        if r.turn?.answer != "go" {
+            guard ["not_running", "off"].contains(r.status) else { say(r.message); return 75 }
+            say(r.message + " Starting anyway.")
+        }        // nobody is taking turns, so there is nothing to wait for
         var pid: pid_t = 0; var args = command.map { strdup($0) } + [nil]; defer { args.forEach { free($0) } }
-        guard posix_spawnp(&pid, command[0], nil, nil, &args, environ) == 0 else { say("couldn't start \(command[0])."); release(r.turn?.claim); return 127 }
+        guard posix_spawnp(&pid, command[0], nil, nil, &args, environ) == 0 else { say("couldn't start \(command[0])."); release(r.turn?.claim, "failed"); return 127 }
         let child = pid; var passed: [DispatchSourceSignal] = []
         for s in [SIGTERM, SIGINT, SIGHUP] { signal(s, SIG_IGN); let d = DispatchSource.makeSignalSource(signal: s, queue: .global()); d.setEventHandler { if s != SIGINT { kill(child, s) } }; d.resume(); passed.append(d) }      // Control-C reaches the command by itself
         var status: Int32 = 0, next = Date().addingTimeInterval(30), last = "go"
@@ -44,7 +49,10 @@ struct DirectBackend: AgentBackend {
             usleep(200_000); guard Date() >= next, let id = r.turn?.claim else { continue }; next = Date().addingTimeInterval(30)
             var n = Line.Request(verb: "renew"); n.claim = id; if let t = turn(n).turn { warn(t); if t.answer != last, t.answer != "go" { say(t.message) }; last = t.answer }
         }
-        withExtendedLifetime(passed) {}; release(r.turn?.claim); return status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+        withExtendedLifetime(passed) {}
+        let code = status & 0x7f == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
+        release(r.turn?.claim, code == 0 ? "succeeded" : [130, 143, 129].contains(code) ? "cancelled" : "failed")
+        return code
     }
-    private func release(_ id: UInt32?) { guard let id else { return }; var q = Line.Request(verb: "release"); q.claim = id; _ = turn(q) }
+    private func release(_ id: UInt32?, _ outcome: String) { guard let id else { return }; var q = Line.Request(verb: "release"); q.claim = id; q.outcome = outcome; _ = turn(q) }
 }

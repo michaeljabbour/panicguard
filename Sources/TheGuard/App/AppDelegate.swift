@@ -128,6 +128,10 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
+        Self.watch.openAgentSettings = { [weak self] in
+            self?.openConsole(.settings)
+            self?.model?.section = .agents
+        }
         Self.watch.openAgents = { [weak self] page in
             self?.menu.performClose(nil)
             self?.openConsole(.agents)

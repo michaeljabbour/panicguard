@@ -50,7 +50,7 @@ struct MenuBody: View {
                 Divider()
             } else { apps }
             senses.padding(.horizontal, 10).padding(.top, 8).zIndex(3)
-            if let v = watch.newer { button(.update) { Label(watch.installing ? "Verifying update…" : "Install \(v) and restart", systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.padding(.horizontal, 8).padding(.top, 4) }
+            if watch.newer != nil { button(.update) { Label(watch.updateTitle, systemImage: "arrow.down.circle").font(.system(size: 12.5)) }.padding(.horizontal, 8).padding(.top, 4) }
             if state.extra { extras.padding(.horizontal, 8).padding(.top, 6).transition(.opacity) }
             footer.padding(.horizontal, 8).padding(.top, 6).padding(.bottom, 9)
         }.font(.system(size: 13)).animation(settle, value: state.key).animation(settle, value: state.day).animation(settle, value: state.extra)
@@ -258,7 +258,7 @@ struct MenuBody: View {
     // MARK: the list
 
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0) - (state.extra ? 36 : 0) - Double(state.needsShown.count) * 44)
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0) - (state.extra ? 66 : 0) - Double(state.needsShown.count) * 44)
         let height = state.grouped && !state.wide ? min(room, 236) : room
         if h > height { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: height).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }
@@ -361,11 +361,23 @@ struct MenuBody: View {
         }.font(.system(size: 12.5, weight: .medium))
     }
     private var extras: some View {
+        VStack(spacing: 0) {
+            if state.linksSetup || watch.newer == nil {
+                HStack(spacing: 2) {
+                    if state.linksSetup { button(.connections) { Text("Connections") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
+                    Spacer(minLength: 0)
+                    if watch.newer == nil { button(.update) { Text(watch.updateTitle) }.disabled(watch.checkingVersion).help("TheGuard " + Watch.version + ". Checks GitHub for a stable release").accessibilityLabel(watch.updateTitle + ", installed version " + Watch.version) }
+                }
+            }
+            common
+        }.font(.system(size: 12.5, weight: .medium)).padding(.vertical, 2).background(p.wash, in: RoundedRectangle(cornerRadius: 9))
+    }
+    private var common: some View {
         HStack(spacing: 2) {
             button(.feedback) { Text("Send feedback") }.help("Report an issue or suggest an idea")
             button(.sound) { Label(LineSound.on ? "Sound on" : "Sound off", systemImage: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill") }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
             Spacer(minLength: 0)
             button(.quit) { Text("Quit") }.help("Resumes anything that is paused")
-        }.font(.system(size: 12.5, weight: .medium)).padding(.vertical, 2).background(p.wash, in: RoundedRectangle(cornerRadius: 9))
+        }
     }
 }

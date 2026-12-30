@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
-FILES = {"theguard", "LICENSE", "README.md", "scripts/connect-agents.py", "integrations/health.py", "integrations/otel.py", "integrations/setup_sessions.py",
+FILES = {"theguard", "LICENSE", "README.md", "scripts/connect-agents.py", "integrations/health.py", "integrations/budgets.py", "integrations/otel.py", "integrations/setup_sessions.py",
          "integrations/pyproject.toml", "integrations/amplifier_module_hooks_theguard/__init__.py"}
 archive = Path(sys.argv[1]).resolve()
 

@@ -68,7 +68,7 @@ struct AgentsView: View {
         }
     }
     private func note(_ s: AgentsState) -> String {
-        if page == .connections { return "Session reports show context and limits. MCP lets agents take turns. Both stay on this Mac." }
+        if page == .connections { return "Agent apps take turns over MCP. AI sources report context and limits. You allow each one." }
         if page == .workload { return "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you." }
         return page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."
     }

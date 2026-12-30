@@ -28,7 +28,7 @@ EVENTS = {
     "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
 }
 SOURCES = ("Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp")
-METRICS = ("window", "used", "percent", "quota", "quota_resets", "week", "week_resets", "tokens", "output", "cached", "cost", "vram",
+METRICS = ("window", "used", "percent", "tokens", "output", "cached", "cost", "vram",
            "bytes", "expiry", "tps", "first_ms", "queue", "requests", "kv", "load_ms")
 
 
@@ -48,16 +48,6 @@ def folder(data):
         return "Home folder"
     name = re.split(r"[/\\]", path)[-1]
     return "".join(c for c in name if c.isprintable())[:48].strip() or None
-
-
-def limits(data):
-    """How much of a Claude plan is used, and when it starts again. Only subscribers' clients report it."""
-    given, out = data.get("rate_limits"), {}
-    for k, name in (("five_hour", "quota"), ("seven_day", "week")):
-        x = given.get(k) if isinstance(given, dict) else None
-        if isinstance(x, dict):
-            out[name], out[name + "_resets"] = x.get("used_percentage"), x.get("resets_at")
-    return out
 
 
 def parent(pid):
@@ -104,6 +94,14 @@ def harness(source, look=parent, start=None):
 
 
 def decode(source, data, pid=None):
+    if (source == "Claude" and data.get("rate_limits")) or (
+            source == "Codex" and data.get("method") == "account/rateLimits/updated"):
+        # The app starts this script with -I. Load only the sibling shipped with it.
+        import runpy
+        try:
+            runpy.run_path(str(Path(__file__).with_name("budgets.py")))["ingest"](source, data, ROOT)
+        except (ValueError, TypeError, AttributeError, OSError, sqlite3.Error):
+            pass
     sid = data.get("session_id")
     event = EVENTS.get(data.get("hook_event_name", data.get("event")))
     metrics = {}
@@ -125,10 +123,6 @@ def decode(source, data, pid=None):
             if usage:
                 metrics["used"] = sum(usage.get(k) or 0 for k in
                                       ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-        plan = limits(data)
-        if plan:
-            event = event or "usage"
-            metrics.update(plan)
     elif source == "Codex":
         p, method = data.get("params") or {}, data.get("method", "")
         sid, event = p.get("threadId"), EVENTS.get(method)
@@ -162,6 +156,7 @@ def decode(source, data, pid=None):
 def reduce_event(row, event, metrics, now):
     if event == "ready":
         row.clear()
+    row.pop("quota", None)
     row["seen"] = now
     row.setdefault("progress", now)
     row.setdefault("state", "unknown")
@@ -191,8 +186,6 @@ def reduce_event(row, event, metrics, now):
         row["context_seen"] = now
         if not number(metrics.get("percent")):
             row.pop("percent", None)
-    if number(metrics.get("quota")) or number(metrics.get("week")):
-        row["quota_seen"] = now
     if number(metrics.get("used")):
         elapsed = now - row.get("sample", now)
         if elapsed > 0 and "used" in row:
@@ -272,7 +265,7 @@ def record(source, sid, event, metrics, model=None, pid=None, add=None, place=No
         db.close()
 
 
-def ollama(previous):
+def ollama(previous, report=False):
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=2)
     try:
         conn.request("GET", "/api/ps")
@@ -301,10 +294,12 @@ def ollama(previous):
     for name in previous - loaded:
         record("Ollama", name, "unloaded", {}, name)
     record("Ollama", "runtime", "online" if loaded else "empty", {})
+    if report:
+        print("Updated")
     return loaded
 
 
-def llama():
+def llama(report=False):
     conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=2)
     fields = {"predicted_tokens_seconds": "tps", "requests_processing": "requests",
               "requests_deferred": "queue", "kv_cache_usage_ratio": "kv"}
@@ -321,6 +316,8 @@ def llama():
                 if key:
                     metrics[key] = float(pair[1]) * (100 if key == "kv" else 1)
         record("llama.cpp", "runtime", "serving" if metrics else "unavailable", metrics)
+        if metrics and report:
+            print("Updated")
     except (OSError, http.client.HTTPException, ValueError):
         record("llama.cpp", "runtime", "unavailable", {})
     finally:
@@ -423,9 +420,9 @@ if __name__ == "__main__":
         previous = set()
         while True:
             if source == "Ollama":
-                previous = ollama(previous)
+                previous = ollama(previous, "--check" in sys.argv)
             else:
-                llama()
+                llama("--check" in sys.argv)
             if "--watch" not in sys.argv:
                 break
             time.sleep(15)

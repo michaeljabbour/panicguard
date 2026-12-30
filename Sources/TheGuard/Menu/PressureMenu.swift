@@ -61,12 +61,16 @@ struct PressureMenu: View {
         let groups = Dictionary(grouping: bridges, by: \.name)
         return VStack(alignment: .leading, spacing: 9) {
             heading("MCP connections", bridges.isEmpty ? "None observed" : "\(bridges.count) live")
+            if !watch.demo, groups["Antigravity"] == nil, let profile = setup.profiles.first(where: { $0.name == "Antigravity" && $0.status != "Registered" }) {
+                Button("Antigravity · " + (profile.status == "Ready" ? "Review registration" : profile.status)) { watch.openAgents(.connections) }
+                    .buttonStyle(PlainWords())
+            }
             ForEach(groups.keys.sorted(), id: \.self) { name in
                 HStack {
                     Circle().fill(p.strong).frame(width: 6, height: 6)
                     Text(name)
                     Spacer()
-                    Text(ConnectionsView.description(groups[name] ?? [])).foregroundStyle(p.quiet)
+                    Text(ConnectionsView.summary(groups[name] ?? [])).foregroundStyle(p.quiet)
                 }.accessibilityElement(children: .combine)
             }
         }
@@ -78,7 +82,7 @@ struct PressureMenu: View {
         func priority(_ row: HealthRow) -> Int {
             let state = row.status(now)
             if state == "Needs approval" { return 0 }
-            if state.hasPrefix("Possible stall") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
+            if state.hasPrefix("Possible") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
             if state == "Finished" || state.hasPrefix("Stale") { return 3 }
             return 2
         }
@@ -89,6 +93,7 @@ struct PressureMenu: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
+                LaunchWarnings(resources: watch.resources, compact: true)
                 VStack(alignment: .leading, spacing: 10) { heading("Subscription"); Subscription(feed: feed) }
                 Divider()
                 sessions

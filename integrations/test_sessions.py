@@ -64,3 +64,29 @@ class SessionSetupTests(unittest.TestCase):
             self.assertEqual(len(json.loads(raw)), 2)
             subprocess.check_output(run + ["--remove"], env=env)
             self.assertFalse(json.loads((home / ".codex/hooks.json").read_text())["hooks"])
+
+    def test_selective_setup_reports_custom_status_and_leaves_other_client_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            env = {"HOME": d, "PATH": os.defpath}
+            f = home/".claude/settings.json"
+            f.parent.mkdir()
+            f.write_text('{"statusLine":{"command":"secret"}}')
+            other = home/".codex/hooks.json"
+            other.parent.mkdir()
+            other.write_text("{}")
+            run = [sys.executable, "-I", "-B", str(Path(__file__).with_name("setup_sessions.py")), "--client", "Claude"]
+            def read():
+                data = subprocess.check_output(run+["--inventory"], env=env)
+                self.assertNotIn(b"secret", data)
+                return json.loads(data)[0]
+            self.assertTrue(read()["customStatus"])
+            self.assertFalse(read()["managed"])
+            subprocess.check_output(run, env=env)
+            self.assertTrue(read()["managed"])
+            self.assertEqual(other.read_text(), "{}")
+            subprocess.check_output(run+["--remove"], env=env)
+            self.assertFalse(read()["managed"])
+            self.assertIn("secret", f.read_text())
+            f.write_text('{"secret":1,"secret":2}')
+            self.assertEqual(read()["status"], "Check profile")

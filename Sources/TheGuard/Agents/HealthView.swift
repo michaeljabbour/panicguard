@@ -7,13 +7,13 @@ struct HealthRow: Decodable, Identifiable, Equatable {
     let seen, progress: Int
     let context_seen: Int?
     let started, failures, compactions, window, used, tokens, output, cached, bytes, vram, expiry, queue, requests: Int?
-    let since_success, reloads, since, pid, pid_seen, quota_seen: Int?
+    let since_success, reloads, since, pid, pid_seen: Int?
     let compact_times: [Int]?
-    let percent, growth, cost, quota, quota_resets, week, week_resets, tps, first_ms, kv, load_ms: Double?
+    let percent, growth, cost, tps, first_ms, kv, load_ms: Double?
     static func sample() -> [HealthRow] {
         let t = Int(Date().timeIntervalSince1970)
         let sample = """
-        [{"id":"317ef1","source":"Claude","folder":"theguard","state":"approval","progress":\(t-340),"since":\(t-340),"seen":\(t-8),"percent":81,"used":130000,"window":200000,"quota":64,"quota_resets":\(t+8040),"week":38,"week_resets":\(t+259200),"quota_seen":\(t-8)},
+        [{"id":"317ef1","source":"Claude","folder":"theguard","state":"approval","progress":\(t-340),"since":\(t-340),"seen":\(t-8),"percent":81,"used":130000,"window":200000},
          {"id":"523c1c","source":"Codex","folder":"site","used":48000,"window":272000,"state":"tool","progress":\(t-740),"seen":\(t-30),"started":\(t-660)},
          {"id":"263cc2","source":"Amplifier","folder":"notes","state":"retry","progress":\(t-100),"seen":\(t-12),"failures":4},
          {"id":"307efd","source":"Ollama","state":"loaded","model":"Local model","bytes":8589934592,"vram":8589934592,"progress":\(t),"seen":\(t)}]
@@ -51,6 +51,7 @@ struct HealthRow: Decodable, Identifiable, Equatable {
         }
         if (failures ?? 0) >= 3 { return "Repeated failures or retries" }
         if let started, started < now - 600, progress < now - 600, ["tool","working"].contains(state) {
+            if let since_success, since_success > 10000 { return "Possible loop · over 10k tokens without reported progress" }
             return "Possible stall · no progress reported for 10 min"
         }
         return state.capitalized
@@ -124,6 +125,7 @@ struct SessionsView: View {
                 Text(o.words + ". Nothing is blocked, but their changes could collide.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
+        LaunchWarnings(resources: watch.resources)
         if let issue = watch.agents.signals.first { Button { navigate(.signals) } label: { Label(issue.title + " · Review issues", systemImage: "exclamationmark.circle") }.buttonStyle(PillButton()) }
         if rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
@@ -144,6 +146,7 @@ struct SessionsView: View {
     @ViewBuilder private var side: some View {
         Text("Subscription").partHeading()
         Subscription(feed: feed)
+        UsageHistory(feed: feed)
         let states = feed.providers
         if !states.isEmpty {
             Divider()
