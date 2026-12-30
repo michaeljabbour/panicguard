@@ -129,8 +129,13 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Check limits by themselves on Windows and Linux when allowed, with the same bid forecasts as on Mac.
 - [x] Check a computer on request for what slows agents down, without identifying it.
 
-## Next: a fuller picture of the computer
+## 0.6.3: the whole computer in view
 
+- [x] Look inside Docker: each container, the memory of its virtual machine, and the disk it holds.
+- [x] Watch agents bid for the computer live.
+- [x] Show when an app used the camera or screen in the time record, for a week.
+- [x] Tell one crashed app apart from the whole computer going down.
+- [x] Put agents that wait for you ahead of "Your Mac is fine", and use the same names everywhere.
 - [x] Give the computer a page of its own that looks by itself, with four more checks and what the machine is made of.
 - [x] Connect the AI tools found on a computer by default, and ask once after an update.
 

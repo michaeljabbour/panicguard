@@ -1,6 +1,6 @@
 [package]
 name = "theguard"
-version = "0.6.2"
+version = "0.6.3"
 edition = "2021"
 license = "MIT"
 description = "TheGuard for Windows and Linux: what is using this computer, who is watching or listening, and a way to pause it."
