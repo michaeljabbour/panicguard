@@ -26,7 +26,7 @@ import TheGuardCore
 
     private enum Doing { case nothing, gathering, sound(Clip), saying(Speaker.Cause), sample }
     private var doing = Doing.nothing, words: [AVAudioPlayer] = [], said: AVAudioPlayer?, after: Clip?, next: DispatchWorkItem?, speaker = Speaker()
-    /// True from the first sound to the last word, and in the breaths between.
+    /// True from the first sound to the last word, and in the breaths between. Touched strings stay quiet until it's over.
     var busy: Bool { if case .nothing = doing { return false }; return true }
 
     init(voice: String = Prefs.voice) {
@@ -77,7 +77,7 @@ import TheGuardCore
     private func sound(_ c: Clip) {
         clips.values.forEach { $0.stop() }; said?.stop(); said = nil; words = []; after = nil
         guard let p = clips[c] else { return talk() }
-        doing = .sound(c); p.volume = Float(Prefs.volume); p.currentTime = 0; p.play(); wait(max(0, p.duration - 0.15)) { $0.talk() }
+        doing = .sound(c); LineSound.hush(); p.volume = Float(Prefs.volume); p.currentTime = 0; p.play(); wait(max(0, p.duration - 0.15)) { $0.talk() }
     }
     private func talk() {
         if let c = after { return sound(c) }
@@ -90,7 +90,7 @@ import TheGuardCore
     }
     private func word() {
         guard !words.isEmpty else { said = nil; return talk() }
-        let p = words.removeFirst(); said = p; p.volume = Float(Prefs.volume); p.play(); wait(p.duration + Self.breath) { $0.word() }
+        let p = words.removeFirst(); said = p; LineSound.hush(); p.volume = Float(Prefs.volume); p.play(); wait(p.duration + Self.breath) { $0.word() }
     }
     private func players(_ n: [String]) -> [AVAudioPlayer] { n.compactMap { lines[$0].flatMap(Self.player) } }
     private func wait(_ t: TimeInterval, _ then: @escaping @MainActor (Sound) -> Void) {
@@ -106,13 +106,14 @@ import TheGuardCore
     // All player creation, seeking and scheduling stays off the UI thread.
     private final class Voices: @unchecked Sendable {
         private let lane = DispatchQueue(label: "theguard.strings", qos: .userInitiated)
+        /// For each note, each way of pulling it, twice over, so one can ring out while the other starts.
         private var players = [[AVAudioPlayer]]()
-        private var index = Array(repeating: 0, count: PluckedString.notes.count)
-        func prepare() {
+        private var turn = Array(repeating: 0, count: PluckedString.notes.count), ringing = [Int: AVAudioPlayer]()
+        func prepare(_ kind: PluckedString.Kind) {
             lane.async { [weak self] in
                 guard let self else { return }
                 for hz in PluckedString.notes {
-                    let samples = (0..<3).map { PluckedString.wav(PluckedString.samples(hz: hz, take: $0)) }
+                    let samples = (0..<PluckedString.pulls).map { PluckedString.wav(PluckedString.samples(hz: hz, pull: $0, kind: kind)) }
                     let voices = (samples + samples).compactMap { try? AVAudioPlayer(data: $0) }
                     voices.first?.prepareToPlay()
                     self.players.append(voices)
@@ -122,21 +123,25 @@ import TheGuardCore
                 }
             }
         }
-        func sound(_ note: Int, volume: Float, pan: Float, at time: Double) {
+        func sound(_ note: Int, force: Double, volume: Float, pan: Float, at time: Double) {
             lane.async { [weak self] in
-                guard let self, !self.players[note].isEmpty else { return }
+                guard let self, self.players.indices.contains(note), self.players[note].count == PluckedString.pulls * 2 else { return }
                 let delay = time - ProcessInfo.processInfo.systemUptime
                 guard delay > -0.09 else { return }
-                let voices = self.players[note], i = self.index[note]
-                let player = voices[i]
-                self.index[note] = (i + 1) % voices.count
-                player.volume = volume
+                self.turn[note] = 1 - self.turn[note]
+                let player = self.players[note][PluckedString.pull(force: force) + self.turn[note] * PluckedString.pulls]
+                // A string has one voice. Touched again, it stops what it was doing.
+                if let was = self.ringing[note], was !== player { was.setVolume(0, fadeDuration: 0.07) }
+                self.ringing[note] = player
+                if player.isPlaying { player.stop() }
+                player.setVolume(volume, fadeDuration: 0)
                 player.pan = pan
                 if player.currentTime > 0 { player.currentTime = 0 }
                 if delay <= 0 { player.play() }
                 else { player.play(atTime: player.deviceCurrentTime + delay) }
             }
         }
+        func hush() { lane.async { [weak self] in self?.ringing.values.forEach { $0.setVolume(0, fadeDuration: 0.25) }; self?.ringing = [:] } }
     }
     private static var strings: Voices?, sweep = StringSweep()
     static var on: Bool { Prefs.d.bool(forKey: "lineSound") }
@@ -144,21 +149,26 @@ import TheGuardCore
         guard on else { rest(); return }
         guard strings == nil else { return }
         strings = Voices()
-        strings?.prepare()
+        strings?.prepare(Prefs.stringSound)
     }
     static func rest() { strings = nil; sweep = StringSweep(); greet = false }
-    /// Switched on, it plays one note, so it's clear what was switched on.
+    /// Switched on, it plays a few notes, so it's clear what was switched on.
     static func turn(_ o: Bool) { Prefs.d.set(o, forKey: "lineSound"); if o { greet = true; if strings == nil { prepare() } else { hello() } } else { rest() } }
     private static var greet = false
-    private static func hello() { guard greet else { return }; greet = false; strum([.init(id: "", at: 0.5, force: 0.8, width: 2.5)]) }
+    private static func hello() { guard greet else { return }; greet = false; strum([10, 7, 5, 3].map { .init(id: "\($0)", at: 0.5, force: 0.7, width: 1) }) { Int($0.id) ?? 5 } }
+    /// Another kind of string was chosen in Settings, so they hear it.
+    static func choose() { rest(); guard on else { return }; greet = true; prepare() }
+    /// An alert or a voice is starting, so whatever still rings fades out under it.
+    static func hush() { strings?.hush() }
     /// A quick sweep is a strum: one string after another, the way a hand crosses them. The harder the pull, the louder.
-    static func strum(_ slips: [LineModel.Slip]) {
-        guard !slips.isEmpty, on else { return }; guard let strings else { return prepare() }
+    /// `note` says which of `PluckedString.notes` a line plays. Strings never sound over an alert or a voice. They still move.
+    static func strum(_ slips: [LineModel.Slip], note: (LineModel.Slip) -> Int) {
+        guard !slips.isEmpty, on, !Sound.shared.busy else { return }; guard let strings else { return prepare() }
         let now = ProcessInfo.processInfo.systemUptime
         for s in slips {
-            let n = PluckedString.note(width: s.width)
+            let n = note(s)
             guard let strike = sweep.strike(note: n, force: s.force, now: now) else { continue }
-            strings.sound(n, volume: Float(Prefs.volume * strike.gain), pan: Float((s.at - 0.5) * 0.32), at: now + strike.delay)
+            strings.sound(n, force: s.force, volume: Float(Prefs.volume * strike.gain), pan: Float((s.at - 0.5) * 0.32), at: now + strike.delay)
         }
     }
 }

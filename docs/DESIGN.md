@@ -130,7 +130,7 @@ How it behaves, the same on every system:
 
 The rules are in `Speaker.swift` and `voice.rs`. Change both.
 
-A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
+A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower, and every line in a view has its own note as far as the notes go, from a scale of five in D, so any sweep is in tune with itself and with the recordings. The timing and weight wander a little, as a hand does. Strings never sound over an alert or a voice. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
 
 ## Accessibility
 

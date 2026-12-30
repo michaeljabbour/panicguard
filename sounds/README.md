@@ -14,7 +14,7 @@ Plucked strings and felt, all in D. Recorded with ElevenLabs on a paid plan in D
 | `chris-critical` | "Your computer is almost out of memory. Save your work now." | -17 |
 | `chris-clear` | "All clear. It's safe to carry on." | -17 |
 
-Marshall and Kimberly say short sentences that combine, each recorded in five phrasings and leveled to -17 LUFS. `marshall-app-paused-3` is Marshall, the sentence `app-paused`, the third phrasing. Marshall is chosen to begin with.
+Marshall and Kimberly say short sentences that combine, each recorded in five phrasings and leveled to about -17 LUFS. `marshall-app-paused-3` is Marshall, the sentence `app-paused`, the third phrasing. Marshall is chosen to begin with.
 
 | Sentence | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|

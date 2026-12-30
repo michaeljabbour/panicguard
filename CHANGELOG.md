@@ -5,6 +5,8 @@
 - The voice speaks in short sentences: what happened, what TheGuard did, and what to do. Marshall and Kimberly have five phrasings of each, so it doesn't repeat itself.
 - The voice says one thing at a time. Several alarms at once become one message, a repeat is shorter, and after three in half an hour it leaves it to the sound.
 - The voice stays quiet while your camera or microphone is in use, and ends its sentence and stops when you pause or resume something.
+- Strings on Mac sound like a harp, or like nylon or steel guitar strings: choose in Settings, Sound and movement. Every line in a view has its own note, a harder pull is brighter, and a sweep no longer repeats one note on a fixed beat.
+- Touched strings stay quiet while an alert or a voice is playing.
 
 ## 0.6.1, December 30, 2026
 
