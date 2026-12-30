@@ -1,9 +1,12 @@
 //! The real guard and real agents: what they ask over MCP, and what happens to real programs.
 #![cfg(feature = "unattended")]
 use serde_json::{json, Value};
-use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, thread::sleep, time::Duration};
+use std::{io::{BufRead, BufReader, Write}, path::{Path, PathBuf}, process::{Child, ChildStdin, ChildStdout, Command, Stdio}, sync::{RwLock, RwLockReadGuard}, thread::sleep, time::Duration};
 const TG: &str = env!("CARGO_BIN_EXE_theguard");
 fn ms(n: u64) { sleep(Duration::from_millis(n)) }
+/// Every program these tests start counts as this test program's own work, so the guard that is told memory ran out holds all of them, whichever test they belong to. Windows counts how often a program is held, so the other test's resume then isn't enough. That test runs while no other has a program going.
+static HELD: RwLock<()> = RwLock::new(());
+fn unheld() -> RwLockReadGuard<'static, ()> { HELD.read().unwrap_or_else(|e| e.into_inner()) }
 struct Kid(Child); impl Drop for Kid { fn drop(&mut self) { self.0.kill().ok(); self.0.wait().ok(); } }
 /// A folder of its own, so nothing here can reach the person's TheGuard.
 fn folder(n: &str) -> PathBuf { let d = std::env::temp_dir().join(format!("tt-{n}-{}", std::process::id())); std::fs::remove_dir_all(&d).ok(); std::fs::create_dir_all(&d).unwrap(); d }
@@ -41,7 +44,7 @@ impl App {
 }
 /// Two real agents, over MCP. The robot is a program of its own, so it counts as somebody else.
 #[test] fn agents_on_the_same_files_are_warned() {
-    let d = folder("files"); for x in ["app/.git", "app/src", "fix/src"] { std::fs::create_dir_all(d.join(x)).unwrap() } std::fs::write(d.join("fix/.git"), "gitdir: ../app/.git/worktrees/fix").unwrap(); let _g = guard(&d);
+    let _unheld = unheld(); let d = folder("files"); for x in ["app/.git", "app/src", "fix/src"] { std::fs::create_dir_all(d.join(x)).unwrap() } std::fs::write(d.join("fix/.git"), "gitdir: ../app/.git/worktrees/fix").unwrap(); let _g = guard(&d);
     let name = format!("robot{}", std::process::id()); let exe = d.join(if cfg!(windows) { format!("{name}.exe") } else { name.clone() }); std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
     let _bot = Kid((0..30).find_map(|_| Command::new(&exe).args(["--exact", "helper"]).env("TT_FILES", &d).stdout(Stdio::null()).spawn().map_err(|_| ms(100)).ok()).expect("the robot should start")); for _ in 0..200 { if d.join("began").exists() { break } ms(100) } assert!(d.join("began").exists());
     let mut a = Agent::new(&d); let mut on = |tree: Value, paths: Value| { let (ok, r) = a.call("claim", json!({"mb": 50, "worktree": tree, "paths": paths, "why": "Editing too"})); assert!(ok); assert_eq!(r["answer"], "go", "{r}"); r };
@@ -59,18 +62,18 @@ fn does(code: u32) -> Vec<String> { if cfg!(windows) { vec!["cmd".into(), "/c".i
 fn under(d: &Path, claim: &[&str], command: &[String]) -> Command { let mut c = tg(d, claim); c.arg("--").args(command).stdout(Stdio::null()); c }
 fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"]).output().unwrap().stdout).unwrap()["turns"].clone() }
 #[test] fn a_command_runs_under_a_claim() {
-    let d = folder("run"); assert_eq!(under(&d, &["--claim", "50"], &does(3)).status().unwrap().code(), Some(3), "nobody is taking turns, so it just runs"); let _g = guard(&d); for n in [0, 3] { assert_eq!(under(&d, &["--claim", "50", "--reason", "A test"], &does(n)).status().unwrap().code(), Some(n as i32)) }
+    let _unheld = unheld(); let d = folder("run"); assert_eq!(under(&d, &["--claim", "50"], &does(3)).status().unwrap().code(), Some(3), "nobody is taking turns, so it just runs"); let _g = guard(&d); for n in [0, 3] { assert_eq!(under(&d, &["--claim", "50", "--reason", "A test"], &does(n)).status().unwrap().code(), Some(n as i32)) }
     assert_eq!(under(&d, &["--claim", "90000000"], &does(0)).status().unwrap().code(), Some(75), "more than there is, so nothing was started"); assert_eq!(under(&d, &["--claim", "50"], &["no-such-program".into()]).status().unwrap().code(), Some(127)); assert_eq!(turns(&d), json!([]), "every claim was given back");
     // It waits for whoever has the tool, and starts when they're done.
     let mut a = Agent::new(&d); let id = a.call("claim", json!({"mb": 50, "uses": ["simulator"], "why": "First"})).1["claim"].clone(); let mut w = Kid(under(&d, &["--claim", "50", "--uses", "simulator"], &does(4)).spawn().unwrap()); ms(1500); assert!(w.0.try_wait().unwrap().is_none(), "it waits"); assert_eq!(turns(&d).as_array().unwrap().len(), 2);
     a.call("release", json!({"claim": id})); assert_eq!(w.0.wait().unwrap().code(), Some(4)); assert_eq!(turns(&d), json!([]));
 }
 #[cfg(unix)] #[test] fn ending_a_run_ends_its_command_and_its_claim() {
-    let d = folder("term"); let _g = guard(&d); let mark = d.join("began"); let sh = format!("trap 'echo ended > {0}; exit 143' TERM; echo > {0}; while :; do sleep 0.1; done", mark.display()); let mut w = Kid(under(&d, &["--claim", "50"], &["sh".into(), "-c".into(), sh]).spawn().unwrap());
+    let _unheld = unheld(); let d = folder("term"); let _g = guard(&d); let mark = d.join("began"); let sh = format!("trap 'echo ended > {0}; exit 143' TERM; echo > {0}; while :; do sleep 0.1; done", mark.display()); let mut w = Kid(under(&d, &["--claim", "50"], &["sh".into(), "-c".into(), sh]).spawn().unwrap());
     for _ in 0..100 { if mark.exists() { break } ms(100) } ms(300); assert_eq!(turns(&d).as_array().unwrap().len(), 1); unsafe { libc::kill(w.0.id() as i32, libc::SIGTERM); } assert_eq!(w.0.wait().unwrap().code(), Some(143)); assert_eq!(std::fs::read_to_string(&mark).unwrap(), "ended\n"); assert_eq!(turns(&d), json!([]));
 }
 #[test] fn an_agent_pauses_and_the_person_undoes_it() {
-    let d = folder("pause"); set(&d, json!({"agentsPause": "tell"})); let app = App::new(&d, "idle"); let other = App::new(&d, "mine"); let _g = guard(&d); let mut a = Agent::new(&d); let q = |n: &str| json!({"app": n, "reason": "A build needs room"});
+    let _unheld = unheld(); let d = folder("pause"); set(&d, json!({"agentsPause": "tell"})); let app = App::new(&d, "idle"); let other = App::new(&d, "mine"); let _g = guard(&d); let mut a = Agent::new(&d); let q = |n: &str| json!({"app": n, "reason": "A build needs room"});
     // Both were started by this test, so they'd count as its own work. That needs nobody's leave.
     let (ok, r) = a.call("pause_app", q(&app.name)); assert!(ok, "{r}"); assert_eq!(r["status"], "paused"); assert!(app.still()); assert!(!a.call("pause_app", q(&app.name)).0, "once is enough"); let (_, s) = a.call("mac_status", json!({"limit": 50})); let me = s["apps"].as_array().unwrap().iter().find(|x| x["name"] == app.name).expect("listed").clone(); assert!(me["paused_by"].is_string(), "{me}");
     let (ok, r) = a.call("resume_app", q(&app.name)); assert!(ok, "{r}"); assert!(app.moves());
@@ -79,7 +82,7 @@ fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"
 }
 /// Memory is only pretended to run out. The guard, the agent and its helper are real. `autoPause` is off, so no app on this computer is touched.
 #[test] fn agents_give_way_before_apps_do() {
-    let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
+    let _all = HELD.write().unwrap_or_else(|e| e.into_inner()); let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());
     std::fs::write(&f, "2200").unwrap(); ms(2500); let (_, r) = a.call("claim", json!({"mb": 10, "why": "Another"})); assert_eq!(r["answer"], "wait", "nothing new starts: {r}"); assert!(r["message"].as_str().unwrap().contains("Memory is short")); let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!((&r["answer"], &r["mb"]), (&json!("use_less"), &json!(200)), "{r}"); assert!(app.moves(), "asked before it's held");
     // A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
@@ -87,7 +90,7 @@ fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"
     std::fs::write(&f, "9000").unwrap(); assert!((0..40).any(|_| { ms(500); app.moves() }), "it carries on when there's room"); drop(g);
 }
 #[test] fn a_guard_that_was_killed_leaves_nothing_stuck() {
-    let d = folder("killed"); let app = App::new(&d, "stuck"); { let _g = guard(&d); assert!(tg(&d, &["--pause", &app.name]).stdout(Stdio::null()).status().unwrap().success()); assert!(app.still()); } assert!(app.still(), "killed, so it couldn't let go"); assert!(d.join("running").exists()); let _g = guard(&d); assert!(app.moves());
+    let _unheld = unheld(); let d = folder("killed"); let app = App::new(&d, "stuck"); { let _g = guard(&d); assert!(tg(&d, &["--pause", &app.name]).stdout(Stdio::null()).status().unwrap().success()); assert!(app.still()); } assert!(app.still(), "killed, so it couldn't let go"); assert!(d.join("running").exists()); let _g = guard(&d); assert!(app.moves());
 }
 #[test] fn one_switch_turns_it_all_off() { let d = folder("off"); set(&d, json!({"agentsShare": false})); let _g = guard_off(&d); let mut a = Agent::new(&d); for (n, q) in [("claim", json!({"mb": 1, "why": "x"})), ("mac_status", json!({})), ("pause_app", json!({"app": "x", "reason": "x"}))] { let (ok, r) = a.call(n, q); assert!(!ok && r["status"] == "off", "{n}: {r}") } }
 fn guard_off(d: &Path) -> Kid { let g = Kid(tg(d, &["--guard"]).stdout(Stdio::null()).spawn().unwrap()); ms(2000); g }
