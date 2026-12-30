@@ -88,6 +88,7 @@ import TheGuardCore
     private var pressure: DispatchSourceMemoryPressure?
     private var interval = 0
     private(set) var recorder: Recorder?
+    private var sessions: SessionRecord?
     private var namedApps = Date.distantPast
     private var activity: NSObjectProtocol?
     private var past: [(Date, [String: UInt64])] = []
@@ -108,7 +109,7 @@ import TheGuardCore
         if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath, clip: .released) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
-        recorder = Recorder(folder: folder)
+        recorder = Recorder(folder: folder); sessions = SessionRecord(folder: folder)
         startTurns()
         let s = sensors, eyes = eyes, kin = turns!.desk.families, look: @Sendable () -> Void = { [weak self] in
             let r = s.read(who: eyes.open), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
@@ -208,7 +209,11 @@ import TheGuardCore
         if tense { lastTense = r.time }
         guard Date().timeIntervalSince(namedApps) > (tense ? 20 : 60) else { work.async { rec.add(Sample(r), urgent: tense) }; return }
         namedApps = Date()
-        work.async { rec.add(Sample(r, apps: Processes.usage(Processes.snapshot(cpu: false))), urgent: tense) }
+        let seen = sessions
+        work.async {
+            let all = Processes.snapshot(cpu: false), s = Sample(r, apps: Processes.usage(all)); rec.add(s, urgent: tense)
+            seen?.add(SessionMoment(t: s.t, x: SessionNote.from(SessionRow.read(), all, now: s.t)))       // the same moment, so they line up
+        }
     }
 
     func take(_ r: Reading, gpuPid: Int32? = nil) {

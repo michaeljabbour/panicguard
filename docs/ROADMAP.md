@@ -111,7 +111,7 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 | Which agent launched these workers? | Process families show grouped resource use. | Trace growth back to the spawning session. |
 | Why will my server not start? | Local process activity is visible. | Identify port conflicts and the owning process. |
 | What happened overnight? | The console keeps a system record and recent decisions. | Summarize completions, blocked work, errors and leftover helpers. |
-| What triggered the slowdown? | System history and session reports are available separately. | Align session events with the system timeline. |
+| What triggered the slowdown? | The next release shows each reporting session beside any moment of the last week. | Point out the session that changed most before a slowdown. |
 
 ## Longer-term milestones
 

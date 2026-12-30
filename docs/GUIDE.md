@@ -52,7 +52,7 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 
 Open it from the menu, or right-click the icon.
 
-- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Click or drag along the time record to go back up to three days. Replay plays the whole period in ten seconds. Click an app to follow it through time.
+- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Click or drag along the time record to go back up to a week. At an earlier moment, the sessions button shows what each reporting agent session was doing and its memory. Replay plays the whole period in ten seconds. Click an app to follow it through time.
 - **Agents.** Overview shows AI app memory and CPU separately from claims, session context and warnings. On Mac, Turns and Issues appear when relevant. [Session reporting](HEALTH.md) explains the thresholds and client setup. You can put one first, ask it to use less, or hold it.
 - **Reports.** The week's crash reports in plain words. The original text is one click away. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**

@@ -97,7 +97,7 @@ It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or
 
 ![The console](docs/pictures/console.png)
 
-All of the memory is 256 lines, grouped by app at true scale, and the large number is what's left. Drag along the time record to see what was running at any moment of the last three days. Crash reports are explained in plain words. Agents and settings are in the same window.
+All of the memory is 256 lines, grouped by app at true scale, and the large number is what's left. Drag along the time record to see what was running at any moment of the last week. Crash reports are explained in plain words. Agents and settings are in the same window.
 
 ## What works where
 

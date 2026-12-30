@@ -4,7 +4,7 @@ import TheGuardCore
 
 @MainActor final class ConsoleModel: ObservableObject {
     enum Tab: String, CaseIterable { case now = "Now", agents = "Agents", reports = "Reports", settings = "Settings" }
-    enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : "3 days" }; var seconds: Double { rawValue * 3600 } }
+    enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72, week = 168; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : self == .three ? "3 days" : "Week" }; var seconds: Double { rawValue * 3600 } }
     @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .now || tab == .reports { load() } } } }
     @Published var agentPage = AgentsView.Page.health
     @Published var agentRequest = 0
@@ -14,6 +14,7 @@ import TheGuardCore
     @Published var range = Date().addingTimeInterval(-3600)...Date()
     @Published var points: [Sample] = []                 // thinned for drawing
     @Published var named: [Sample] = []                  // the readings that name apps, in order
+    @Published var sessions: [SessionMoment] = []        // what agent sessions were doing, in order
     @Published var marks: [CrashMark] = []
     @Published var notable: Trend?                       // the one thing in this period most worth going to
     @Published var began: Date?                          // when the record starts, if that's inside the period
@@ -77,10 +78,10 @@ import TheGuardCore
         if full { lastFull = Date() }
         Task.detached(priority: .userInitiated) {
             let now = Date(), from = now.addingTimeInterval(-long), rec = Recorder(folder: folder), all = rec.samples(since: from)
-            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }
+            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }, sessions = SessionRecord(folder: folder).read(since: from)
             await MainActor.run {
                 guard mine == self.turn, self.pos == nil else { return }         // a newer choice was made, or someone is looking at the past
-                self.points = p; self.named = named; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
+                self.points = p; self.named = named; self.sessions = sessions; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
             }
             guard full else { return }
             let r = Diagnostic.all(since: now.addingTimeInterval(-7 * 86_400)), mac = r.filter { $0.kind == .macCrash }

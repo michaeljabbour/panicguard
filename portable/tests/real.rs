@@ -106,6 +106,15 @@ fn moving(d: &Dummy) -> bool { let r = || std::fs::read_to_string(&d.2).unwrap_o
     println!("{out}"); assert!(o.status.success() && out.contains("watched for"), "{out}");
     if std::env::var_os("TG_NEED_TRAY").is_some() { assert!(out.contains("tray: true"), "{out}"); }
 }
+/// What an adapter reported is kept beside the reading of the same moment, with the memory of the program it came from.
+#[cfg(unix)] #[test] fn sessions_are_kept_beside_the_record() {
+    let d = folder("sessions"); let h = d.join(".theguard-health"); std::fs::create_dir_all(&h).unwrap(); let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    std::fs::write(h.join("health.json"), serde_json::json!([{"id": "a1b2c3", "source": "Claude", "state": "tool", "seen": t, "tokens": 9000, "pid": std::process::id(), "prompt": "secret"}]).to_string()).unwrap();
+    assert!(at(&d, &["--guard", "--for", "3"]).env("HOME", &d).stdout(Stdio::null()).stderr(Stdio::null()).status().unwrap().success());
+    let read = |n: &str| -> Vec<Value> { std::fs::read_dir(d.join("theguard").join(n)).unwrap().flatten().flat_map(|f| std::fs::read_to_string(f.path()).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect::<Vec<Value>>()).collect() };
+    let (s, r) = (read("sessions"), read("record")); let x = &s[0]["x"][0]; assert_eq!((&x["i"], &x["e"], &x["k"]), (&"a1b2c3".into(), &"tool".into(), &9000.into()), "{s:?}"); assert!(x["mb"].as_u64().unwrap() > 0 && !format!("{s:?}").contains("secret"));
+    assert!(r.iter().any(|r| r["t"] == s[0]["t"] && r["m"].is_u64()), "at the same moment as a reading"); std::fs::remove_dir_all(d).ok();
+}
 /// `--export` gives raw readings, one a line, and nothing else: not the summary it used to fall through to.
 #[test] fn exporting_gives_only_readings() {
     let d = std::env::temp_dir().join(format!("tg-export-{}", std::process::id())); std::fs::create_dir_all(&d).unwrap();

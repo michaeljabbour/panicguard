@@ -1,8 +1,10 @@
 # Changes
 
-## Next
+## Unreleased
 
 - Agents can name the worktree and files they will change when they claim. Two agents on the same files in one worktree are both warned, and nothing is blocked. Agents in separate worktrees are left alone.
+- Pick a moment from the last week in the console and see what each reporting agent session was doing then, with its tokens and memory. This works on Mac, Windows and Linux.
+- Session history stays on this computer in at most 10 MB, without prompts. All records now fit in 110 MB, up from 100 MB.
 
 ## 0.5.4, December 28, 2026
 

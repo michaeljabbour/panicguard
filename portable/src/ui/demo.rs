@@ -1,6 +1,6 @@
 //! An invented computer with 64 GB, to look at the windows without touching a real one. Only in builds with the `pictures` feature, and in tests.
 use super::finish::{offset, Os};
-use crate::{feedback::{self, Ask, Shown}, notices::{Notice, Sort}, rubric::{Rubric, Step, Trial}, state::*};
+use crate::{feedback::{self, Ask, Shown}, notices::{Notice, Sort}, rubric::{Rubric, Step, Trial}, sessions::{Moment, Note}, state::*};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Scene { Calm, Strain, Paused, Alarm }
@@ -92,6 +92,13 @@ impl Act for Demo {
     fn settings(&self) -> Settings { self.set.lock().unwrap().clone() }
     fn set(&self, s: Settings) -> Done { *self.set.lock().unwrap() = s; self.note("set".into()) }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let n = (to.saturating_sub(from) / 60).max(1); (0..n).step_by(6).map(|i| { let (c, g, m) = reading(2, i as f64 / n as f64, i as usize); Sample { t: from + i * 60, m, p: 1, c, g, a: Some(self.view().apps.iter().take(10).map(|a| (a.name.clone(), a.memory_mb * m / 28)).collect()), ..Default::default() } }).collect() }
+    /// Three sessions, the last of them started half way through the time asked for. Two run in one program.
+    fn sessions(&self, from: u64, to: u64) -> Vec<Moment> {
+        let note = |i: &str, s: &str, e: &str| Note { i: i.into(), s: s.into(), e: e.into(), q: 8, ..Default::default() }; let half = from + (to - from) / 2;
+        (from / 60..=to / 60).map(|m| m * 60).map(|t| { let k = t.saturating_sub(from) * 1000 / (to - from).max(1);
+            let mut x = vec![Note { k: Some(400_000 + k * 1700), u: Some(60_000 + k * 90), w: Some(200_000), c: Some(30 + k * 45 / 1000), mb: Some(700 + k * 5), ..note("317ef19c02aa4d10", "Claude", "tool") }, Note { q: 540, u: Some(48_000), mb: Some(1300), o: 1, ..note("523c1c77b0e94f31", "Codex", "approval") }];
+            if t >= half { x.push(Note { k: Some(90_000), mb: Some(1300), o: 1, ..note("9be0215d6c3f8a44", "Codex", "working") }) } Moment { t, x } }).collect()
+    }
     fn report_text(&self, f: &str) -> Option<String> { Some(format!("{{\"file\":\"{f}\",\"signal\":\"SIGSEGV\"}}\n[The rest of the report the system wrote]")) }
     fn notices(&self) -> Vec<Notice> { self.notes.lock().unwrap().clone() }
     fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }

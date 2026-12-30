@@ -166,3 +166,10 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 #[test] fn sounds_and_voices_can_be_heard_first() {
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, d| { u.settings.section = 5; d.set.lock().unwrap().speak = false }); w.click("Question: Listen"); w.click("All clear: Listen"); w.click("Voice: Chris"); let d: Vec<String> = w.did().into_iter().filter(|x| x != "set").collect(); assert_eq!(d, ["hear question", "hear all-clear", "hear chris"]); assert_eq!(w.d.settings().voice, "chris"); w.click("Voice: Chris"); assert_eq!(w.did().last().unwrap(), "hear chris", "again");
 }
+#[test] fn sessions_at_a_slowdown_last_week() {
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); assert!(!w.names().iter().any(|n| n.ends_with(" sessions")), "only for a moment that has passed"); w.click("Week"); let r = w.rect("Moment to look at"); let at = |x: f32| pos2(r.left() + r.width() * x, r.center().y);
+    w.press(at(0.1), PointerButton::Primary); let t = w.u().console.at.unwrap(); assert!((6 * 86_400..7 * 86_400).contains(&(w.u().v.time - t))); w.click("Two sessions"); w.go(3); let n = w.names();
+    assert!(n.iter().any(|n| n.starts_with("Claude \u{b7} 317ef1, Running a tool, Context 69K of 200K tokens") && n.contains("input tokens so far, 1.2 GB")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("Codex \u{b7} 523c1c, Waiting for approval, last heard 9 min before, Context 48K tokens") && n.ends_with("1.3 GB shared with 1 more")), "{n:?}");
+    w.press(at(0.8), PointerButton::Primary); w.go(3); assert!(w.find("Three sessions").is_some() && w.names().iter().any(|n| n.starts_with("Codex \u{b7} 9be021")), "it follows the moment");
+    w.click("Three sessions"); w.go(3); assert!(!w.names().iter().any(|n| n.starts_with("Codex \u{b7} "))); w.click("Back to now"); assert!(w.find("Three sessions").is_none());
+}

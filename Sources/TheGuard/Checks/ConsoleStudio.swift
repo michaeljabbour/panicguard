@@ -37,6 +37,11 @@ import TheGuardCore
             let r = Reading(time: t, freePercent: 71, cpu: min(100.0, work + late), gpu: x < 0.58 ? calm : drawing, usedBytes: UInt64(sum), totalBytes: 64 << 30)
             v.append(Sample(r, apps: zip(apps, gb).filter { $1 > 0.03 }.map { Usage(name: $0.0, bundlePath: nil, memory: UInt64($1 * 1_073_741_824)) }))
         }
+        m.sessions = stride(from: 0.0, through: long, by: 60).map { s in
+            let x = s / long, t = Int(from.timeIntervalSince1970 + s)
+            return SessionMoment(t: t, x: [SessionNote(i: "317ef19c02aa4d10", s: "Claude", e: "tool", q: 8, k: 400_000 + Int(x * 1_700_000), u: 60_000 + Int(x * 90_000), w: 200_000, c: 30 + Int(x * 45), mb: 700 + Int(x * 5000)),
+                SessionNote(i: "523c1c77b0e94f31", s: "Codex", e: "approval", q: 540, u: 48_000, mb: 1300, o: 1), SessionNote(i: "9be0215d6c3f8a44", s: "Codex", e: "working", q: 4, k: 90_000, mb: 1300, o: 1)])
+        }
         m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true; return m
     }
     /// Every tab, the past, and every section, in all four finishes, and the harder cases in two. No settings are saved.
@@ -53,7 +58,8 @@ import TheGuardCore
         }
         for f in [Finish.black, .stone] {
             shot(model(.day), watch(paused: true), f, "day-paused"); shot(model(.three, strain: 2.6), watch(strain: 2.6), f, "full"); shot(model(strain: 3.4), watch(strain: 3.4), f, "smallest", ConsoleView.least)
-            let m = model(.day, mac: true); m.tab = .reports; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep")
+            let m = model(.day, mac: true); m.tab = .reports; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep"); let w = model(.week); w.go(w.date(0.2)); shot(w, watch(), f, "week", ConsoleView.least)
+            Studio.write(SessionList(notes: SessionMoment.at(w.date(0.2), w.sessions), at: w.date(0.2)).finished(), dir.appendingPathComponent("console-sessions-\(f.rawValue).png"), scale: 1)
             let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)
         }
         for (f, size) in [(Finish.black, ConsoleView.least), (.stone, ConsoleView.usual)] { let w = watch(); w.feedback.begin(); w.feedback.text = "The menu opens slowly when I use my second display"; shot(model(), w, f, "feedback", size) }
