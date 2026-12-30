@@ -37,17 +37,16 @@ fn home(p: &str) -> PathBuf {
 }
 fn place(p: &Path) -> Option<WorkFile> {
     if !p.is_absolute() || p.as_os_str().len() > LONGEST { return None }
-    let mut full = PathBuf::new();
-    for c in p.components() { match c { Component::ParentDir => { full.pop(); } Component::CurDir => {} Component::Normal(x) if x.to_string_lossy().contains('*') => break, c => full.push(c) } }      // src/** is src
-    // A file may not be there yet, so links are followed as far as the path exists.
-    let real = full.ancestors().find_map(|a| { let r = a.canonicalize().ok()?; let rest = full.strip_prefix(a).ok()?; Some(if rest.as_os_str().is_empty() { r } else { r.join(rest) }) })?;
+    // One step at a time, so a link is followed before a `..` after it. What isn't there yet is taken as written. src/** is src.
+    let mut real = PathBuf::new();
+    for c in p.components() { match c { Component::ParentDir => { real.pop(); } Component::CurDir => {} Component::Normal(x) if x.to_string_lossy().contains('*') => break, Component::Normal(x) => { real.push(x); if let Ok(r) = real.canonicalize() { real = r } } c => real.push(c) } }
     let text = |p: &Path| { let s = p.to_string_lossy(); if cfg!(windows) { s.trim_start_matches(r"\\?\").replace('\\', "/") } else { s.into_owned() } };
     match real.ancestors().find(|d| is_worktree(d)) { Some(d) => WorkFile::new(&text(d), &text(real.strip_prefix(d).ok()?)), None => WorkFile::new("", &text(&real)) }
 }
 /// A clone has a `.git` folder. A linked worktree has a `.git` file, and so does a submodule, which belongs to the worktree around it.
 fn is_worktree(d: &Path) -> bool {
     let g = d.join(".git"); if !g.exists() { return false }
-    !g.is_file() || std::fs::read_to_string(g).map_or(true, |s| { let s = s.replace('\\', "/"); !s.contains("/modules/") || s.contains("/worktrees/") })
+    !g.is_file() || std::fs::read_to_string(g).map_or(true, |s| { let s = s.replace('\\', "/"); s.rfind("/modules/").is_none_or(|m| s.rfind("/worktrees/").is_some_and(|w| w > m)) })      // whichever is last: a worktree can have submodules, and a submodule worktrees
 }
 
 #[cfg(test)] mod tests {
@@ -62,8 +61,10 @@ fn is_worktree(d: &Path) -> bool {
         assert!(meet(&ask(&main, &["src"]), &ask(&main, &["src/new/login.rs"])), "a folder holds what is in it, there yet or not"); assert!(!meet(&ask(&main, &["src/app"]), &ask(&main, &["src/apple", "docs"])));
         assert!(meet(&ask(&main.join("src"), &["../src/./a.rs"]), &ask(&main, &["src/*.rs"])), "however it is written"); assert!(meet(&ask(&d, &["app/src/a.rs"]), &ask(&main, &[main.join("src/a.rs").to_str().unwrap()])));
         assert!(!meet(&ask(&main, &["src/a.rs"]), &ask(&tree, &["src/a.rs"])), "the same file in another worktree is another file"); assert!(!meet(&ask(&main, &[]), &ask(&tree, &[])), "even when one worktree is inside the other");
-        assert!(meet(&ask(&main, &[]), &ask(&sub, &["b.rs"])), "a submodule is part of its worktree"); assert_eq!((ask(&tree, &["src/a.rs"])[0].shown(), ask(&tree, &[])[0].shown()), ("src/a.rs", "."));
-        #[cfg(unix)] { std::os::unix::fs::symlink(&main, d.join("link")).unwrap(); assert!(meet(&ask(&d.join("link"), &["src/new.rs"]), &ask(&main, &["src"])), "a link leads to the same place"); }
+        assert!(meet(&ask(&main, &[]), &ask(&sub, &["b.rs"])), "a submodule is part of its worktree"); fs::create_dir_all(tree.join("lib")).unwrap(); fs::write(tree.join("lib/.git"), "gitdir: /x/app/.git/worktrees/fix/modules/lib\n").unwrap(); assert!(meet(&ask(&tree, &[]), &ask(&tree.join("lib"), &["b.rs"])), "in a linked worktree too");
+        fs::write(tree.join("lib/.git"), "gitdir: /x/app/.git/modules/lib/worktrees/two\n").unwrap(); assert!(!meet(&ask(&tree, &[]), &ask(&tree.join("lib"), &["b.rs"])), "but a submodule's own worktree is separate");
+        assert_eq!((ask(&tree, &["src/a.rs"])[0].shown(), ask(&tree, &[])[0].shown()), ("src/a.rs", "."));
+        #[cfg(unix)] { std::os::unix::fs::symlink(&main, d.join("link")).unwrap(); assert!(meet(&ask(&d.join("link"), &["src/new.rs"]), &ask(&main, &["src"])), "a link leads to the same place"); fs::create_dir_all(d.join("far/dir")).unwrap(); std::os::unix::fs::symlink(d.join("far/dir"), main.join("out")).unwrap(); assert_eq!(ask(&main, &["out/../a.txt"]), ask(&d, &["far/a.txt"]), "a link is followed before the step back"); }
         fs::remove_dir_all(&d).ok();
     }
     #[test] fn what_cant_be_placed_is_counted() {
