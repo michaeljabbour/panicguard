@@ -3,10 +3,10 @@ on: { push: { branches: [claude/project-thread-d0fp8y] } }
 permissions: { contents: read }
 jobs:
   trial:
-    strategy: { fail-fast: false, matrix: { part: [A, B, C] } }
-    runs-on: macos-15
-    timeout-minutes: 4
+    strategy: { fail-fast: false, matrix: { include: [{ os: macos-15, run: "cd trial && ./check.sh" }, { os: macos-26, run: "cd trial && ./check.sh" }, { os: macos-15, run: "bash trial/update.sh B; brew audit --cask --new michaeljabbour/tap/theguard" }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: brew update && brew --version
-      - run: bash trial/update.sh ${{ matrix.part }}
+      - run: ${{ matrix.run }}

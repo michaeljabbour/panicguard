@@ -2,8 +2,7 @@ cask "theguard" do
   version "0.6.1"
   sha256 "aff13e0f4d58815847bbddab933ee89f6c4d64af69b660adac47c655686d9305"
 
-  url "https://github.com/michaeljabbour/theguard/releases/download/v#{version}/TheGuard-#{version}.dmg",
-      verified: "github.com/michaeljabbour/theguard/"
+  url "https://github.com/michaeljabbour/theguard/releases/download/v#{version}/TheGuard-#{version}.dmg"
   name "TheGuard"
   desc "Shows what uses memory, who is watching and what AI agents are doing"
   homepage "https://michaeljabbour.github.io/theguard/"

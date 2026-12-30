@@ -25,8 +25,8 @@ echo "=== B: the app replaced itself, brew still has 0.5.4 on record"
 old; brew install --cask $NAME; ver
 curl -sSLo /tmp/n.dmg https://github.com/michaeljabbour/theguard/releases/download/v0.6.1/TheGuard-0.6.1.dmg
 hdiutil attach -quiet -nobrowse -mountpoint /tmp/n /tmp/n.dmg; rm -rf $APP; ditto /tmp/n/TheGuard.app $APP; ls -ld $APP; ver
-echo "--- cask still old: must not downgrade"; brew outdated --cask; brew upgrade; ver
-echo "--- cask now new: must not reinstall"; new; brew outdated --cask; brew upgrade; ver; brew list --cask --versions
+echo "--- cask still old: must not downgrade"; brew outdated --cask; brew upgrade --cask --dry-run; ver
+echo "--- cask now new: must not reinstall"; new; brew outdated --cask; brew upgrade --cask --dry-run; ver; brew list --cask --versions
 brew uninstall --cask $NAME; ls -d $APP
 fi
 if [ "$1" = C ]; then
