@@ -544,12 +544,13 @@ public final class Agents {
     /// Everything noticed about someone today, and not only what there is room to show.
     public func noticed(_ agent: String) -> [Finding] { worst.values.map(\.f).filter { $0.agent == agent && $0.step > .note } }
     public func state(week: Trial = Trial()) -> AgentsState {
-        var s = AgentsState(); s.sharing = sharing; s.keptFreeMB = floorMB; s.roomMB = spareMB; s.decisions = decisions; s.rubric = rubric; s.week = week
+        var s = AgentsState(); s.sharing = sharing; s.keptFreeMB = floorMB; s.roomMB = spareMB; s.decisions = decisions; s.rubric = rubric; s.week = week; s.byBid = byBid
         guard sharing else { return s }
         s.turns = parties.values.flatMap { p in p.turns.map { t -> AgentTurn in
             var a = AgentTurn(id: t.c.id, agent: p.id.name, why: t.why, mb: t.c.mb, state: p.hold != nil ? .held : t.running ? .running : .waiting, startsIn: t.running ? 0 : t.about, lasts: t.running ? max(0, t.ends - last) : t.c.secs, bid: t.c.bid, because: because(p, t))
-            a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; return a
+            a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; a.seat = p.id.id; a.paid = t.running ? t.price : 0; a.waited = t.running ? 0 : max(0, last - t.c.asked); return a
         } }.sorted { a, b in let o: [AgentTurn.State] = [.running, .held, .waiting], x = o.firstIndex(of: a.state)!, y = o.firstIndex(of: b.state)!; return x != y ? x < y : a.startsIn != b.startsIn ? a.startsIn < b.startsIn : a.id < b.id }
+        s.seats = parties.values.sorted { $0.id.id < $1.id.id }.map { AgentSeat(id: $0.id.id, agent: $0.id.name, points: max(0, Self.pointsAnHour - $0.spent(last)), mayBid: !neverBid.contains($0.id.name)) }
         var pairs: [String: SharedFiles] = [:]
         for p in parties.values { for at in p.places { for (_, name, paths) in shared(at, p) {
             let who = [p.id.name, name].sorted(), k = who.joined(separator: "\0"); pairs[k] = SharedFiles(agents: who, paths: Array(Set((pairs[k]?.paths ?? []) + paths)).sorted())

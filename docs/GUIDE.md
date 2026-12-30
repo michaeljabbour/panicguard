@@ -59,12 +59,14 @@ Open it from the menu, or right-click the icon.
 - **Computer.** What about this computer can slow agents or stop them, such as low disk space, a proxy, a wrong clock or an agent made for Intel. Below that, your AI tools, each with a button to connect or disconnect it. Then what runs in Docker. Beside them, what the computer is made of and how it is doing. It looks by itself while the console is open, and a line on Now says when something needs a look. [What it leaves alone](PRIVACY.md#this-computer).
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
-  - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
   - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
   - On Mac, **Setup** has connections and rules. On Windows and Linux, **Issues** and **Rules** have their own pages.
+- **Bids.** Agents take turns with heavy work by bidding for memory, and here you can watch.
+  - **Table**: the memory is in the middle, to scale, with the part that is up for bids and the part the house always keeps free. Each agent has a seat, chips for the points it has left this hour, and a string to the memory it holds. A bid in front of a seat says what it counts for now, with what waiting has added. Click an agent to see why it waits, put it first, ask it to use less, or hold it. The chips move only when somebody bids or wins, and not at all with less motion.
+  - **Timeline**: the same turns by time: who claimed memory or a tool, and until when.
 - **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. The week's line breaks on a day the whole computer went down, and only dips on a day an app crashed. Each such day says what happened, and clicking it shows its reports. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 

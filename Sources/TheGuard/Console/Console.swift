@@ -3,7 +3,7 @@ import SwiftUI
 import TheGuardCore
 
 @MainActor final class ConsoleModel: ObservableObject {
-    enum Tab: String, CaseIterable { case now = "Now", computer = "Computer", agents = "Agents", history = "History", settings = "Settings" }
+    enum Tab: String, CaseIterable { case now = "Now", computer = "Computer", agents = "Agents", bids = "Bids", history = "History", settings = "Settings" }
     enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72, week = 168; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : self == .three ? "3 days" : "Week" }; var seconds: Double { rawValue * 3600 } }
     @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .history, period == .hour { period = .day }; if tab == .now || tab == .history { load() } } } }
     @Published var agentPage = AgentsView.Page.health
@@ -17,7 +17,7 @@ import TheGuardCore
     func showAgents(_ page: AgentsView.Page) {
         agentPage = page
         agentRequest += 1
-        tab = .agents
+        tab = page == .table || page == .turns ? .bids : .agents
     }
     // The record
     @Published var period = Period.hour { didSet { if period != oldValue { toNow(); load() } } }
@@ -119,6 +119,7 @@ struct ConsoleView: View {
                 case .now: ConsoleNow(model: model, watch: watch)
                 case .computer: ComputerView(watch: watch)
                 case .agents: AgentsView(watch: watch, page: model.agentPage).id(model.agentRequest)
+                case .bids: AgentsView(watch: watch, page: model.agentPage == .turns ? .turns : .table).id("bids \(model.agentRequest)")
                 case .history: ConsoleHistory(model: model, watch: watch)
                 case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
                 }

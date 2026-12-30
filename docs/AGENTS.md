@@ -23,7 +23,7 @@ Choose **Setup** on Now, in the Large menu, or under **Settings → AI agents**.
 
 **Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
 
-To confirm participation, open **Agents → Turns** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
+To confirm participation, open **Bids** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
 
 ### Check connections on Mac
 
@@ -37,7 +37,7 @@ Open **Console → Agents → Setup**. Agent apps on the left can request resour
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
 | Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. Registered alone means no session was observed. |
 
-Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Sessions** for context reports.
+Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Bids** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 

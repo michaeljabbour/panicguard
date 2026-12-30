@@ -72,7 +72,10 @@ pub struct AgentTurn {
     pub starts_in: u64, pub lasts: u64,                  // seconds from now, and for how long
     pub bid: u32, pub behind: Option<String>, pub tools: Vec<String>, pub first: bool, pub may_bid: bool,
     pub because: String,                                 // one or two sentences: why it is running or waiting
+    pub paid: u32, pub waited: u64, pub seat: u32,                    // points it paid for its turn, and seconds it has been waiting for one
 }
+/// An agent that can bid, whether or not it is bidding now. Two sessions of one app have the same name, so `id` tells them apart. `points`: left of this hour's hundred.
+#[derive(Clone, Debug, PartialEq)] pub struct Seat { pub id: u32, pub agent: String, pub points: u32, pub may_bid: bool }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct AgentDecision { pub t: u64, pub text: String }
 /// Agents that say they are working on the same files.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct Overlap { pub agents: Vec<String>, pub paths: Vec<String> }
@@ -86,6 +89,7 @@ pub struct SignalNote {
 pub struct AgentsState {
     pub families: Vec<String>, pub overlaps: Vec<Overlap>,
     pub sharing: bool, pub room_mb: u64, pub kept_free_mb: u64,
+    pub by_bid: bool, pub seats: Vec<Seat>,              // whether bids count, and who is there, in the order they came
     /* decisions: newest first */ pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
     pub more: usize, pub settled: usize,                 // `more`: signals not shown. `settled`: small ones today
     pub rubric: Option<Rubric>, pub week: Trial,

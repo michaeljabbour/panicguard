@@ -73,9 +73,29 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     assert_eq!(w.u().lines.iter().filter(|l| (1..=256).contains(&l.id)).count(), 256);
 }
 #[test] fn an_agents_turn() {
-    let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u,_|u.agents.sub=agents::Sub::Turns); w.click("Gemini"); assert_eq!(w.u().agents.why, Some(4)); assert!(w.did().is_empty()); w.tab("Copilot"); w.key(Key::Enter); assert_eq!(w.u().agents.why, Some(5));
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |u, _| u.table.time = true); w.click("Gemini"); assert_eq!(w.u().agents.why, Some(4)); assert!(w.did().is_empty()); w.tab("Copilot"); w.key(Key::Enter); assert_eq!(w.u().agents.why, Some(5));
     let all = names(&w.right("Gemini")).iter().map(|s| s.to_string()).collect::<Vec<_>>(); assert_eq!(all.len(), 4, "{all:?}"); w.key(Key::Escape);
     for (n, d) in all.iter().zip(["First 4", "Less 4", "Hold 4", "NeverBid 4"]) { w.right("Gemini"); w.click(n); assert_eq!(w.did().last().unwrap(), d) } let v = w.u().v.clone(); let t = v.agents.turns.iter().find(|t| t.id == 4).unwrap(); assert!(t.first && t.state == Turn::Held && !t.may_bid);      // at once
+}
+#[test] fn the_table_shows_who_bids_and_what_it_counts_for() {
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, N); let all = w.names().join("\n"); for n in ["Gemini, Bids 30 for 26 GB, 71 points left", "Copilot, Bids 10 for 2.0 GB, 96 points left", "1, Gemini, 45, In about 4 minutes, after Codex", "2, Copilot, 16"] { assert!(all.contains(n), "{n} is missing from {all}") }
+    let line = |w: &W, id: u64| w.u().lines.iter().find(|l| l.id == lines::id("bid") ^ id).map(|l| (l.held, l.width)).unwrap(); assert!(line(&w, 4).0 && !line(&w, 1).0 && line(&w, 1).1 > line(&w, 3).1, "felt waits, and thickness is memory");
+    w.tab("Gemini"); w.key(Key::Enter); assert_eq!(w.u().agents.why, Some(4)); w.click("Put it first"); assert_eq!(w.did(), ["First 4"]); assert!(w.names().iter().any(|n| n.starts_with("Gemini, Next for 26 GB, your choice"))); assert_eq!(w.right("Gemini").len(), 4); w.key(Key::Escape); w.click("Close"); assert_eq!(w.u().agents.why, None);
+    w.click("Bids: Timeline"); assert!(w.u().table.time && w.find("Close").is_none()); w.click("Bids: Table"); w.d.edit(|v| v.agents.by_bid = false); w.go(2); let all = w.names().join("\n"); assert!(all.contains("Copilot, Waits for 2.0 GB") && !all.contains("Bids 10"), "{all}");      // first to ask, first to go
+}
+#[test] fn a_win_is_shown_once_and_only_when_it_happened() {
+    let win: fn(&mut View) = |v| { let t = &mut v.agents.turns[3]; t.state = Turn::Running; t.paid = 16; t.starts_in = 0; v.agents.seats[3].points = 55 }; let said = |w: &W| w.names().into_iter().find(|n| n.starts_with("Gemini, ")).unwrap();
+    for still in [false, true] { let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, if still { |u, _| u.still = true } else { N }); assert!(!w.names().iter().any(|n| n.contains("Won")), "what already runs isn't news"); w.d.edit(win); w.go(3); assert_eq!(said(&w), "Gemini, Won, and paid 16, 55 points left"); w.go(210); assert_eq!(said(&w), "Gemini, Training a small model, 55 points left"); }
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.d.edit(win); w.go(210); w.click("Bids"); assert_eq!(said(&w), "Gemini, Training a small model, 55 points left", "an old win isn't told as a new one");
+}
+#[test] fn an_empty_table_says_so() {
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.edit(|v| v.agents.turns.clear())); assert!(w.names().iter().any(|n| n == "Codex, Not bidding, 92 points left"), "{:?}", w.names()); w.d.edit(|v| v.agents.seats.clear()); w.go(2); w.rect("Copy what agents are told");
+    let a = w.u().v.agents.clone(); assert_eq!(table::title(&a), "The table is open"); assert_eq!(table::title(&AgentsState { sharing: false, ..a }), "Agents aren\u{2019}t sharing");
+}
+#[test] fn motion_on_the_table_ends() {
+    let come: fn(&mut View) = |v| { let mut t = v.agents.turns[4].clone(); t.id = 9; t.agent = "Aider".into(); t.seat = 3; t.waited = 0; v.agents.turns.push(t) }; let end = |w: &W| w.u().lines.iter().find(|l| l.id == lines::id("bid") ^ 9).unwrap().b; let asks = |w: &W| w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap().as_secs_f32();
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.set.lock().unwrap().movement = false); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert_eq!(a, end(&w), "nothing slides when movement is off"); assert!(asks(&w) > 0.5);
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, N); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert!((a - end(&w)).length() > 20.0, "a new bid is pushed forward"); assert!(asks(&w) >= lines::FRAME as f32 * 0.9, "and then only the strings move: {}", asks(&w));
 }
 #[test] fn the_time_record() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); let r = w.rect("Moment to look at"); let at = |x: f32| pos2(r.left() + r.width() * x, r.center().y); w.point(at(0.5)); assert_eq!(w.u().console.at, None); w.press(at(0.5), PointerButton::Primary); let a = w.u().console.at.unwrap();
@@ -141,12 +161,12 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
 /// The windows come in all sizes, and the names all lengths.
 #[test] fn nothing_breaks_when_small_or_crowded() {
     let d = Demo::new(Scene::Strain, Os::Linux); d.say(&[("asks", 0); 30]); d.edit(|v| { let a = Arc::make_mut(&mut v.apps); let x = a[0].clone(); for i in 0..60 { a.push(AppView { name: format!("An app with a very long name indeed, number {i}"), memory_mb: 10 + i * 20, ..x.clone() }) } });
-    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::History), Which::Console(Tab::Settings), Which::Welcome, Which::Notices] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
+    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings), Which::Welcome, Which::Notices] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
         let mut h = Harness::builder().with_size(size).build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which); assert!(which != Which::Panel || u.height <= 500.5, "{}", u.height) }); for _ in 0..6 { h.step() } } }
-    let empty = Arc::new(Demo::new(Scene::Calm, Os::Windows)); empty.edit(|v| *v = View::default()); for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::History), Which::Console(Tab::Settings)] { let mut u = Ui::new((*empty).clone(), Os::Windows); let mut first = true; let mut h = Harness::builder().build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which) }); for _ in 0..4 { h.step() } }
+    let empty = Arc::new(Demo::new(Scene::Calm, Os::Windows)); empty.edit(|v| *v = View::default()); for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings)] { let mut u = Ui::new((*empty).clone(), Os::Windows); let mut first = true; let mut h = Harness::builder().build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which) }); for _ in 0..4 { h.step() } }
 }
 #[test] fn nothing_to_move_asks_for_no_frames() {
-    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Computer), "computer"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::History), "history"), (Which::Console(Tab::Settings), "settings"), (Which::Notices, "notices")] {
+    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Computer), "computer"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::Bids), "bids"), (Which::Console(Tab::History), "history"), (Which::Console(Tab::Settings), "settings"), (Which::Notices, "notices")] {
         let mut w = W::new(which, Scene::Calm, |_, d| { d.set.lock().unwrap().movement = false; d.say(&[("paused", 0), ("privacy", 1)]) }); w.go(120); let ask = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "{name} still asks for frames: {ask:?} {:?}", w.h.ctx.repaint_causes());
     }
 }

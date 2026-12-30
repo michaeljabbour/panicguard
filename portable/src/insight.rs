@@ -351,7 +351,7 @@ pub fn measure(folders: &[PathBuf]) -> Disk {
         assert_eq!(proc_net("head\n 0: 0100007F:1F90 00000000:0000 0A 0:0 0:0 0 1000 0 777 1\n 1: 00000000:0050 0:0 01 0:0 0:0 0 0 0 5 1"), [(8080, true, 777)]);
     }
     #[test] fn the_graphics_processor_is_taken_without_asking() {
-        let t = AgentTurn { id: 1, agent: "Codex".into(), why: String::new(), mb: 1, state: Turn::Waiting, starts_in: 0, lasts: 0, bid: 1, behind: None, tools: vec!["gpu".into()], first: false, may_bid: true, because: String::new() }; let v = shared(&[], &[("Ollama".into(), 62)], &[], &[t]); assert!(v[1].outside() && !v[0].outside()); assert_eq!(v[1].words(), "In use: Ollama (62%). Nobody reserved it. Codex is waiting.");
+        let t = AgentTurn { id: 1, agent: "Codex".into(), why: String::new(), mb: 1, state: Turn::Waiting, starts_in: 0, lasts: 0, bid: 1, behind: None, tools: vec!["gpu".into()], first: false, may_bid: true, because: String::new(), paid: 0, waited: 0, seat: 0 }; let v = shared(&[], &[("Ollama".into(), 62)], &[], &[t]); assert!(v[1].outside() && !v[0].outside()); assert_eq!(v[1].words(), "In use: Ollama (62%). Nobody reserved it. Codex is waiting.");
     }
     #[test] fn folders_are_measured_and_compared() {
         let d = std::env::temp_dir().join(format!("tg-disk-{}", std::process::id())); std::fs::remove_dir_all(&d).ok(); let home = d.join("home"); let app = home.join("app"); std::fs::create_dir_all(app.join(".git/worktrees/fix")).unwrap(); std::fs::create_dir_all(app.join("target")).unwrap(); std::fs::create_dir_all(home.join("fix")).unwrap(); std::fs::write(app.join(".git/worktrees/fix/gitdir"), format!("{}\n", home.join("fix/.git").display())).unwrap(); std::fs::write(app.join("target/x"), vec![7u8; 3 << 20]).unwrap();

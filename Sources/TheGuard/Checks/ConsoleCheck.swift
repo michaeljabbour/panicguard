@@ -99,7 +99,7 @@ import TheGuardCore
         let dark = ground(); Prefs.d.setVolatileDomain(["finish": "navy", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain); NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: Prefs.d); await wait(0.8); say("settings: a new finish shows at once", ground() != dark, "\(dark) then \(ground())")
         // The bar at the top is under the window's own title bar. It has to get the clicks.
         w.setContentSize(ConsoleView.usual); await wait(0.5)
-        for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: NSPoint(x: 422, y: v.bounds.height - 28), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) } }; await wait(0.5); say("tabs: a click gets through the title bar", m.tab == .now)
+        for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { if let e = NSEvent.mouseEvent(with: t, location: NSPoint(x: 352, y: v.bounds.height - 28), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) } }; await wait(0.5); say("tabs: a click gets through the title bar", m.tab == .now)
         // Feedback. In made-up data its browser and its GitHub do nothing.
         let desk = watch.feedback; await press("console.feedback"); say("feedback: its button opens it", desk.showing && part("feedback") != nil)
         await press("Continue on GitHub"); say("feedback: with nothing written, nothing goes", desk.book.reports.isEmpty)

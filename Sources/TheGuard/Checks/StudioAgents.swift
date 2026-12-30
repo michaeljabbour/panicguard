@@ -23,6 +23,7 @@ import TheGuardCore
                    AgentTurn(id: 3, agent: "Aider", why: "Indexing a repository", mb: 3 << 10, state: .running, lasts: 840, bid: 3), AgentTurn(id: 4, agent: "Gemini", why: "Training a small model", mb: 26 << 10, state: .waiting, startsIn: 240, lasts: 1200, bid: 30, behind: "Codex", because: "It needs 26 GB, and 21 GB is free now. It starts in about 4 minutes, when Codex finishes."),
                    AgentTurn(id: 5, agent: "Copilot", why: "Checking screens in the simulator", mb: 2 << 10, state: .waiting, startsIn: 480, lasts: 360, bid: 10, behind: "Claude Code")]
         s.turns[0].load = 38; s.turns[1].load = 22; s.turns[2].load = 5; s.turns[1].tools = ["the simulator"]; s.turns[4].tools = ["the simulator"]
+        for i in s.turns.indices { s.turns[i].seat = UInt64(i + 1) }; s.turns[0].paid = 8; s.turns[3].waited = 150; s.turns[4].waited = 60; s.seats = zip(s.turns, [84, 92, 100, 71, 96]).map { AgentSeat(id: $0.seat, agent: $0.agent, points: $1) }
         let said: [(Int, Int, String)] = [(8, 38, "Codex went ahead of Gemini. It finishes first, so Gemini loses no time."), (8, 36, "Claude Code won with 12 points and paid 8."), (8, 31, "Memory ran short. Aider went from 6 GB to 3 GB when asked."), (8, 22, "Codex paused Music for its tests, and let it go four minutes later. You were told both times."), (8, 12, "Copilot’s helper was counted toward its share."), (8, 4, "Gemini asked for room and was told to wait.")]
         s.decisions = said.map { AgentDecision(date: at($0.0, $0.1), text: $0.2) }
         s.signals = [SignalNote(id: "a", agent: "Aider", signal: "over", title: "Aider used more than it claimed", outcome: "It was asked to use less, and did.", step: .less, date: at(8, 31), measured: 1.33, claimedMB: 4608, usedMB: 6 << 10, says: "The index was bigger than I expected."),
@@ -77,10 +78,16 @@ import TheGuardCore
     static let big = CGSize(width: 1080, height: 664), small = CGSize(width: 900, height: 544)
     static func pictures(to dir: URL) {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        func shot(_ n: String, _ s: AgentsState, _ f: Finish, _ z: CGSize, page: AgentsView.Page = .turns, explaining: Bool = false, picked: UInt32? = nil) {
-            NSApp.appearance = NSAppearance(named: f.isDark ? .darkAqua : .aqua); Studio.write(frame(AgentsView(watch: watch(s), page: page, explaining: explaining, picked: picked, deeds: deeds, totalMB: 64 << 10), f, z), dir.appendingPathComponent("agents-\(n).png"), scale: 1)
+        func shot(_ n: String, _ s: AgentsState, _ f: Finish, _ z: CGSize, page: AgentsView.Page = .turns, explaining: Bool = false, picked: UInt32? = nil, news: BidNews = BidNews()) {
+            NSApp.appearance = NSAppearance(named: f.isDark ? .darkAqua : .aqua); Studio.write(frame(AgentsView(watch: watch(s), page: page, explaining: explaining, picked: picked, deeds: deeds, totalMB: 64 << 10, news: news), f, z), dir.appendingPathComponent("agents-\(n).png"), scale: 1)
         }
         var none = AgentsState(); none.roomMB = 38 << 10; none.keptFreeMB = 6554; none.rubric = rubric(); var off = none; off.sharing = false
+        // The table: at its usual size and its smallest, picked, quiet, empty, off, first to ask, full of trouble, and just after a win.
+        var won = BidNews(), before = sample(); before.turns[0].state = .waiting; won.see(before.turns, at: Date()); won.see(sample().turns, at: Date().addingTimeInterval(-0.4))
+        var quiet = sample(); quiet.turns = []; quiet.roomMB = 39 << 10; var asked = sample(); asked.byBid = false
+        for f in Finish.choices { shot("table-\(f)", sample(), f, big, page: .table) }
+        shot("table-small", sample(), .black, small, page: .table); shot("table-why", sample(), .stone, big, page: .table, picked: 4); shot("table-won", sample(), .black, big, page: .table, news: won); shot("table-quiet", quiet, .black, big, page: .table)
+        shot("table-empty", none, .stone, big, page: .table); shot("table-off", off, .black, big, page: .table); shot("table-asked", asked, .stone, big, page: .table); shot("table-hostile", hostile(), .black, small, page: .table)
         for f in Finish.choices { shot("turns-\(f)", sample(), f, big); shot("signals-\(f)", sample(), f, big, page: .signals); shot("rubric-\(f)", sample(), f, big, page: .rubric) }
         for f in [Finish.black, .stone] { shot("why-\(f)", sample(), f, big, picked: 4); shot("how-\(f)", sample(), f, big, explaining: true) }
         let candidate = watch(sample())
@@ -146,6 +153,11 @@ import TheGuardCore
 
         await open(.turns); _ = await press("Show all 6"); let list = all().map(\.0); say("turns: every decision is listed with its time", w.agents.decisions.allSatisfy { d in list.contains { $0.contains(d.text) && $0.contains(AgentTurns.time(d.date, true)) } })
 
+        await open(.table); let table = all().map(\.0); say("table: every seat is read out", table.contains { $0.contains("Gemini, Bids 30 for 26 GB, 71 points left") } && table.contains { $0.contains("Codex, Running tests in the simulator, 92 points left") })
+        say("table: what is up for bids is said", table.contains { $0.contains("21 GB up for bids") }); say("table: who is next is said with its number", table.contains { $0.contains("1, Gemini, 45, ") })
+        did = []; say("table: a press says why", await press("Gemini, Bids") && all().contains { $0.0.contains("21 GB is free now. It starts in about 4 minutes") }); _ = await press("Put it first"); say("table: and the choices reach the engine \(did)", did == ["first Gemini"])
+        w.agents.turns[3].state = .running; w.agents.turns[3].paid = 16; await wait(0.5); say("table: a win is said at its seat", all().contains { $0.0.contains("Gemini, Won, and paid 16") }); await wait(6.5); say("table: and then it is just working", all().contains { $0.0.contains("Gemini, Training a small model") }); w.agents = sample()
+
         await open(.signals); did = []; _ = await press("Worth telling me"); say("signals: an answer reaches the record \(did)", did == ["a true"] && all().contains { $0.0.contains("Your answer is kept") })
         _ = await press("Not worth it"); say("signals: and can be changed \(did)", did == ["a true", "a false"])
         say("signals: its words are shown as its own", all().contains { $0.0.contains("It says: “\u{2068}The index was bigger") })
@@ -157,6 +169,7 @@ import TheGuardCore
 
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await open(.turns); await wait(2); var a = cpu(); await wait(6); print(String(format: "      turns, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))
+        await open(.table); await wait(3); a = cpu(); await wait(6); print(String(format: "      table, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))
         win.orderOut(nil); await wait(1); a = cpu(); await wait(6); let u = (cpu() - a) / 6 * 100; say(String(format: "turns: out of sight it uses %.2f%% of a core", u), u < 1)
         say("never took over from the app in front", !NSApp.isActive); print(bad == 0 ? "The agents view passed." : "\(bad) problem(s)."); exit(bad == 0 ? 0 : 1)
     }

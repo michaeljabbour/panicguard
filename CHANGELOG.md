@@ -2,6 +2,9 @@
 
 ## 0.6.3, unreleased
 
+- Watch agents bid. **Bids** is a new page in the console where each agent sits at a table with this computer's memory in the middle, drawn to scale. Chips are the points it has left. A bid is pushed forward and says what it counts for, with what waiting has added. A winner pays the house what the next best bid was and keeps the rest.
+- Beside the table: who is next, and what was settled at what price. Click an agent to see why it waits, put it first, ask for less or hold it. Everything shown is what TheGuard has written down, so when nobody bids the table is quiet and says so.
+- The old Turns page is now **Bids → Timeline**.
 - This computer has its own page, Computer, and a line on Now. It looks by itself while the console is open. You can turn that off.
 - It also finds an agent that runs through Intel translation, a wrong clock, a hosts file that sends an AI provider elsewhere, and a computer that hasn't restarted for two weeks.
 - It shows much more of the machine: model, system, processor and its cores, work in line, heat, graphics, memory, and how worn the battery is. Nothing is saved or sent, and nothing that identifies you or the computer is read.
