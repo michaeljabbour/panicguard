@@ -19,6 +19,7 @@ pub struct View {
     pub reports: Arc<Vec<Report>>,                       // this week's
     pub snoozed_until: u64,                              // 0 when not
     pub new_version: Option<String>,
+    pub checks: Vec<Check>,                              // asking providers for their limits
     pub silent: bool,                                    // nothing here can play a sound
     pub notice: Option<String>,                          // one thing worth saying in the window, such as rules changed from outside
 }
@@ -42,6 +43,8 @@ pub struct AppView {
 #[derive(Clone, Debug, PartialEq)] pub struct Using { pub app: String, pub uses: String, pub ai: bool }
 #[derive(Clone, Debug, PartialEq)] pub struct Used { pub app: String, pub uses: String, pub ai: bool, pub count: u64, pub last: u64 }
 #[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String }
+/// Asking one provider for its limits. `said` is how the last time went, empty when it hasn't been asked since TheGuard started.
+#[derive(Clone, Debug, Default, PartialEq)] pub struct Check { pub provider: String, pub busy: bool, pub failed: bool, pub said: String }
 /// One line of the record, with the same short keys as on the Mac.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
@@ -95,12 +98,14 @@ pub struct Settings {
     pub auto_pause: bool, pub privacy: String,           // tell me about the camera and microphone: always, first or never
     pub updates: bool, pub protected: Vec<String>,
     pub agents_share: bool, pub share_advice: bool, pub adjust_bids: bool,
+    pub refresh: Vec<String>,                            // providers asked for their limits every half hour. Only ones the person allowed
+    pub usage_reserve: u64, pub consider: Vec<String>,   // percent of a limit to go easy on, and providers agents may be told about instead
     pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen: asks before the first-run page has been seen, tells after
     pub keep_free: u64,                                  // percent: 10, 15 or 20; 0 is automatic
     pub turn_order: String,                              // bid or asked
     pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: false, adjust_bids: false, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: false, adjust_bids: false, refresh: vec![], usage_reserve: 10, consider: vec![], agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
 impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
@@ -134,6 +139,8 @@ pub trait Act: Send + Sync {
     /// What each agent session last reported, as its adapter wrote it.
     fn allowances(&self) -> Vec<serde_json::Value> { crate::budgets::rows().unwrap_or_default() }
     fn reported(&self) -> Vec<serde_json::Value> { crate::health::rows().unwrap_or_default() }
+    /// Asks a provider for its limits, through its own signed-in command. `keep`: and every half hour from then on, if it works.
+    fn check_usage(&self, _provider: &str, _keep: bool) {}
     /// Made-up work to show instead of this computer's own, for pictures and tests.
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> { None }
     /// The start of a report's own text.

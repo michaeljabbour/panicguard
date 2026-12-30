@@ -8,7 +8,7 @@ This guide covers version 0.6.1. [Check the roadmap](ROADMAP.md) to see what is 
 
 Open **Connections** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
 
-Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup.
+Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup. On Windows and Linux they are in **Settings → Subscriptions**, with the limit checks.
 
 ## The menu
 

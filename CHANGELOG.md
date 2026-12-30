@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Windows and Linux can check your Codex, Antigravity and Copilot limits by themselves, every 30 minutes. It is off until you allow each one in Settings, Subscriptions, and needs Python 3.9 or later.
+- On Windows and Linux a bid is also halved when a limit is about to run out before it resets. You choose how much of a limit to keep back and which providers agents may suggest instead, as on Mac.
+
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.

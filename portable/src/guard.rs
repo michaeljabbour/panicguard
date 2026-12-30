@@ -147,7 +147,7 @@ impl Guard {
 
     fn watch(self: Arc<Self>) {
         let (mut policy, begin, mut met, mut using) = (Policy::default(), Instant::now(), fs::read(state_file().with_file_name("met.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default(), HashSet::new());
-        let (mut day, mut sensed, mut took, mut asked, mut filed, mut eased, mut turned) = (Today::load(), None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>); let (vt, vr) = channel();
+        let (mut day, mut sensed, mut took, mut asked, mut filed, mut eased, mut turned, mut limits) = (Today::load(), None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>, None::<Instant>); let (vt, vr) = channel();
         let mut past: Vec<(u64, HashMap<u32, u64>)> = vec![]; let facts = state_file().with_file_name("facts.json"); fs::remove_file(&facts).ok(); let old = |t: &Option<Instant>, s: f64| t.is_none_or(|t| t.elapsed().as_secs_f64() >= s);
         while !STOP.load(SeqCst) {
             // When memory is nearly gone, nothing runs but the check and the rescue: no scans, no other programs.
@@ -169,6 +169,7 @@ impl Guard {
                 if old(&took, if looking { 1.0 } else if m.pressure != "normal" { 4.0 } else if cfg!(windows) { 60.0 } else { 30.0 }) { let (r, a) = reading(); took = Some(Instant::now()); self.took(r, a); }
                 if old(&filed, 600.0) { filed = Some(Instant::now()); self.later(|g| { reports::keep(&mut g.disk()); let v = Arc::new(reports::views(&reports::recent(7))); g.once(v.iter().filter(|r| r.system).max_by_key(|r| r.latest), None); g.core().reports = v; crate::feedback::daily(now()); g.fresh.store(true, SeqCst) }); }
                 if self.core().set.updates && old(&asked, 43200.0) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::scheduled(crate::state_file().with_file_name("update-check.json"), crate::now()))); }
+                if old(&limits, 1.0) { limits = Some(Instant::now()); let set = self.core().set.clone(); for p in crate::budgets::tick(&set, now()) { self.later(move |g| { let mut s = g.settings(); if !s.refresh.iter().any(|x| x == p) { s.refresh.push(p.into()); g.set(s); } }) } }
                 if let Ok(v) = vr.try_recv() { if let Some(v) = v.clone() { self.later(move |g| g.once(None, Some(&v))) } self.core().version = v; self.fresh.store(true, SeqCst) }
                 if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
             }
@@ -276,6 +277,7 @@ impl Guard {
         // For tests: what a window would do, and who is known. Never in a released build.
         #[cfg(feature = "unattended")] match call { "set" => { let mut v = json!(self.settings()); for (n, x) in q["set"].as_object().into_iter().flatten() { v[n] = x.clone() } let r = Act::set(&**self, serde_json::from_value(v).unwrap()); return json!({"ok": r.ok, "message": r.message}) } "agents" => return json!({"agents": self.core().book.agents.values().map(|a| a.name.clone()).collect::<Vec<_>>()}),
             "notices" => return json!({"notices": notices::list(), "earlier": notices::earlier()}), "press" => { let n = notices::list().into_iter().find(|n| q["key"].as_str().is_some_and(|k| n.key.starts_with(k))); return json!(n.map(|n| notices::answer(n.id, n.seq, q["what"].as_str().unwrap_or(""))).is_some()) }
+            "usage" => { self.check_usage(q["provider"].as_str().unwrap_or(""), q["keep"] == true); return json!(true) } "settings" => return json!(self.settings()),
             "report" => { let r = crate::feedback::act(serde_json::from_value(q["ask"].clone()).unwrap(), now()); return json!({"ok": r.ok, "message": r.message}) } _ => {} }
         let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
         if !self.core().set.agents_share { return json!({"answer": "none", "ok": false, "status": "off", "message": crate::OFF}) }
@@ -289,7 +291,7 @@ impl Guard {
             "send_feedback" | "feedback_status" => { let (who, total) = { let c = self.core(); (c.book.agents.get(&k).map_or(name, |a| a.name.clone()), c.book.mem.total) }; crate::feedback::received(q, &who, total, t) }
             "claim" => { let uses = match &q["uses"] { Value::Array(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
                 let mut bid = n("bid").min(100) as u32;
-                let advice = if self.core().set.share_advice && q["provider"].is_string() { crate::budgets::advice(q, bid, t) } else { Value::Null };
+                let advice = if self.core().set.share_advice && q["provider"].is_string() { let set = self.core().set.clone(); crate::budgets::advice(q, bid, t, &set) } else { Value::Null };
                 if q["preview"] == true { return json!({"answer":"preview","advice":advice}) }
                 if self.core().set.adjust_bids && !advice.is_null() {
                     if advice["status"] == "defer" { return json!({"answer":"defer","advice":advice}) }
@@ -342,7 +344,7 @@ impl Guard {
             format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
         }).collect();
         let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
-        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
+        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
     fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m.waiting = notices::any(|_| true); let t = now(); m.needs = crate::insight::needs(&crate::insight::live(&crate::health::rows().unwrap_or_default(), t)).iter().map(|n| format!("{}: {}", n.name, n.words(t))).collect(); m.watching = c.using.as_ref().map_or(0, |v| v.iter().map(|u| &u.app).collect::<std::collections::HashSet<_>>().len()); m }
@@ -450,6 +452,7 @@ impl Act for Guard {
     fn hear(&self, what: &str) { sound::hear(what) }
     fn feedback(&self) -> Arc<crate::feedback::Shown> { crate::feedback::shown() }
     fn report(&self, a: crate::feedback::Ask) -> Done { crate::feedback::act(a, now()) }
+    fn check_usage(&self, p: &str, keep: bool) { crate::budgets::check(p, keep, now()); self.nudge() }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let mut k = Keep::peek(folder()); record::samples(&mut k, from, to) }
     fn sessions(&self, from: u64, to: u64) -> Vec<crate::sessions::Moment> { let mut k = Keep::peek(folder()); crate::sessions::read(&mut k, from, to) }
     fn report_text(&self, f: &str) -> Option<String> { reports::text(f) }

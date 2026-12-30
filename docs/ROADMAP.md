@@ -111,6 +111,7 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Register Antigravity separately from Gemini CLI and optionally add coordination guidance.
 - [x] Distinguish live connections, participation and recent renewals on Mac.
 - [x] Show subscription windows, freshness, forecasts and history separately from context on Mac.
+- [x] Check limits by themselves on Windows and Linux when allowed, with the same bid forecasts as on Mac.
 - [x] Support quota advice, optional bid reductions, deferral and owner-selected alternatives.
 - [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
 - [x] Separate a released claim from reported success, failure, cancellation and expiration.
@@ -127,7 +128,6 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 
 | Question | What works already | What remains |
 | --- | --- | --- |
-| Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
 | Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
 | Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 

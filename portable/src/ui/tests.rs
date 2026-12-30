@@ -98,8 +98,14 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); w.key(Key::Escape); assert!(w.u().close); assert!(!w.d.settings().welcomed && w.did().is_empty(), "closing it starts nothing");
 }
 #[test] fn settings_fit_and_show_at_once() {
-    for i in 0..6 { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.h.state_mut().0.settings.section = i; w.go(3); let low = w.h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some()).map(|n| n.rect().bottom()).fold(0.0, f32::max); assert!(low < 720.0, "section {i} ends at {low}"); }
+    for i in 0..settings::SECTIONS.len() { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |_, d| d.set.lock().unwrap().share_advice = true); w.h.state_mut().0.settings.section = i; w.go(3); let low = w.h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some()).map(|n| n.rect().bottom()).fold(0.0, f32::max); assert!(low < 720.0, "section {i} ends at {low}"); }
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.click("Finish: Navy"); assert_eq!(w.u().finish, Finish::Navy); w.click("Sound and movement"); w.click("Lines move: When touched"); assert!(!w.d.settings().movement); w.go(30); assert!(w.u().lines.iter().all(|l| l.swing == 0.0));
+}
+#[test] fn limits_are_checked_only_when_allowed() {
+    let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, _| u.settings.section = 6); assert!(w.did().is_empty() && w.d.settings().refresh.is_empty());
+    w.click("Check once: Codex"); w.click("Allow automatic: Copilot"); assert_eq!(w.did(), ["usage Codex false", "usage Copilot true"]); assert!(w.d.settings().refresh.is_empty(), "not before a reading has worked");
+    w.d.set.lock().unwrap().refresh = vec!["Copilot".into()]; w.go(3); w.click("Stop checking: Copilot"); assert!(w.d.settings().refresh.is_empty());
+    w.click("Give agents quota advice"); w.click("Claude: Suggest instead"); w.click("Go easy on the last: 20%"); let s = w.d.settings(); assert_eq!((s.share_advice, s.adjust_bids, s.consider, s.usage_reserve), (true, false, vec!["Claude".to_string()], 20));
 }
 #[test] fn a_limit_is_moved_in_the_console() {
     let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Rules); assert_eq!(w.u().v.agents.rubric.as_ref().unwrap().signals.len(), 8);
