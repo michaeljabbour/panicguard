@@ -125,9 +125,26 @@ extension InsightTests {
 
 extension InsightTests {
     func testOnlyWhatCanSlowAgentsIsMarked() {
-        let calm = Conditions(power: .plugged, saving: false, virtualMachine: false, processors: .init(8, of: 8), diskMB: .init(200_000, of: 500_000), proxy: false); XCTAssertFalse(calm.rows.contains { $0.matters || !$0.why.isEmpty })
-        let bad = Conditions(power: .battery, saving: true, virtualMachine: true, processors: .init(2, of: 8), diskMB: .init(3_000, of: 500_000), proxy: true).rows; XCTAssertTrue(bad.allSatisfy { $0.matters && !$0.why.isEmpty }); XCTAssertEqual(bad[1].is, "2 of 8")
-        XCTAssertTrue(Conditions(power: .unknown, saving: nil, virtualMachine: nil, processors: nil, diskMB: nil, proxy: nil).rows.allSatisfy { $0.is == "Unknown" && !$0.matters }, "not knowing is said, and isn't a no")
-        let here = Conditions.look().rows; XCTAssertEqual(here.count, 5); XCTAssertNotEqual(here.first { $0.name == "Free disk space" }?.is, "Unknown"); XCTAssertFalse(here.contains { $0.is.contains("://") })
+        let calm = Conditions(power: .plugged, saving: false, virtualMachine: false, processors: .init(8, of: 8), diskMB: .init(200_000, of: 500_000), proxy: false, translated: [], clock: -40, moved: [], up: 3 * 86_400); XCTAssertFalse(calm.rows.contains { $0.matters || !$0.why.isEmpty })
+        let bad = Conditions(power: .battery, saving: true, virtualMachine: true, processors: .init(2, of: 8), diskMB: .init(3_000, of: 500_000), proxy: true, translated: ["Codex"], clock: -7200, moved: ["OpenAI"], up: 20 * 86_400).rows; XCTAssertTrue(bad.allSatisfy { $0.matters && !$0.why.isEmpty }); XCTAssertEqual(bad[1].is, "2 of 8"); XCTAssertEqual(bad.map(\.is).suffix(4), ["OpenAI changed", "2 hours behind", "Codex", "20 days ago"])
+        XCTAssertTrue(Conditions(power: .unknown, saving: nil, virtualMachine: nil, processors: nil, diskMB: nil, proxy: nil).rows.allSatisfy { ["Unknown", "Not compared yet"].contains($0.is) && !$0.matters }, "not knowing is said, and isn't a no")
+        let found = Conditions.look(), here = found.all; XCTAssertEqual(found.rows.count, found.translated == nil ? 8 : 9); XCTAssertNotNil(found.up); XCTAssertEqual(Set(here.map(\.id)).count, here.count);
+        for n in ["Model", "System", "Cores", "Installed", "Available now"] { XCTAssertTrue(found.parts.contains { $0.name == n }, n) }
+        XCTAssertNotEqual(here.first { $0.name == "Free disk space" }?.is, "Unknown"); XCTAssertFalse(here.contains { $0.is.contains("://") })
+    }
+    func testProvidersInTheHostsFile() {
+        XCTAssertEqual(Conditions.moved("127.0.0.1 localhost\n# 1.2.3.4 api.openai.com\n10.0.0.1\tproxy API.Anthropic.com. claude.ai # api.x.ai\r\n::1 api.openai.com.example.org\n10.0.0.2 api.x.ai"), ["Anthropic", "xAI"])
+        XCTAssertEqual(Conditions.moved(""), [])
+    }
+    func testTheClockIsComparedWithAnAnswer() {
+        XCTAssertEqual(Clock.moment("Thu, 01 Jan 1970 00:01:00 GMT"), 60); XCTAssertEqual(Clock.moment("Wed, 30 Dec 2026 17:20:26 GMT"), 1_798_651_226); XCTAssertNil(Clock.moment("yesterday"))
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(secondsFromGMT: 0); f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        Clock.hear(f.string(from: Date().addingTimeInterval(-600))); XCTAssertEqual(Double(Clock.ahead() ?? 0), 600, accuracy: 3); Clock.hear(nil); Clock.hear("nonsense"); XCTAssertEqual(Double(Clock.ahead() ?? 0), 600, accuracy: 3)
+        Clock.hear(f.string(from: Date())); XCTAssertEqual(Double(Clock.ahead() ?? 99), 0, accuracy: 3)
+    }
+    func testWhichProgramIsAnAgent() {
+        XCTAssertEqual(Inside.agent("claude", []), "Claude"); XCTAssertEqual(Inside.agent("node", ["node", "--no-warnings", "/opt/homebrew/bin/gemini"]), "Gemini"); XCTAssertEqual(Inside.agent("node", ["node", "/u/lib/node_modules/@openai/codex/bin/run.js"]), "Codex")
+        XCTAssertNil(Inside.agent("node", ["node", "/Users/me/codex/server.js"]), "a project named after one isn't one"); XCTAssertNil(Inside.agent("vim", ["vim", "claude"])); XCTAssertNil(Inside.agent("node", ["node"]))
+        XCTAssertEqual(Inside.tidy("Intel(R) Core(TM) i9-9980HK CPU @ 2.40GHz"), "Intel Core i9-9980HK")
     }
 }

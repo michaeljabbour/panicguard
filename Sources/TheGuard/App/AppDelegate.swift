@@ -138,6 +138,7 @@ import SwiftUI
             self?.model?.agentPage = page
             self?.model?.agentRequest += 1
         }
+        Self.watch.openComputer = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.computer) }
         Self.watch.openConsole = { [weak self] in self?.menu.performClose(nil); self?.openConsole() }
         Self.watch.openReports = { [weak self] in self?.menu.performClose(nil); self?.openConsole(.history); self?.model?.historyPage = .crashes }
         Self.watch.restart = { [weak self] in self?.leaving.yes() }

@@ -346,7 +346,7 @@ impl Guard {
             format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
         }).collect();
         let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, by_bid: c.book.by_bid, seats: c.book.seats(t), turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
-        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
+        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), computer: crate::check::seen(), tools: crate::tools::now(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
     fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m.waiting = notices::any(|_| true); let t = now(); m.needs = crate::insight::needs(&crate::insight::live(&crate::health::rows().unwrap_or_default(), t)).iter().map(|n| format!("{}: {}", n.name, n.words(t))).collect(); m.watching = c.using.as_ref().map_or(0, |v| v.iter().map(|u| &u.app).collect::<std::collections::HashSet<_>>().len()); m }
@@ -420,7 +420,9 @@ fn done(v: Value) -> Done { Done { ok: v["ok"] == true, message: v["message"].as
 fn did(ok: bool, m: impl Into<String>) -> Done { Done { ok, message: m.into() } }
 impl Act for Guard {
     fn view(&self) -> Arc<View> { self.view.lock().unwrap_or_else(|e| e.into_inner()).clone() }
-    fn look(&self) { let was = self.looked.swap(now(), SeqCst); if now().saturating_sub(was) > 3 { self.nudge() } }
+    fn look(&self) { let was = self.looked.swap(now(), SeqCst); if now().saturating_sub(was) > 3 { self.nudge() } if self.core().set.check_computer { crate::check::again(false, || {}) } crate::tools::run(crate::tools::Job::Look, || {}) }
+    fn look_at_computer(&self) { crate::check::again(true, || {}) }
+    fn tools(&self, job: crate::tools::Job) { crate::tools::run(job, || {}); self.nudge() }
     fn pause(&self, app: &str) -> Done { let r = done(change(true, app, "")); if r.ok { sound::answered(Clip::Held) } self.retake(); r }
     fn resume(&self, app: &str) -> Done {
         // Letting an agent's held work go is a decision about the agent, or it would be held again at once.

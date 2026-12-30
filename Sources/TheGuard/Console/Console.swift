@@ -3,7 +3,7 @@ import SwiftUI
 import TheGuardCore
 
 @MainActor final class ConsoleModel: ObservableObject {
-    enum Tab: String, CaseIterable { case now = "Now", agents = "Agents", history = "History", settings = "Settings" }
+    enum Tab: String, CaseIterable { case now = "Now", computer = "Computer", agents = "Agents", bids = "Bids", history = "History", settings = "Settings" }
     enum Period: Double, CaseIterable { case hour = 1, day = 24, three = 72, week = 168; var name: String { self == .hour ? "Hour" : self == .day ? "Day" : self == .three ? "3 days" : "Week" }; var seconds: Double { rawValue * 3600 } }
     @Published var tab = Tab.now { didSet { if tab != oldValue { stop(); if tab == .history, period == .hour { period = .day }; if tab == .now || tab == .history { load() } } } }
     @Published var agentPage = AgentsView.Page.health
@@ -17,7 +17,7 @@ import TheGuardCore
     func showAgents(_ page: AgentsView.Page) {
         agentPage = page
         agentRequest += 1
-        tab = .agents
+        tab = page == .table || page == .turns ? .bids : .agents
     }
     // The record
     @Published var period = Period.hour { didSet { if period != oldValue { toNow(); load() } } }
@@ -109,13 +109,16 @@ final class ConsoleWindow: NSWindow { var saysKey = false; override var isKeyWin
 struct ConsoleView: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
+    @State private var seen = false
     var body: some View {
         VStack(spacing: 0) {
             ConsoleHeader(model: model, watch: watch)
             ZStack {
                 switch model.tab {
                 case .now: ConsoleNow(model: model, watch: watch)
+                case .computer: ComputerView(watch: watch)
                 case .agents: AgentsView(watch: watch, page: model.agentPage).id(model.agentRequest)
+                case .bids: AgentsView(watch: watch, page: model.agentPage == .turns ? .turns : .table).id("bids \(model.agentRequest)")
                 case .history: ConsoleHistory(model: model, watch: watch)
                 case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
                 }
@@ -124,6 +127,7 @@ struct ConsoleView: View {
         .frame(minWidth: Self.least.width, maxWidth: .infinity, minHeight: Self.least.height, maxHeight: .infinity).font(.system(size: 13))
         .overlay(alignment: .topTrailing) { FeedbackOver(desk: watch.feedback) }
         .ignoresSafeArea().finished(critical: watch.level == .critical)
+        .background(Seen { seen = $0 }).task { while !Task.isCancelled { if seen { watch.computer.keepLooking() }; try? await Task.sleep(for: .seconds(seen ? 30 : 1)) } }
     }
     static let least = CGSize(width: 900, height: 640), usual = CGSize(width: 1080, height: 720), header = 56.0
 }
@@ -145,20 +149,22 @@ private struct ConsoleHeader: View {
     @Environment(\.palette) private var p
     var body: some View {
         let past = model.tab == .now ? model.pos : nil
-        ZStack {
+        // The sides take the same width, so the tabs stay in the middle until one side needs more.
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).fixedSize().accessibilityAddTraits(.isHeader)
+                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
                 if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
-                Spacer()
-                FeedbackButton(desk: watch.feedback)
-                ConsoleAsk(watch: watch, topic: "How is my Mac doing, and is there anything I should do?")
-            }.padding(.leading, 94).padding(.trailing, 20)
+            }.padding(.leading, 94).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
                 ForEach(Array(ConsoleModel.Tab.allCases.enumerated()), id: \.element) { i, t in
                     Button(t.rawValue) { model.tab = t }.buttonStyle(QuietButton(on: model.tab == t, quiet: model.tab != t, height: 30, side: 14)).keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
                         .accessibilityAddTraits(model.tab == t ? .isSelected : []).accessibilityIdentifier("console.tab.\(t.rawValue)")
                 }
-            }
+            }.fixedSize()
+            HStack(spacing: 8) {
+                FeedbackButton(desk: watch.feedback)
+                ConsoleAsk(watch: watch, topic: "How is my Mac doing, and is there anything I should do?")
+            }.padding(.trailing, 20).frame(maxWidth: .infinity, alignment: .trailing)
         }.frame(height: ConsoleView.header)
     }
 }

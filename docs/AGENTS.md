@@ -6,7 +6,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI agents → Connections**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone.
+Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI agents → Connections**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone. If it finds tools that aren't connected, TheGuard asks once whether to connect them. On every system, **Computer → AI tools** connects or disconnects each one.
 
 | Setting | What it does |
 | --- | --- |
@@ -17,7 +17,7 @@ Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI
 ### Mac setup in 0.6.1
 
 1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later for JSON profiles. Codex uses TOML and needs Python 3.11 or later.
-2. Keep **Register MCP and add an Antigravity rule if present** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
+2. Keep **Connect my AI tools, with a rule for Antigravity** selected (**Register MCP and add an Antigravity rule if present** up to 0.6.2) and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
 3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Refresh** checks existing profiles without editing them.
 4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
 

@@ -205,6 +205,8 @@ pub fn named(exe: &Path, cmd: &[String]) -> (String, String) {
     if !usual { nice = format!("{nice}, from {}", at.parent().and_then(|p| p.file_name()).map(|p| p.to_string_lossy().into_owned()).unwrap_or_else(|| "an unusual place".into())) }
     (crate::clean(&nice), text)
 }
+/// Which known agent this program is, if it is one.
+pub fn agent(exe: &Path, cmd: &[String]) -> Option<&'static str> { let n = named(exe, cmd).0; KNOWN.iter().map(|k| k.1).find(|k| n == *k || n.starts_with(&format!("{k}, from "))) }
 fn place(p: &str) -> bool {
     let l = p.to_lowercase(); let tmp = std::env::temp_dir().to_string_lossy().replace('\\', "/").to_lowercase();
     !l.contains('/') || !["/tmp/", "/var/tmp/", "/downloads/", "/dev/shm/", "/private/tmp/", "/appdata/local/temp/", "/windows/temp/"].iter().any(|d| l.contains(d)) && !l.starts_with(tmp.trim_end_matches('/'))

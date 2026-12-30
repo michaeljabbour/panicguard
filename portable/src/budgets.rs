@@ -150,13 +150,13 @@ fn words(out: &str, cli: &str) -> (bool, String) {
     }
 }
 
-fn quiet(c: &mut Command) -> &mut Command {
+pub(crate) fn quiet(c: &mut Command) -> &mut Command {
     #[cfg(windows)] { use std::os::windows::process::CommandExt; c.creation_flags(0x0800_0000 /* no console window */); }
     c.stderr(Stdio::null())
 }
 
 /// Waits, but not for ever. What it printed, or nothing.
-fn finish(mut child: Child, most: Duration) -> String {
+pub(crate) fn finish(mut child: Child, most: Duration) -> String {
     let begun = Instant::now();
     loop {
         match child.try_wait() { Ok(Some(_)) => break, Ok(None) if begun.elapsed() < most => std::thread::sleep(Duration::from_millis(50)), _ => { child.kill().ok(); child.wait().ok(); return String::new() } }
@@ -167,7 +167,7 @@ fn finish(mut child: Child, most: Duration) -> String {
 }
 
 /// A Python that is new enough. Windows has a `python` that only opens the Store, so each has to answer first.
-fn python() -> Option<Vec<OsString>> {
+pub(crate) fn python() -> Option<Vec<OsString>> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     let names: &[(&str, &[&str])] = if cfg!(windows) { &[("py.exe", &["-3"]), ("python3.exe", &[]), ("python.exe", &[])] } else { &[("python3", &[])] };
     let dirs: Vec<PathBuf> = std::env::split_paths(&path).chain(if cfg!(windows) { vec![] } else { vec!["/usr/bin".into(), "/usr/local/bin".into()] }).filter(|d| d.is_absolute()).collect();
@@ -244,7 +244,7 @@ fn advice_matches_the_mac() {
 fn half_an_hour_between_checks() {
     assert!(due(None, 5000) && due(Some(3200), 5000) && due(Some(9000), 5000), "never, long ago, or a clock that was set back");
     assert!(!due(Some(3201), 5000));
-    assert!(Settings::default().refresh.is_empty() && !Settings::default().share_advice && !Settings::default().adjust_bids, "all of it is off until chosen");
+    assert!(Settings::default().refresh.is_empty(), "no provider is asked until the person allows it");
     assert!(words("Updated\n", "gh").0 && !words("", "gh").0 && words("CLI unavailable", "agy").1.contains("agy"));
     assert!(COLLECTOR.is_ascii(), "it is read from a pipe, whatever the system's own encoding");
 }

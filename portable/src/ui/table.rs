@@ -25,8 +25,8 @@ fn counts(t: &AgentTurn, by_bid: bool) -> String { if t.first { "First".into() }
 pub fn queue(a: &AgentsState) -> Vec<&AgentTurn> { let mut v: Vec<&AgentTurn> = a.turns.iter().filter(|t| t.state == Turn::Waiting).collect(); v.sort_by_key(|t| (!t.first, std::cmp::Reverse(standing(t, a.by_bid)), std::cmp::Reverse(t.waited), t.id)); v }
 /// The heading: who is bidding, and for what.
 pub fn title(a: &AgentsState) -> String {
-    let w = queue(a); let mut who: Vec<&str> = w.iter().map(|t| t.agent.as_str()).collect(); who.sort(); who.dedup();
-    if !a.sharing { "Agents aren\u{2019}t sharing".into() } else if let [one] = who[..] { if a.by_bid { format!("{one} is bidding for {}", size(w[0].mb)) } else { format!("{one} is waiting for {}", size(w[0].mb)) } }
+    let w = queue(a); let mut who: Vec<u32> = w.iter().map(|t| t.seat).collect(); who.sort(); who.dedup();
+    if !a.sharing { "Agents aren\u{2019}t sharing".into() } else if who.len() == 1 { let one = &w[0].agent; if a.by_bid { format!("{one} is bidding for {}", size(w[0].mb)) } else { format!("{one} is waiting for {}", size(w[0].mb)) } }
     else if !who.is_empty() { format!("{} for a turn", finish::count(who.len(), "", if a.by_bid { "agents are bidding" } else { "agents are waiting" })) }
     else if a.turns.is_empty() { "The table is open".into() } else { "No bids right now".into() }
 }
@@ -78,8 +78,8 @@ impl Ui {
 
         // the seats, in the order the agents came, so nobody moves when someone wins
         let cols = ((r.width() - 24.0) / 178.0).floor().clamp(1.0, 6.0) as usize; let most = cols * 2; let mut seats: Vec<Seat> = if a.sharing { a.seats.clone() } else { vec![] };
-        for t in &a.turns { if !seats.iter().any(|s| s.agent == t.agent) { seats.push(Seat { agent: t.agent.clone(), points: 0, may_bid: t.may_bid }) } }
-        if seats.len() > most { let busy = |s: &Seat| a.turns.iter().any(|t| t.agent == s.agent); let (mut on, off): (Vec<Seat>, Vec<Seat>) = seats.into_iter().partition(busy); on.extend(off); seats = on }
+        for t in &a.turns { if !seats.iter().any(|s| s.id == t.seat) { seats.push(Seat { id: t.seat, agent: t.agent.clone(), points: 0, may_bid: t.may_bid }) } }
+        if seats.len() > most { let busy = |s: &Seat| a.turns.iter().any(|t| t.seat == s.id); let (mut on, off): (Vec<Seat>, Vec<Seat>) = seats.into_iter().partition(busy); on.extend(off); seats = on }
         let more = seats.len().saturating_sub(most); let shown = seats.len().min(most); let (up, down) = (shown.div_ceil(2), shown / 2); let q = queue(a);
         for (i, s) in seats.iter().take(most).enumerate() {
             let top = i % 2 == 0; let (n, of) = (i / 2, if top { up } else { down }); let wide = (r.width() - 24.0) / of.max(1) as f32; let w = wide.min(250.0) - 8.0; let mid = r.left() + 12.0 + wide * (n as f32 + 0.5);
@@ -92,14 +92,14 @@ impl Ui {
 
     #[allow(clippy::too_many_arguments)]
     fn seat(&mut self, ui: &mut Egui, b: Rect, top: bool, bar: Rect, pot: Rect, bank: Rect, s: &Seat, a: &AgentsState, queue: &[&AgentTurn], mine: &HashMap<u32, Rect>) {
-        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let all: Vec<&AgentTurn> = a.turns.iter().filter(|t| t.agent == s.agent).collect(); let bids: Vec<&&AgentTurn> = queue.iter().filter(|t| t.agent == s.agent).collect();
+        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let all: Vec<&AgentTurn> = a.turns.iter().filter(|t| t.seat == s.id).collect(); let bids: Vec<&&AgentTurn> = queue.iter().filter(|t| t.seat == s.id).collect();
         let main = all.iter().find(|t| Some(t.id) == self.agents.why).or(bids.first().map(|t| **t).as_ref()).or(all.first()).copied().cloned(); let won = main.as_ref().and_then(|t| self.table.won.iter().find(|w| w.id == t.id)).map(|w| (w.bid, w.paid, self.now - w.at));
         let line = match &main {
             None if !s.may_bid => "You don\u{2019}t let it bid".to_string(), None => "Not bidding".into(),
             Some(t) => match (t.state, won) { (Turn::Running, Some((_, 0, _))) => "Its turn. Nobody bid against it".into(), (Turn::Running, Some((_, paid, _))) => format!("Won, and paid {paid}"), (Turn::Running, None) => t.why.clone(), (Turn::Held, _) => "On hold".into(),
                 (Turn::Waiting, _) if t.first => format!("Next for {}, your choice", size(t.mb)), (Turn::Waiting, _) if !t.may_bid || !a.by_bid => format!("Waits for {}", size(t.mb)), (Turn::Waiting, _) => format!("Bids {} for {}", t.bid, size(t.mb)) } };
         let left = format!("{} {} left", s.points, if s.points == 1 { "point" } else { "points" }); let on = main.as_ref().is_some_and(|t| Some(t.id) == self.agents.why); if on { p.rect_filled(b, 10.0, c.wash); }
-        let x = self.hit(ui, b, ("seat", &s.agent), &format!("{}, {line}, {left}", s.agent), Role::Button, Some(on), !on);
+        let x = self.hit(ui, b, ("seat", s.id), &format!("{}, {line}, {left}", s.agent), Role::Button, Some(on), !on);
         if let Some(t) = &main { if x.clicked() { self.run(&ctx, Do::WhyAgent(t.id)) } self.right(&x, |s| s.agent_items(t)); }
 
         // its chips: what is left of the hour, less what it has pushed forward

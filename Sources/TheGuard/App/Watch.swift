@@ -91,6 +91,7 @@ import TheGuardCore
     let clock = NoticeClock()
     var lit: () -> Bool = { Lit.shared.on }         // whether anyone could be looking
     lazy var feedback = FeedbackDesk(self)
+    lazy var computer = ComputerLook(demo: demo)
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
@@ -100,7 +101,7 @@ import TheGuardCore
     let folder: URL
     var openAgentSettings: () -> Void = {}
     var openAgents: (AgentsView.Page) -> Void = { _ in }
-    var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
+    var openComputer: () -> Void = {}, openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
     var policy = Policy()
     /// Whether anyone can see the numbers. Read from the sensors' queue.

@@ -129,6 +129,11 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Check limits by themselves on Windows and Linux when allowed, with the same bid forecasts as on Mac.
 - [x] Check a computer on request for what slows agents down, without identifying it.
 
+## Next: a fuller picture of the computer
+
+- [x] Give the computer a page of its own that looks by itself, with four more checks and what the machine is made of.
+- [x] Connect the AI tools found on a computer by default, and ask once after an update.
+
 ## Release and validation work
 
 - [x] Verify reload, approval and competing claims in Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Copilot CLI. `scripts/check-clients.py` repeats this on Linux with the real clients and a stand-in for the model.

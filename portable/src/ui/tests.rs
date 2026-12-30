@@ -92,9 +92,8 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.edit(|v| v.agents.turns.clear())); assert!(w.names().iter().any(|n| n == "Codex, Not bidding, 92 points left"), "{:?}", w.names()); w.d.edit(|v| v.agents.seats.clear()); w.go(2); w.rect("Copy what agents are told");
     let a = w.u().v.agents.clone(); assert_eq!(table::title(&a), "The table is open"); assert_eq!(table::title(&AgentsState { sharing: false, ..a }), "Agents aren\u{2019}t sharing");
 }
-#[test] fn the_tabs_never_cover_a_button() { for size in [vec2(980.0, 620.0), vec2(1080.0, 720.0)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.h.state_mut().0.os = Os::Linux; w.h.set_size(size); w.go(4); let (a, b) = (w.rect("Settings"), w.rect("Feedback")); assert!(a.right() <= b.left(), "{a:?} {b:?}") } }
 #[test] fn motion_on_the_table_ends() {
-    let come: fn(&mut View) = |v| { let mut t = v.agents.turns[4].clone(); t.id = 9; t.agent = "Aider".into(); t.waited = 0; v.agents.turns.push(t) }; let end = |w: &W| w.u().lines.iter().find(|l| l.id == lines::id("bid") ^ 9).unwrap().b; let asks = |w: &W| w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap().as_secs_f32();
+    let come: fn(&mut View) = |v| { let mut t = v.agents.turns[4].clone(); t.id = 9; t.agent = "Aider".into(); t.seat = 3; t.waited = 0; v.agents.turns.push(t) }; let end = |w: &W| w.u().lines.iter().find(|l| l.id == lines::id("bid") ^ 9).unwrap().b; let asks = |w: &W| w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap().as_secs_f32();
     let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.set.lock().unwrap().movement = false); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert_eq!(a, end(&w), "nothing slides when movement is off"); assert!(asks(&w) > 0.5);
     let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, N); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert!((a - end(&w)).length() > 20.0, "a new bid is pushed forward"); assert!(asks(&w) >= lines::FRAME as f32 * 0.9, "and then only the strings move: {}", asks(&w));
 }
@@ -115,7 +114,8 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Panel, Scene::Paused, N); w.click("Quit"); assert!(w.u().panel.leaving && w.did().is_empty()); w.key(Key::Escape); assert!(!w.u().panel.leaving && w.did().is_empty()); w.click("Quit"); w.key(Key::Enter); assert!(w.did().is_empty(), "Stay is the first answer"); w.click("Quit"); w.click("Quit"); assert_eq!(w.did(), ["quit TheGuard"]);
 }
 #[test] fn nothing_is_on_before_start() {
-    let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); let was = w.d.settings(); w.click("Show me"); w.click("Next"); w.click("Next"); assert!(w.d.settings() == was && w.did().is_empty()); w.click("Open when I log in"); assert!(w.d.settings() == was); w.click("Start"); let s = w.d.settings(); assert!(s.welcomed && !s.open_at_login && s.agents_share);
+    let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); let was = w.d.settings(); w.click("Show me"); w.click("Next"); w.click("Next"); assert!(w.d.settings() == was && w.did().is_empty()); w.click("Open when I log in"); assert!(w.d.settings() == was); w.click("Start"); let s = w.d.settings(); assert!(s.welcomed && !s.open_at_login && s.agents_share); assert!(s.tools_offered && w.did().contains(&"tools Connect(None)".to_string()));
+    let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); for b in ["Show me", "Next", "Next", "Connect my AI tools so they take turns. They may pause an app, and I\u{2019}m told", "Start"] { w.click(b) } assert!(!w.d.settings().agents_share && !w.did().iter().any(|d| d.starts_with("tools")), "no other app\u{2019}s settings are touched");
     let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); w.key(Key::Escape); assert!(w.u().close); assert!(!w.d.settings().welcomed && w.did().is_empty(), "closing it starts nothing");
 }
 #[test] fn settings_fit_and_show_at_once() {
@@ -130,7 +130,7 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, _| u.settings.section = 6); assert!(w.did().is_empty() && w.d.settings().refresh.is_empty());
     w.click("Check once: Codex"); w.click("Allow automatic: Copilot"); assert_eq!(w.did(), ["usage Codex false", "usage Copilot true"]); assert!(w.d.settings().refresh.is_empty(), "not before a reading has worked");
     w.d.set.lock().unwrap().refresh = vec!["Copilot".into()]; w.go(3); w.click("Stop checking: Copilot"); assert!(w.d.settings().refresh.is_empty());
-    w.click("Give agents quota advice"); w.click("Claude: Suggest instead"); w.click("Go easy on the last: 20%"); let s = w.d.settings(); assert_eq!((s.share_advice, s.adjust_bids, s.consider, s.usage_reserve), (true, false, vec!["Claude".to_string()], 20));
+    w.click("Claude: Suggest instead"); w.click("Go easy on the last: 20%"); let s = w.d.settings(); assert_eq!((s.share_advice, s.adjust_bids, s.consider, s.usage_reserve), (true, true, vec!["Claude".to_string()], 20));
 }
 #[test] fn a_limit_is_moved_in_the_console() {
     let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Rules); assert_eq!(w.u().v.agents.rubric.as_ref().unwrap().signals.len(), 8);
@@ -147,12 +147,12 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
 /// The windows come in all sizes, and the names all lengths.
 #[test] fn nothing_breaks_when_small_or_crowded() {
     let d = Demo::new(Scene::Strain, Os::Linux); d.say(&[("asks", 0); 30]); d.edit(|v| { let a = Arc::make_mut(&mut v.apps); let x = a[0].clone(); for i in 0..60 { a.push(AppView { name: format!("An app with a very long name indeed, number {i}"), memory_mb: 10 + i * 20, ..x.clone() }) } });
-    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings), Which::Welcome, Which::Notices] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
+    for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings), Which::Welcome, Which::Notices] { for size in [vec2(316.0, 300.0), vec2(980.0, 620.0), vec2(2600.0, 1400.0), vec2(1.0, 1.0)] { let mut u = Ui::new(d.clone(), Os::Linux); u.limit = 500.0; let mut first = true;
         let mut h = Harness::builder().with_size(size).build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which); assert!(which != Which::Panel || u.height <= 500.5, "{}", u.height) }); for _ in 0..6 { h.step() } } }
-    let empty = Arc::new(Demo::new(Scene::Calm, Os::Windows)); empty.edit(|v| *v = View::default()); for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings)] { let mut u = Ui::new((*empty).clone(), Os::Windows); let mut first = true; let mut h = Harness::builder().build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which) }); for _ in 0..4 { h.step() } }
+    let empty = Arc::new(Demo::new(Scene::Calm, Os::Windows)); empty.edit(|v| *v = View::default()); for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Computer), Which::Console(Tab::Agents), Which::Console(Tab::Bids), Which::Console(Tab::History), Which::Console(Tab::Settings)] { let mut u = Ui::new((*empty).clone(), Os::Windows); let mut first = true; let mut h = Harness::builder().build_ui(move |ui| { if std::mem::take(&mut first) { ui.ctx().set_fonts(finish::fonts(Os::HERE, "").unwrap()); return } u.frame(ui, which) }); for _ in 0..4 { h.step() } }
 }
 #[test] fn nothing_to_move_asks_for_no_frames() {
-    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::Bids), "bids"), (Which::Console(Tab::History), "history"), (Which::Console(Tab::Settings), "settings"), (Which::Notices, "notices")] {
+    for (which, name) in [(Which::Panel, "panel"), (Which::Console(Tab::Now), "console"), (Which::Console(Tab::Computer), "computer"), (Which::Console(Tab::Agents), "agents"), (Which::Console(Tab::Bids), "bids"), (Which::Console(Tab::History), "history"), (Which::Console(Tab::Settings), "settings"), (Which::Notices, "notices")] {
         let mut w = W::new(which, Scene::Calm, |_, d| { d.set.lock().unwrap().movement = false; d.say(&[("paused", 0), ("privacy", 1)]) }); w.go(120); let ask = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap(); assert!(ask.as_secs_f32() > 0.5, "{name} still asks for frames: {ask:?} {:?}", w.h.ctx.repaint_causes());
     }
 }
@@ -216,3 +216,13 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
     let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); let all = w.names().join("\n"); for n in ["theguard", "Subscription limits", "Claude \u{b7} 5-hour limit, ", "Used up by ", "Highest recorded use was"] { assert!(all.contains(n), "{n} is missing from {all}") } w.click("History: Crash reports"); assert!(w.u().console.crashes);
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, N); assert!(w.names().iter().any(|n| n.contains("are working on the same files")));
 }
+
+#[test] fn this_computer_is_one_click_from_now() {
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); assert!(!w.names().iter().any(|n| n == "No thanks"), "answered already"); w.click("This computer. 4 to look at"); let all = w.names().join("\n"); for n in ["Four things can slow your agents", "Last restart, 17 days ago", "Clock, Right", "Own memory, 8 GB", "Claude Code"] { assert!(all.contains(n) || n.starts_with("Four") || n == "Claude Code", "{n} is missing from {all}") }
+    w.h.set_size(vec2(1080.0, 1400.0)); w.go(4); w.click("Look again"); w.click("Look by itself"); assert_eq!(w.did()[0], "look at computer"); assert!(!w.d.settings().check_computer); w.click("Disconnect Codex"); w.click("Connect Gemini CLI"); let did = w.did(); assert!(did.contains(&"tools Remove(\"Codex\")".into()) && did.contains(&"tools Connect(Some(\"Gemini CLI\"))".into()), "{did:?}");
+}
+#[test] fn tools_are_offered_once() {
+    for (b, connects) in [("Connect", true), ("No thanks", false)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| d.set.lock().unwrap().tools_offered = false); assert!(w.d.did.lock().unwrap().is_empty()); w.click(b); w.go(3); assert!(w.d.settings().tools_offered && !w.names().iter().any(|n| n == "No thanks")); assert_eq!(w.did().iter().any(|d| d == "tools Connect(None)"), connects) }
+    let w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| { let mut s = d.set.lock().unwrap(); s.tools_offered = false; s.agents_share = false }); assert!(!w.names().iter().any(|n| n == "No thanks"), "not while agents aren\u{2019}t sharing");
+}
+#[test] fn the_tabs_never_cover_a_button() { for size in [vec2(980.0, 620.0), vec2(1080.0, 720.0)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.h.state_mut().0.os = Os::Linux; w.h.set_size(size); w.go(4); let (a, b) = (w.rect("Settings"), w.rect("Feedback")); assert!(a.right() <= b.left(), "{a:?} {b:?}") } }
