@@ -35,6 +35,8 @@ impl Agent {
         let d = PathBuf::from(d); let mut a = Agent::new(&d); let r = a.call("claim", json!({"mb": 150, "minutes": 5, "uses": ["simulator"], "why": "Small tests"})); if r["answer"] != "go" { return } let _app = App::new(&d, "greedy", 400); put(&d, "began", "1"); ms(60_000); return
     }
     let Ok(f) = std::env::var("TT_TICK") else { return }; let mb: usize = std::env::var("TT_MB").ok().and_then(|m| m.parse().ok()).unwrap_or(0);
+    // The first count comes before any memory: once that is taken, it can be held at any moment, and would never have begun.
+    std::fs::write(&f, "0").ok();
     // Counting goes on beside it, because it can be held while it's still filling its memory.
     std::thread::spawn(move || { let mut x = 1u64; let mut v: Vec<u64> = (0..mb << 17).map(|_| { x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); x }).collect(); loop { for p in v.iter_mut().step_by(512) { *p = p.wrapping_add(1) } ms(200) } });
     for i in 0..6000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); }
@@ -97,8 +99,8 @@ fn end(exe: &Path) {
 }
 #[test] fn the_biggest_app_is_paused_before_anything_is_written() {
     let _one = alone(); let d = folder("first"); let app = App::new(&d, "biggest", 0); let g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", &app.name)]); let mut a = Agent::new(&d); let id = a.claim(100); ms(1500);
-    // The disk is as slow as it gets when memory is moved out to it.
-    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
+    // The disk is as slow as it gets when memory is moved out to it. A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
+    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || std::fs::read_to_string(d.join("kept/paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
     let r = a.app("resume_app", &app.name); assert_eq!(r["ok"], false); assert!(r["message"].as_str().unwrap().contains("Only the person can resume it"), "{r}"); assert!(app.still()); drop(g);
 }
 #[test] fn nothing_is_frozen_that_cant_be_written_down() {
