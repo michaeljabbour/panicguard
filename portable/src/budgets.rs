@@ -145,6 +145,7 @@ fn words(out: &str, cli: &str) -> (bool, String) {
         "Updated" => (true, "Reading received.".into()),
         "No supported quota reported" => (false, "It reported no limit.".into()),
         "CLI unavailable" => (false, format!("The {cli} command wasn\u{2019}t found.")),
+        s if s.starts_with("Needs permission. ") => (false, s.into()),
         _ => (false, format!("No reading. Check that {cli} is signed in.")),
     }
 }
@@ -195,6 +196,12 @@ fn quota_scoped_and_expiring() {
     assert_eq!(decide(std::slice::from_ref(&r), &q, 80, 4500, 10, &[])["suggested_bid"],40);
     assert_eq!(decide(std::slice::from_ref(&r), &q, 80, 5000, 10, &[])["status"],"unknown");
     assert_eq!(decide(&[r], &json!({"provider":"Claude"}), 80, 4500, 10, &[])["status"],"unknown");
+}
+
+#[test]
+fn a_missing_permission_is_said() {
+    let s = "Needs permission. Run: gh auth refresh -h github.com -s user";
+    assert!(COLLECTOR.contains(s)); assert_eq!(words(&format!("{s}\n"), "gh"), (false, s.into()));
 }
 
 #[test]
