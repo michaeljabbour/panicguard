@@ -50,6 +50,8 @@ try {
     [IO.File]::WriteAllText("$d\AppxManifest.xml", $x)
     # Which picture suits which screen.
     Tool makepri createconfig /cf "$work\$a.xml" /dq en-US /o
+    # One file with every size. Split by size, the others would have to be packages of their own.
+    $c = [xml](Get-Content "$work\$a.xml" -Raw); $c.SelectNodes('//packaging') | ForEach-Object { [void]$_.ParentNode.RemoveChild($_) }; $c.Save("$work\$a.xml")
     Tool makepri new /pr $d /cf "$work\$a.xml" /mn "$d\AppxManifest.xml" /of "$d\resources.pri" /o
     Tool makeappx pack /d $d /p "$each\$stem-$a.msix" /h SHA256 /o
   }

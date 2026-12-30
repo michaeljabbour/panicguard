@@ -25,7 +25,7 @@
   </Resources>
 
   <Applications>
-    <Application Id="TheGuard" Executable="theguardw.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="TheGuard" Executable="theguardw.exe" EntryPoint="Windows.FullTrustApplication" desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="{{displayName}}"
         Description="See what is using your computer, and who is watching or listening. Pause what gets out of hand."
