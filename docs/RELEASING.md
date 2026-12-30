@@ -51,6 +51,16 @@ gh release upload v0.6.1 dist/TheGuard-0.6.1.dmg
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
 
+## Homebrew
+
+The cask is in [michaeljabbour/homebrew-tap](https://github.com/michaeljabbour/homebrew-tap). Once a day it looks for a new release, tries it on a Mac and then offers it. To do that right after you press Publish:
+
+```sh
+gh workflow run cask.yml --repo michaeljabbour/homebrew-tap
+```
+
+It needs the published Mac download under its usual name. Homebrew's main collection asks for a repository at least 30 days old and, from its own author, 225 stars, 90 forks or 90 watchers. [Its rules](https://docs.brew.sh/Package-Acceptance-Policy) may change, so check them before submitting.
+
 ## In-app updates
 
 Only publishing a stable release tagged `vX.Y.Z` makes it eligible. A push to main, a draft or a prerelease will not trigger an install. A running app checks at most once every 24 hours. Allow for operating system scheduling and offline time. No update replaces the running version until the person clicks.

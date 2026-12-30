@@ -122,7 +122,7 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [ ] Verify client reload, approval and competing claims across supported clients.
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
-- [ ] Offer a Homebrew cask.
+- [x] Offer a Homebrew cask, from [a tap of its own](https://github.com/michaeljabbour/homebrew-tap).
 - [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
 
 ## Exploring next
