@@ -12,6 +12,7 @@ import XCTest
     }
     /// While one thing is said, nothing else is heard over it.
     func testOneThingIsHeardAtATime() {
+        let was = Prefs.d.object(forKey: "volume"); Prefs.d.set(0, forKey: "volume"); defer { Prefs.d.set(was, forKey: "volume") }       // whoever runs the tests may be on a call
         let s = Sound(voice: "marshall"); XCTAssertFalse(s.busy); s.play(.emergency, force: true); XCTAssertTrue(s.busy); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 1)
         s.play(.allClear, force: true); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 1); s.hear("kimberly"); XCTAssertTrue(s.busy); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 0); s.quiet(); XCTAssertFalse(s.busy)
     }

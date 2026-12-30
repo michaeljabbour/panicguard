@@ -41,7 +41,7 @@ struct NowSide: View {
         if !feed.budgets.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }
         if s.sharing, s.roomMB > 0 || s.keptFreeMB > 0 { Text(AgentWords.room(s)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
     }
-    private func reset(_ l: LimitNote) -> String { guard let r = l.r, let at else { return "" }; return "Reset in \(Insight.span(max(0, r - Int(at.timeIntervalSince1970))))" }
+    private func reset(_ l: LimitNote) -> String { guard let r = l.r, let at else { return "" }; return ", \(Insight.span(max(0, r - Int(at.timeIntervalSince1970)))) left" }
     @ViewBuilder private func past(_ notes: [SessionNote]) -> some View {
         Text("Sessions then").partHeading()
         if notes.isEmpty { Text("None was reporting.").foregroundStyle(p.quiet) }
@@ -54,6 +54,6 @@ struct NowSide: View {
         if notes.count > 5 { Text("and \(notes.count - 5) more").foregroundStyle(p.quiet) }
         Text("Subscription then").partHeading().padding(.top, 2)
         if limits.isEmpty { Text("No limit was recorded.").foregroundStyle(p.quiet) }
-        ForEach(limits.prefix(4)) { l in Meter(title: l.title, value: Double(l.u), caption: "\(l.u)% used", note: reset(l)) }
+        ForEach(limits.prefix(4)) { l in Meter(title: "\(l.s) " + PlanLimit.term(l.m ?? 0).replacingOccurrences(of: " limit", with: "").lowercased(), value: Double(l.u), caption: "\(l.u)%" + reset(l)) }
     }
 }

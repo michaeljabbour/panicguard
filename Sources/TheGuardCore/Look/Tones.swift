@@ -20,7 +20,9 @@ public enum PluckedString {
         }
     }
     /// Five notes to the octave, D major without its two tense ones, so any strings sound well together. In D, like the recordings.
-    public static let notes: [Double] = [2, 5.0 / 3, 3.0 / 2, 5.0 / 4, 9.0 / 8, 1, 5.0 / 6, 3.0 / 4, 5.0 / 8, 9.0 / 16, 1.0 / 2, 5.0 / 12, 3.0 / 8].map { $0 * 880 / 3 }
+    /// In parts of 48, because some compilers give up on a long row of fractions.
+    private static let steps: [Double] = [96, 80, 72, 60, 54, 48, 40, 36, 30, 27, 24, 20, 18]
+    public static let notes: [Double] = steps.map { (step: Double) -> Double in step / 48 * 880 / 3 }
     /// How many ways a string can be pulled: with a fingertip, plainly, and hard.
     public static let pulls = 3
     public static func pull(force: Double) -> Int { force < 0.55 ? 0 : force < 0.8 ? 1 : 2 }
