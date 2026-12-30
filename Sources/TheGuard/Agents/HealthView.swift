@@ -6,7 +6,7 @@ struct HealthRow: Decodable, Identifiable {
     let model: String?
     let seen, progress: Int
     let context_seen: Int?
-    let started, failures, compactions, window, used, tokens, cached, bytes, vram, expiry, queue, requests: Int?
+    let started, failures, compactions, window, used, tokens, output, cached, bytes, vram, expiry, queue, requests: Int?
     let since_success, reloads: Int?
     let compact_times: [Int]?
     let percent, growth, cost, quota, tps, first_ms, kv, load_ms: Double?
@@ -75,6 +75,7 @@ struct HealthRow: Decodable, Identifiable {
         if let reloads { bits.append("\(reloads) reloads") }
         if let failures, failures > 0 { bits.append("\(failures) failures/retries") }
         if let tokens { bits.append("\(tokens) cumulative \(source == "Claude" ? "input " : "")tokens") }
+        if let output { bits.append("\(output) output tokens") }
         if let cached { bits.append("\(cached) cached") }
         if let cost { bits.append(String(format: "$%.2f estimated", cost)) }
         if let quota { bits.append(String(format: "%.0f%% of 5h quota", quota)) }

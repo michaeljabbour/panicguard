@@ -12,7 +12,7 @@ TheGuard checks public project information on GitHub and downloads an update whe
 | Download a release | When you choose Install and restart | Skip the update |
 | What came of my reports, and what has been reported already? | When you open Feedback, and once a day while a report of yours is open | Don't open Feedback. Without an open report it never asks by itself |
 
-Optional [agent health adapters](HEALTH.md) store local counters and session state in `~/.theguard-health`. Model collectors contact only loopback addresses. The app does not send this data to GitHub.
+Optional [agent health adapters](HEALTH.md) store local counters and session state in `~/.theguard-health`. Model collectors contact only loopback addresses. An optional [telemetry receiver](#the-telemetry-receiver) listens on this computer only while you run it. The app does not send this data to GitHub.
 
 What you type in Feedback is compared with other reports' titles on your own computer. It isn't sent while you write.
 
@@ -45,7 +45,17 @@ It all fits in 110 MB: 60 for readings, 20 for crash reports, 15 for agents, 10 
 
 ## What other programs can see
 
-Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network.
+Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network unless you start the telemetry receiver.
+
+### The telemetry receiver
+
+The [OpenTelemetry receiver](HEALTH.md#opentelemetry) is a separate command. The app never starts it, and it isn't running unless you ran it. While it runs:
+
+- It listens on 127.0.0.1, port 4318. Other computers can't reach it. Programs on this computer can, so it refuses anything without a key. The key is in `~/.theguard-health/otel-key`, readable only by you, and in the client settings you paste it into. Programs that run as you can read both.
+- It takes log events from Claude Code and Codex. It keeps the model name, token counts, estimated cost, context size, activity state, times and a shortened hash of the session ID.
+- It discards everything else as it arrives. Codex sends tool arguments and tool output, and either client can send your account, email or, if you allow it, prompts. None of it is saved, logged or sent on.
+
+Press Control-C to stop it, and the port closes.
 
 An agent can name the files it is changing, to be warned when another agent is on them. TheGuard keeps those paths in memory while the claim lasts, and never writes them down or shows them to another agent.
 

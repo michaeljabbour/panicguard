@@ -44,7 +44,33 @@ python3 integrations/health.py Codex --config
 
 Claude Code reads [hooks](https://code.claude.com/docs/en/hooks) from its settings. For context and quota, also pass a copy of the [status line](https://code.claude.com/docs/en/statusline) JSON on standard input to `python3 /absolute/path/to/integrations/health.py Claude`. Keep your current status line renderer. The collector produces no display output.
 
-Codex reads [hooks](https://developers.openai.com/codex/hooks/) from `~/.codex/hooks.json` or the configured Codex home. For a custom [app-server client](https://developers.openai.com/codex/app-server/), another option is to pipe a copy of matching thread, turn and item notifications as JSON lines into `python3 integrations/health.py Codex --stream`. Use one source per session to avoid duplicate counts. Only clients that supply both last input and window size can show remaining tokens. Events and fields vary by harness version.
+Codex reads [hooks](https://developers.openai.com/codex/hooks/) from `~/.codex/hooks.json` or the configured Codex home. For a custom [app-server client](https://developers.openai.com/codex/app-server/), another option is to pipe a copy of matching thread, turn and item notifications as JSON lines into `python3 integrations/health.py Codex --stream`. Use hooks or the app-server stream for a session, not both, to avoid duplicate counts. Only clients that supply both last input and window size can show remaining tokens. Events and fields vary by harness version.
+
+### OpenTelemetry
+
+Claude Code and Codex can also send [OpenTelemetry](https://opentelemetry.io/) events. They add the model, tokens and estimated cost of each session. A small receiver reads them on this computer. It is off until you start it, and [Privacy](PRIVACY.md#the-telemetry-receiver) says what it keeps.
+
+1. Print the settings for your client and merge them into its own. They hold a private key, so don't share or commit them.
+
+   ```sh
+   python3 integrations/otel.py --config Claude   # ~/.claude/settings.json
+   python3 integrations/otel.py --config Codex    # ~/.codex/config.toml
+   ```
+
+2. Start the receiver and leave it running. Control-C stops it. Clients carry on without it, but what they send meanwhile is lost.
+
+   ```sh
+   python3 integrations/otel.py
+   ```
+
+3. Start a new session in the client.
+
+Add `--port` to both commands if 4318 is taken. If you already send logs to another collector, these settings replace it. In the Mac app, the script is at `TheGuard.app/Contents/Resources/otel.py`.
+
+- **Cost is the client's own estimate**, not a bill. Claude Code reports it with each request. Codex looks it up from OpenAI every two and a half minutes while it is open, for accounts that can see it. A short Codex session, or one with another provider, shows tokens without a cost.
+- Tokens add up from when the receiver first hears a session. Claude Code's count is input, including cached input, with output shown beside it. Codex's count includes output.
+- These events don't say when a turn ends, so a finished session shows as working until it goes stale. Add the hooks above to see approvals and finished turns. A session that uses both is counted once, and a number from the hooks or status line wins.
+- Only log events as JSON over HTTP are read. Metrics, traces, protobuf and gRPC are refused.
 
 ### Amplifier
 
@@ -83,10 +109,10 @@ Send a line per event to `python3 integrations/health.py Generic`. This works wi
 {"session_id":"build-1","event":"progress","tps":41,"first_ms":270,"load_ms":130,"requests":1,"queue":0,"kv":25}
 ```
 
-Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown. Put the process ID of your harness in `pid` in every event to have its memory measured.
+Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), output tokens (`output`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown. Put the process ID of your harness in `pid` in every event to have its memory measured.
 
 ## Privacy and removal
 
-The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source, the harness's process ID and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks, stop polling and delete that dedicated folder to clear the data.
+The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source, the harness's process ID and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks and telemetry settings, stop polling and the receiver, and delete that dedicated folder to clear the data. Deleting it also deletes the receiver's key, so clients need new settings afterwards.
 
 The running app keeps a longer history in its own folder, in at most 10 MB. [Privacy](PRIVACY.md#session-reporting-on-mac) says what it holds and how to remove it.

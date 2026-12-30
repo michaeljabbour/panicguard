@@ -9,7 +9,7 @@ swift build -c release ${SWIFT_FLAGS:-}
 BIN="$(swift build -c release ${SWIFT_FLAGS:-} --show-bin-path)/TheGuard"
 rm -rf "$APP"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/TheGuard"; cp -R sounds/mac "$APP/Contents/Resources/sounds"
-cp scripts/connect-agents.py integrations/{health,setup_sessions}.py "$APP/Contents/Resources/"
+cp scripts/connect-agents.py integrations/{health,otel,setup_sessions}.py "$APP/Contents/Resources/"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT; SET="$WORK/AppIcon.iconset"; mkdir -p "$SET"
 "$BIN" --icon "$SET/full.png"
 for s in 16 32 128 256 512; do

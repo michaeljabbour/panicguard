@@ -72,6 +72,7 @@ fn row(v: &Value, now: u64) -> Option<String> {
         "window",
         "used",
         "tokens",
+        "output",
         "growth",
         "cached",
         "compactions",
@@ -113,4 +114,14 @@ fn stale_or_blocked_is_not_a_stall() {
     assert!(row(&v, 1000).unwrap().contains("Possible stall"));
     assert!(row(&v, 3000).unwrap().contains("Stale"));
     assert!(row(&v, 100000).is_none());
+}
+
+#[test]
+fn a_client_shows_its_model_tokens_and_cost() {
+    let v = serde_json::json!({"source":"Codex","id":"abcdef","model":"gpt-test","state":"working","progress":999,"seen":999,
+        "tokens":2100,"output":100,"cost":0.0125,"sums":{"tokens":2100},"told":["used"],"hooks":true});
+    let said = row(&v, 1000).unwrap();
+    for part in ["Codex · gpt-test", "tokens 2100", "output 100", "$0.01 estimated"] {
+        assert!(said.contains(part), "{part} is missing from {said}");
+    }
 }
