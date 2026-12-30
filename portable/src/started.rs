@@ -61,7 +61,9 @@ pub fn names_it(uses: &[String]) -> bool { uses.iter().any(|u| u.to_lowercase().
     #[test] fn a_folder_the_agent_works_in_counts_too() {
         let mut s = Started::default(); let at = |f: &str| vec![f.to_string()]; let all = [c(1, 99, false, &["/home/me/dev/shop"]), c(2, 99, false, &["/home/me/dev/shopping"])];
         assert_eq!(s.whose("a", 100, &at("/home/me/dev/shop/api"), &all, 101), Some(1)); assert_eq!(s.whose("b", 80, &at("/home/me/dev/shop"), &all, 101), None, "it was there before"); assert_eq!(s.whose("c", 100, &at("/home/me/dev"), &all, 101), None); assert_eq!(s.whose("d", 100, &[], &all, 101), None);
-        let home = Path::new("/home/me"); for (f, y) in [("/", false), ("/home", false), ("/home/me", false), ("/var/run", false), ("/home/me/dev", true), ("dev/a/b/c", false)] { assert_eq!(tells(Path::new(f), home), y, "{f}") }
+        #[cfg(not(windows))] let (home, v) = ("/home/me", [("/", false), ("/home", false), ("/home/me", false), ("/var/run", false), ("/home/me/dev", true), ("dev/a/b/c", false)]);
+        #[cfg(windows)] let (home, v) = (r"C:\Users\me", [(r"C:\", false), (r"C:\Users", false), (r"C:\Users\me", false), (r"C:\dev\shop", true), (r"C:\Users\me\dev", true), (r"dev\a\b\c", false)]);
+        for (f, y) in v { assert_eq!(tells(Path::new(f), Path::new(home)), y, "{f}") }
     }
     #[test] fn a_command_not_seen_yet_can_still_be_found() { let mut s = Started::default(); assert_eq!(s.whose("a", 100, &[], &[], 100), None); s.saw(101, [(1, (7, 7))]); assert_eq!(s.whose("a", 100, &[], &[], 101), Some(1)); }
     #[test] fn it_asks_only_while_an_agent_uses_docker() {

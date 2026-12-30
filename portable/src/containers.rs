@@ -94,10 +94,10 @@ fn disk(name: &str, d: &Value) -> Vec<Place> {
         .into_iter().filter_map(|(n, b, note)| Some(Place { name: format!("{name} {n}"), kind: "Containers".into(), mb: b? >> 20, was: None, since: None, note })).collect()
 }
 
-/// One answer: its status and body. Bodies come whole or in pieces.
+/// One answer: its status and body. Bodies come whole or in pieces, and one that says how long it is must be all there.
 fn body(raw: &[u8]) -> Option<Vec<u8>> {
     let at = raw.windows(4).position(|w| w == b"\r\n\r\n")?; let head = std::str::from_utf8(&raw[..at]).ok()?.to_ascii_lowercase(); if head.split_whitespace().nth(1)? != "200" { return None } let mut rest = &raw[at + 4..];
-    if !head.lines().any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked")) { return Some(rest.to_vec()) }
+    if !head.lines().any(|l| l.starts_with("transfer-encoding:") && l.contains("chunked")) { let long = head.lines().find_map(|l| l.strip_prefix("content-length:")?.trim().parse::<usize>().ok()); return if long.is_some_and(|n| rest.len() < n) { None } else { Some(rest.to_vec()) } }
     let mut out = vec![]; loop { let e = rest.windows(2).position(|w| w == b"\r\n")?; let n = usize::from_str_radix(std::str::from_utf8(&rest[..e]).ok()?.split(';').next()?.trim(), 16).ok()?; if n == 0 { return Some(out) } let end = (e + 2).checked_add(n)?; out.extend_from_slice(rest.get(e + 2..end)?); rest = rest.get(end + 2..)? }
 }
 
@@ -123,12 +123,14 @@ fn get(line: &Path, what: &str, until: Instant) -> Option<Value> { let q = forma
     let mut c = std::os::unix::net::UnixStream::connect(line).ok()?; c.set_write_timeout(Some(Duration::from_secs(1))).ok()?; c.write_all(q).ok()?; let (mut d, mut b) = (vec![], [0u8; 16 << 10]);
     loop { c.set_read_timeout(Some(until.checked_duration_since(Instant::now()).filter(|l| !l.is_zero())?)).ok()?; match c.read(&mut b) { Ok(0) => return Some(d), Ok(n) => d.extend_from_slice(&b[..n]), Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {} Err(_) => return None } if d.len() > LARGEST { return None } }
 }
+/// Is this all of it? One that doesn't say how long it is ends when the engine closes the line.
+#[cfg(any(windows, test))] fn ended(d: &[u8]) -> bool { let head = String::from_utf8_lossy(&d[..d.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0)]).to_ascii_lowercase(); head.lines().any(|l| l.starts_with("content-length:") || l.starts_with("transfer-encoding:")) && body(d).is_some() }
 /// Looks before it reads, because a plain read would wait for ever.
 #[cfg(windows)] fn exchange(line: &Path, q: &[u8], until: Instant) -> Option<Vec<u8>> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle}; use windows_sys::Win32::{Storage::FileSystem::{SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT}, System::Pipes::PeekNamedPipe};
     // Whoever is at the other end may learn who asks, and no more.
     let mut c = std::fs::OpenOptions::new().read(true).write(true).security_qos_flags(SECURITY_IDENTIFICATION | SECURITY_SQOS_PRESENT).open(line).ok()?; c.write_all(q).ok()?; let (mut d, mut b) = (vec![], [0u8; 16 << 10]);
-    loop { let mut n = 0; if unsafe { PeekNamedPipe(c.as_raw_handle().cast(), std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut n, std::ptr::null_mut()) } == 0 { return Some(d) } if n == 0 { if body(&d).is_some() { return Some(d) } if Instant::now() >= until { return None } thread::sleep(Duration::from_millis(5)); continue } match c.read(&mut b) { Ok(0) | Err(_) => return Some(d), Ok(n) => d.extend_from_slice(&b[..n]) } if d.len() > LARGEST { return None } }
+    loop { let mut n = 0; if unsafe { PeekNamedPipe(c.as_raw_handle().cast(), std::ptr::null_mut(), 0, std::ptr::null_mut(), &mut n, std::ptr::null_mut()) } == 0 { return Some(d) } if n == 0 { if ended(&d) { return Some(d) } if Instant::now() >= until { return None } thread::sleep(Duration::from_millis(5)); continue } match c.read(&mut b) { Ok(0) | Err(_) => return Some(d), Ok(n) => d.extend_from_slice(&b[..n]) } if d.len() > LARGEST { return None } }
 }
 
 fn clock() -> u64 { static T: std::sync::OnceLock<Instant> = std::sync::OnceLock::new(); T.get_or_init(Instant::now).elapsed().as_nanos() as u64 + 1 }
@@ -194,7 +196,8 @@ pub fn print(json: bool) {
     }
     #[test] fn answers_whole_in_pieces_and_broken() {
         assert_eq!(body(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]").unwrap(), b"[]"); assert_eq!(body(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n[1,\r\n2;x=y\r\n2]\r\n0\r\n\r\n").unwrap(), b"[1,2]");
-        for bad in [&b"HTTP/1.1 404 Not Found\r\n\r\n{}"[..], b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n[1", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n[", b"nonsense", b""] { assert_eq!(body(bad), None) }
+        let part = |s: &str| format!("HTTP/1.1 200 OK\r\n{s}").into_bytes(); for (d, y) in [("Content-Length: 5\r\n\r\n[1,2]", true), ("Content-Length: 5\r\n\r\n[1,", false), ("Content-Length: 5\r\n\r\n", false), ("Content-Length: 5\r\n", false), ("Transfer-Encoding: chunked\r\n\r\n2\r\n[]\r\n", false), ("Transfer-Encoding: chunked\r\n\r\n2\r\n[]\r\n0\r\n\r\n", true), ("Connection: close\r\n\r\n[]", false)] { assert_eq!(ended(&part(d)), y, "{d}") }
+        for bad in [&b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n[1"[..], b"HTTP/1.1 404 Not Found\r\n\r\n{}", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n[1", b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n[", b"nonsense", b""] { assert_eq!(body(bad), None) }
         let e = engine("Docker", &json!([{"Id": 5}, "x", {"Id": "a", "State": "running"}, {"Id": "b", "State": "exited"}]), &json!("no"), &HashMap::new(), &HashMap::new()); assert_eq!((e.all.len(), e.all[0].name.as_str(), e.all[0].bytes), (1, "a", None)); assert!(engine("Docker", &json!({}), &json!({}), &HashMap::new(), &HashMap::new()).all.is_empty());
     }
     #[test] fn what_it_keeps_on_the_disk() {
