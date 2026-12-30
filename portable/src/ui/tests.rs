@@ -97,6 +97,9 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.set.lock().unwrap().movement = false); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert_eq!(a, end(&w), "nothing slides when movement is off"); assert!(asks(&w) > 0.5);
     let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, N); w.d.edit(come); w.go(2); let a = end(&w); w.go(60); assert!((a - end(&w)).length() > 20.0, "a new bid is pushed forward"); assert!(asks(&w) >= lines::FRAME as f32 * 0.9, "and then only the strings move: {}", asks(&w));
 }
+#[test] fn free_memory_that_drifts_costs_no_frames() {
+    let mut w = W::new(Which::Console(Tab::Bids), Scene::Calm, |_, d| d.edit(|v| v.agents.turns.clear())); w.go(60); for i in 1..4 { w.d.edit(|v| v.agents.room_mb -= 300); w.go(2); let wait = w.h.output().viewport_output.values().map(|v| v.repaint_delay).min().unwrap().as_secs_f32(); assert!(wait > 0.5, "time {i}: {wait}") }
+}
 #[test] fn the_time_record() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); let r = w.rect("Moment to look at"); let at = |x: f32| pos2(r.left() + r.width() * x, r.center().y); w.point(at(0.5)); assert_eq!(w.u().console.at, None); w.press(at(0.5), PointerButton::Primary); let a = w.u().console.at.unwrap();
     assert!(w.find("Back to now").is_some()); assert!(!w.names().iter().any(|n| n.starts_with("Pause "))); let m = w.right("Claude"); assert_eq!(m[0], ("Pause".into(), false)); w.key(Key::Escape); w.tab("Claude"); w.key(Key::Space); assert!(w.did().is_empty());      // nothing can be paused in the past
