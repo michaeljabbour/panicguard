@@ -15,6 +15,13 @@ $alias = "$env:LOCALAPPDATA\Microsoft\WindowsApps\$($id.alias)"; $plain = "$env:
 
 function Say([string]$what) { Write-Host "ok  $what" }
 function Until([string]$what, [scriptblock]$is, [int]$seconds = 20) { $end = (Get-Date).AddSeconds($seconds); while (-not (& $is)) { if ((Get-Date) -gt $end) { throw "Not so after $seconds seconds: $what" }; Start-Sleep -Milliseconds 300 }; Say $what }
+function Inside([string]$test, [string]$set) {
+  Set-Content "$tmp\inside.cmd" "@set $set`r`n@`"$tmp\inside.exe`" --ignored --exact store::imp::tests::$test"
+  Invoke-CommandInDesktopPackage -PackageFamilyName $family -AppId TheGuard -Command cmd.exe -Args "/c `"$tmp\inside.cmd`"" -PreventBreakaway
+}
+# A program TheGuard has paused. Its threads all wait because something suspended them.
+function Paused($p) { $t = @((Get-Process -Id $p.Id).Threads); -not @($t | Where-Object { $_.ThreadState -ne 'Wait' -or $_.WaitReason -ne 'Suspended' }).Count }
+function PauseOne { $p = Start-Process ping.exe '-t 127.0.0.1' -WindowStyle Hidden -PassThru; Start-Sleep 1; Inside 'pauses_one_program' "TG_PAUSE=$($p.Id)"; Until 'a program is paused' { Paused $p } | Out-Null; $p }
 function Guards { @(Get-CimInstance Win32_Process -Filter "Name='theguard.exe'" | Where-Object { $_.CommandLine -match '--guard' -and $_.ExecutablePath -like '*\WindowsApps\*' }) }
 Add-Type -Namespace Win -Name Id -MemberDefinition '
   [DllImport("kernel32")] public static extern System.IntPtr OpenProcess(uint a, bool i, uint p);
@@ -47,22 +54,23 @@ try {
 
   # Inside the package: what only a program with its identity can do.
   Copy-Item $Tests "$tmp\inside.exe"; $told = "$tmp\told.txt"
-  Set-Content "$tmp\inside.cmd" "@set TG_IN_PACKAGE=$told`r`n@`"$tmp\inside.exe`" --ignored --exact store::imp::tests::inside_the_package"
-  Invoke-CommandInDesktopPackage -PackageFamilyName $family -AppId TheGuard -Command cmd.exe -Args "/c `"$tmp\inside.cmd`"" -PreventBreakaway
+  Inside 'inside_the_package' "TG_IN_PACKAGE=$told"
   Until 'opening at login goes through Windows, and the Store does the updates' { Test-Path $told } 30
   $r = Get-Content $told -Raw; if ($r -ne 'ok') { throw "Inside the package: $r" }
 
   # An update, as the Store does one: the running app is closed, and its records stay.
-  Set-Content "$data\kept.txt" 'kept'
+  Set-Content "$data\kept.txt" 'kept'; $ping = PauseOne
   Add-AppxPackage $signed[1] -ForceApplicationShutdown; $new = Get-AppxPackage $id.name; if ([version]$new.Version -le [version]$p.Version) { throw "Still $($new.Version)" }
-  Write-Host "    closed in good order: $(-not (Test-Path "$data\running"))"
+  Until 'the update let go of what was paused' { -not (Paused $ping) } 3; Stop-Process -Id $ping.Id
   if ((Get-Content "$data\kept.txt") -ne 'kept') { throw 'An update lost the records' }; Say "updated to $($new.Version), with its records"
   Start-Process explorer.exe "shell:AppsFolder\$family!TheGuard"; Until 'it opens after the update' { @(Guards).Count -eq 1 }
 
-  Get-Process theguard -ErrorAction SilentlyContinue | Where-Object Path -like '*\WindowsApps\*' | Stop-Process -Force; Start-Sleep 1
-  Remove-AppxPackage $new.PackageFullName
+  # Removed while it's watching and something is paused, as a person would from Start.
+  $ping = PauseOne; Remove-AppxPackage $new.PackageFullName
+  Until 'removing it let go of what was paused' { -not (Paused $ping) } 3; Stop-Process -Id $ping.Id
   Until 'removed, it leaves nothing behind' { -not (Test-Path $data) -and -not (Test-Path $alias) -and ($before -or -not (Test-Path $plain)) }
 } finally {
+  Get-Process ping -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
   Get-Process theguard -ErrorAction SilentlyContinue | Where-Object Path -like '*\WindowsApps\*' | Stop-Process -Force -ErrorAction SilentlyContinue
   Get-AppxPackage $id.name | ForEach-Object { Remove-AppxPackage $_.PackageFullName -ErrorAction SilentlyContinue }
   if ($cert) { Remove-Item "Cert:\LocalMachine\TrustedPeople\$($cert.Thumbprint)", "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue }

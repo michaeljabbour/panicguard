@@ -17,7 +17,8 @@ pub fn packaged() -> bool { family().is_some() }
 
 #[cfg(windows)] pub use imp::*;
 #[cfg(windows)] mod imp {
-    use super::*; use std::path::PathBuf; use windows::ApplicationModel::{StartupTask, StartupTaskState as Is};
+    use super::*; use std::path::PathBuf; use windows::{ApplicationModel::{PackageCatalog, StartupTask, StartupTaskState as Is}, Foundation::TypedEventHandler};
+    use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 
     /// The package's own folder, by its real path. Under plain `%LOCALAPPDATA%` Windows would quietly put new files somewhere else, and an
     /// agent told to read one there would find nothing. Removing the app removes this.
@@ -38,6 +39,24 @@ pub fn packaged() -> bool { family().is_some() }
 
     /// The Store closes a running app to update it. This asks Windows to open it again afterwards, so the watching goes on.
     pub fn come_back() { use windows_sys::Win32::System::Recovery::*; if packaged() { unsafe { RegisterApplicationRestart(std::ptr::null(), RESTART_NO_CRASH | RESTART_NO_HANG | RESTART_NO_REBOOT); } } }
+    /// Windows may end us in the middle of an update or a removal, and then nobody would be left to let go of what is paused. After a
+    /// removal, not even the record of it. So everything is let go when either begins, and nothing is paused until it's over.
+    pub fn mind_changes() {
+        if !packaged() { return }
+        fn heed(over: bool) { CHANGING.store(if over { 0 } else { crate::now() + 120 }, SeqCst); if !over { crate::release(); } }
+        std::thread::spawn(|| {
+            let heard = || -> windows::core::Result<()> {
+                let c = PackageCatalog::OpenForCurrentPackage()?;
+                c.PackageUpdating(&TypedEventHandler::new(|_, e: windows::core::Ref<windows::ApplicationModel::PackageUpdatingEventArgs>| { heed(e.ok()?.IsComplete()?); Ok(()) }))?;
+                c.PackageUninstalling(&TypedEventHandler::new(|_, e: windows::core::Ref<windows::ApplicationModel::PackageUninstallingEventArgs>| { heed(e.ok()?.IsComplete()?); Ok(()) }))?;
+                std::mem::forget(c); Ok(())      // it tells us for as long as we run
+            };
+            if let Err(e) = heard() { eprintln!("Windows won't say when TheGuard is updated ({e}).") }
+        });
+    }
+    /// When to stop waiting for the end of a change, in case it never comes.
+    static CHANGING: AtomicU64 = AtomicU64::new(0);
+    pub fn changing() -> bool { CHANGING.load(SeqCst) > crate::now() }
     /// The standalone program is watching already. Two of them would both pause things.
     pub fn another() -> bool {
         packaged() && std::env::var_os("THEGUARD_FOLDER").is_none() && std::env::var_os("LOCALAPPDATA").is_some_and(|d| std::fs::File::open(PathBuf::from(d).join(r"theguard\guard.lock")).is_ok_and(|f| matches!(f.try_lock_shared(), Err(std::fs::TryLockError::WouldBlock))))
@@ -46,6 +65,12 @@ pub fn packaged() -> bool { family().is_some() }
     #[cfg(test)] mod tests {
         use super::*;
         #[test] fn the_standalone_program_has_no_package() { if std::env::var_os("TG_IN_PACKAGE").is_none() { assert!(!packaged() && folder().is_none() && app_id().is_none() && opens_at_login().is_none() && !another()) } }
+        /// Run by msix/test.ps1, which then updates or removes the package and looks whether that program runs again.
+        #[test] #[ignore = "needs an installed package"] fn pauses_one_program() {
+            let p: u32 = std::env::var("TG_PAUSE").unwrap().parse().unwrap(); assert!(packaged());
+            let mut sys = sysinfo::System::new(); sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, sysinfo::ProcessRefreshKind::nothing());
+            let t = crate::proof(&sys, sysinfo::Pid::from_u32(p)).unwrap(); crate::alone(|| { let mut h = crate::held(); h.insert(p, crate::Kept(t, "a test".into(), String::new())); assert!(crate::hold(&h) && crate::freeze(p, true)) }).unwrap();
+        }
         /// Run by msix/test.ps1 inside an installed package. What it finds goes to a file, because nothing it prints can be seen from there.
         #[test] #[ignore = "needs an installed package"] fn inside_the_package() {
             let f = PathBuf::from(std::env::var_os("TG_IN_PACKAGE").expect("where to write"));

@@ -51,7 +51,7 @@ The program asks Windows whether it is in a package, in [`store.rs`](../portable
 
 To connect an agent, give it the command `theguard.exe` with the argument `--mcp`.
 
-If a standalone copy is already watching, the Store copy says so and doesn't start. Before an update Windows asks the app to close; it then lets go of what it paused, and Windows is asked to open it again.
+If a standalone copy is already watching, the Store copy says so and doesn't start. Windows may end the app without warning to update or remove it, so when either begins the app lets go of everything it paused, and pauses nothing more until it's over. Windows is asked to open it again after an update.
 
 ## What was checked against the rules
 
@@ -65,6 +65,7 @@ The [Store policies](https://learn.microsoft.com/windows/apps/publish/store-poli
 | Updates, `updates.rs` | A package can't replace its files, and 10.2.2 limits code that arrives later | Off in the package |
 | Records | New files under `AppData` are redirected, so an agent given a path there found nothing | The package's own folder, by its real path |
 | Tray and background | Full-trust programs aren't suspended by Windows | No change needed |
+| Updates and removal | Windows ended the app mid-watch, which could have left a program paused | Told by Windows' package events, it lets go first. The package test checks both |
 | Emergency pause | Uses the same pausing as above, tells the person each time, and can be turned off | No change needed |
 | Permissions | No administrator rights, driver or service | `runFullTrust` alone |
 

@@ -231,6 +231,7 @@ pub fn proof(sys: &System, pid: Pid) -> Option<String> {
 /// that its own app had stopped stays stopped afterwards.
 #[cfg(windows)] pub fn freeze(pid: u32, on: bool) -> bool {
     use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER}, System::Threading::{OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME}};
+    if on && store::changing() { return false }      // we may be gone in a moment
     // None if that thread has ended meanwhile, which is no failure.
     let one = |t: u32, on: bool| -> Option<bool> { unsafe {
         let h = OpenThread(THREAD_SUSPEND_RESUME, 0, t); if h.is_null() { return (GetLastError() != ERROR_INVALID_PARAMETER).then_some(false) }

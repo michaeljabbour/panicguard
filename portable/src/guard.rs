@@ -485,7 +485,7 @@ impl Guard {
 pub fn run(only_for: Option<u64>) {
     #[cfg(windows)] if crate::store::another() { return desk::plain_tell("TheGuard is already running", "Another copy, not from the Microsoft Store, is watching this PC. Quit that one first.") }
     let Some(g) = start() else { if crate::store::packaged() { line::send(&json!({"call": "open"}), 3); } return };      // opened again from Start, someone wants to see it
-    #[cfg(windows)] crate::store::come_back();
+    #[cfg(windows)] { crate::store::come_back(); crate::store::mind_changes(); }
     let (tx, rx) = channel(); let begin = Instant::now();
     let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok(); let mut leaving = None::<std::sync::mpsc::Receiver<bool>>; crate::ui::wire::serve(g.clone()); notices::serve(); let mut waiting = false;
     while !STOP.load(SeqCst) {
