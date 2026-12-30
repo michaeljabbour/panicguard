@@ -74,6 +74,11 @@ jobs:
       # again before checking the camera, tray, drills or uploading artifacts.
       - name: Restore production features after screenshots
         run: cargo build --release --locked
+      - name: Set up agents from the unpacked download alone (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          ../scripts/package-linux.sh 0.0.0 target/release/theguard "$RUNNER_TEMP/download"
+          python3 tests/download.py "$RUNNER_TEMP/download/theguard-0.0.0-linux-x64.tar.gz"
       - uses: actions/upload-artifact@v4
         with: { name: "pictures-${{ matrix.os }}", path: portable/pictures }
       - name: Notice a camera in use (Windows)

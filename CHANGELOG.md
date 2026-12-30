@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- The Linux download includes the scripts that connect AI agents, so registration and session hooks no longer need a copy of the repository.
+- Session setup finds a new Claude Code profile that has no settings file yet.
+
 ## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.
