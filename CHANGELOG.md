@@ -1,5 +1,13 @@
 # Changes
 
+## 0.6.2, unreleased
+
+- Agents can claim files without claiming memory. The answer is go at once, and anyone else on the same files is warned.
+- Two sessions of one app on the same files are now warned about each other, when each has its own MCP connection.
+- `--claim`, `--renew`, `--release` and `--turns` work on Windows and Linux as they do on Mac. A long command waits for room, keeps its claim and gives it back.
+- Installing an update on Linux also updates the agent scripts beside the program. This starts with updates made from 0.6.2.
+- Agents → Workload can check this computer for what slows agents down: battery power, limits, low disk space, a virtual machine or a proxy. It runs only when you ask. Nothing is saved or sent, and nothing that identifies you or the computer is read.
+
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.

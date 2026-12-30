@@ -112,3 +112,12 @@ extension InsightTests {
         XCTAssertEqual(DiskPlaces.trees(home + "/work/site-a", fm), [home + "/work/site-a"])
     }
 }
+
+extension InsightTests {
+    func testOnlyWhatCanSlowAgentsIsMarked() {
+        let calm = Conditions(power: .plugged, saving: false, virtualMachine: false, processors: .init(8, of: 8), diskMB: .init(200_000, of: 500_000), proxy: false); XCTAssertFalse(calm.rows.contains { $0.matters || !$0.why.isEmpty })
+        let bad = Conditions(power: .battery, saving: true, virtualMachine: true, processors: .init(2, of: 8), diskMB: .init(3_000, of: 500_000), proxy: true).rows; XCTAssertTrue(bad.allSatisfy { $0.matters && !$0.why.isEmpty }); XCTAssertEqual(bad[1].is, "2 of 8")
+        XCTAssertTrue(Conditions(power: .unknown, saving: nil, virtualMachine: nil, processors: nil, diskMB: nil, proxy: nil).rows.allSatisfy { $0.is == "Unknown" && !$0.matters }, "not knowing is said, and isn't a no")
+        let here = Conditions.look().rows; XCTAssertEqual(here.count, 5); XCTAssertNotEqual(here.first { $0.name == "Free disk space" }?.is, "Unknown"); XCTAssertFalse(here.contains { $0.is.contains("://") })
+    }
+}

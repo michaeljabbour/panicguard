@@ -115,6 +115,13 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
 - [x] Separate a released claim from reported success, failure, cancellation and expiration.
 
+## Next: 0.6.2
+
+- [x] Let agents claim files without memory, and warn two sessions of one app on the same files.
+- [x] Run a command under a claim on Windows and Linux, as on Mac.
+- [x] Update the Linux agent scripts along with the program.
+- [x] Check a computer on request for what slows agents down, without identifying it.
+
 ## Release and validation work
 
 - [ ] Verify client reload, approval and competing claims across supported clients.

@@ -59,7 +59,7 @@ Open it from the menu, or right-click the icon.
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
   - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
-  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
+  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, what fills the disk, and what about this computer can slow agents. [How each is found](HEALTH.md#workload).
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
@@ -109,6 +109,7 @@ G=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 | `$G --feedback-status` | What came of your reports. Add `--json` for programs |
 | `$G --claim 12000 -- swift test` | Waits for 12 GB of room, runs the command, and gives the room back |
 | `$G --turns` | Which agents have claimed what |
+| `$G --check` | What about this Mac can slow agents, such as battery power and low disk space |
 | `$G --console` | Opens the console |
 | `$G --demo all` | Every notice, made up |
 | `$G --drill` | Tries every known way round the agents' rules on throwaway programs |

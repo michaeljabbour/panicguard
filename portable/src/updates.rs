@@ -32,12 +32,15 @@ mod tests {
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
-    path::{Component, Path, PathBuf},
+    path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering::SeqCst},
         Mutex,
     },
 };
+
+#[cfg(unix)]
+use std::path::{Component, Path};
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// The program, its replacement, and what came with it.
