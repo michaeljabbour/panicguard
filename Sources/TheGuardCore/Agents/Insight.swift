@@ -60,6 +60,7 @@ public struct AgentNeed: Equatable, Identifiable, Sendable {
 public struct BarSigns: Equatable, Sendable {
     public struct Sign: Equatable, Sendable { public var symbol, text, says: String }
     public var signs: [Sign]
+    public init(signs: [Sign]) { self.signs = signs }
     public static func of(_ level: Level, needs: Int, watching: Int, limit: Double?, context: Double?) -> BarSigns {
         if level == .critical { return BarSigns(signs: []) }        // the mark alone, so nothing competes with it
         func count(_ n: Int) -> String { n > 9 ? "9+" : String(n) }
@@ -190,9 +191,10 @@ public struct Running: Equatable, Sendable {
 
 /// What one session started, gathered by program.
 public struct WorkerTree: Equatable, Identifiable, Sendable {
-    public struct Kind: Equatable, Identifiable, Sendable { public var id: String { name }; public var name: String, count: Int, mb: Int }
+    public struct Kind: Equatable, Identifiable, Sendable { public var id: String { name }; public var name: String, count: Int, mb: Int; public init(name: String, count: Int, mb: Int) { self.name = name; self.count = count; self.mb = mb } }
     public var id: Int32 { pid }
     public var pid: Int32, name: String, ownMB: Int, kinds: [Kind], grewMB: Int?
+    public init(pid: Int32, name: String, ownMB: Int, kinds: [Kind], grewMB: Int?) { self.pid = pid; self.name = name; self.ownMB = ownMB; self.kinds = kinds; self.grewMB = grewMB }
     public var totalMB: Int { ownMB + kinds.reduce(0) { $0 + $1.mb } }
     /// Which session a program came from: the nearest one above it.
     public static func root(of pid: Int32, _ roots: Set<Int32>, _ by: [Int32: Running]) -> Int32? {
@@ -218,6 +220,7 @@ public struct WorkerTree: Equatable, Identifiable, Sendable {
 public struct ToolServer: Equatable, Identifiable, Sendable {
     public var id: String { name }
     public var name: String, copies: Int, mb: Int, spareMB: Int, users: [String]
+    public init(name: String, copies: Int, mb: Int, spareMB: Int, users: [String]) { self.name = name; self.copies = copies; self.mb = mb; self.spareMB = spareMB; self.users = users }
     public var words: String {
         if copies == 1 { return "1 copy" }
         return "\(copies) copies" + (spareMB > 0 ? ", about \(Words.size(UInt64(spareMB) << 20)) more than one would need" : "")
@@ -260,6 +263,7 @@ public struct OpenPort: Equatable, Identifiable, Sendable {
     public struct Owner: Equatable, Sendable { public var pid: Int32, name: String, address: String; public init(pid: Int32, name: String, address: String) { self.pid = pid; self.name = name; self.address = address } }
     public var id: Int { port }
     public var port: Int, owners: [Owner]
+    public init(port: Int, owners: [Owner]) { self.port = port; self.owners = owners }
     /// Two programs on one port: one has it on every address and the other on a single one, so which of them answers depends on how it is asked.
     public var clash: Bool { Set(owners.map(\.pid)).count > 1 }
     public var words: String {
