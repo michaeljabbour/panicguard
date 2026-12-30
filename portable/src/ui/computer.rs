@@ -16,7 +16,7 @@ impl Ui {
         ui.add_space(8.0); if x.clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Computer))) }
     }
     fn offer(&mut self, ui: &mut Egui, new: &[String], small: bool) {
-        self.words(ui, &format!("Connect {} to TheGuard?", new.join(", ")), finish::medium(13.0), self.c.ink); if !small { self.words(ui, "They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.", regular(12.5), self.c.quiet) }
+        self.words(ui, &format!("Connect {} to TheGuard?", insight::list(new)), finish::medium(13.0), self.c.ink); if !small { self.words(ui, "They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.", regular(12.5), self.c.quiet) }
         ui.add_space(6.0); let at = ui.cursor().min; let yes = self.sized(ui, at, false, 28.0, "Connect", Look::Full); let no = self.sized(ui, pos2(yes.rect.right() + 8.0, at.y), false, 28.0, "No thanks", Look::Edge); ui.add_space(38.0); if yes.clicked() { self.answered(true) } else if no.clicked() { self.answered(false) }
     }
 

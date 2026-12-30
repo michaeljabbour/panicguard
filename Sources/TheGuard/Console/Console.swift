@@ -154,17 +154,17 @@ private struct ConsoleHeader: View {
         // The sides take the same width, so the tabs stay in the middle until one side needs more.
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow, needs: feed.needs.count).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
-                if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
+                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow, needs: feed.needs.count).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).fixedSize(horizontal: past != nil, vertical: false).accessibilityAddTraits(.isHeader)
+                if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).fixedSize().keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
             }.padding(.leading, 94).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {
                 ForEach(Array(ConsoleModel.Tab.allCases.enumerated()), id: \.element) { i, t in
-                    Button(t.rawValue) { model.tab = t }.buttonStyle(QuietButton(on: model.tab == t, quiet: model.tab != t, height: 30, side: 14)).keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                    Button(t.rawValue) { model.tab = t }.buttonStyle(QuietButton(on: model.tab == t, quiet: model.tab != t, height: 30, side: 10)).keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
                         .accessibilityAddTraits(model.tab == t ? .isSelected : []).accessibilityIdentifier("console.tab.\(t.rawValue)")
                 }
             }.fixedSize()
             HStack(spacing: 8) {
-                FeedbackButton(desk: watch.feedback)
+                if past == nil { FeedbackButton(desk: watch.feedback) }      // the time and the way back need its room
                 ConsoleAsk(watch: watch, topic: "How is my Mac doing, and is there anything I should do?")
             }.padding(.trailing, 20).frame(maxWidth: .infinity, alignment: .trailing)
         }.frame(height: ConsoleView.header)

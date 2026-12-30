@@ -41,7 +41,7 @@ private struct ToolOffer: View {
         let new = (watch.demo ? MCPProfile.sample : setup.profiles).filter(\.canAdd).map(\.name)
         if !offered, share, !setup.busy, !new.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Connect \(new.joined(separator: ", ")) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                Text("Connect \(Words.list(new)) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                 if !small { Text("They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
                     Button("Connect") { answer(true) }.buttonStyle(PillButton(prominent: true)).accessibilityIdentifier("console.offer.yes")
@@ -55,12 +55,12 @@ private struct ToolOffer: View {
 
 /// On the Now page: one line that leads to the page, and the offer while it is open.
 struct ComputerStrip: View {
-    let watch: Watch
+    let watch: Watch, asks: Bool      // the offer waits while an agent needs the person
     @ObservedObject private var look: ComputerLook
     @Environment(\.palette) private var p
-    init(watch: Watch) { self.watch = watch; look = watch.computer }
+    init(watch: Watch, asks: Bool) { self.watch = watch; self.asks = asks; look = watch.computer }
     var body: some View {
-        ToolOffer(watch: watch, small: true)
+        if asks { ToolOffer(watch: watch, small: true) }
         let n = look.matters, note = look.rows.isEmpty ? "" : n == 0 ? "Fine" : "\(n) to look at"
         Button { watch.openComputer() } label: {
             HStack(spacing: 5) {

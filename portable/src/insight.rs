@@ -15,7 +15,7 @@ pub fn folder(s: Option<&str>) -> Option<String> {
     let k: String = s?.chars().filter(|c| !hidden(*c)).take(48).collect(); let k = k.trim(); (!k.is_empty() && !k.contains(['/', '\\'])).then(|| k.to_string())
 }
 fn size(mb: u64) -> String { crate::ui::finish::size(mb) }
-fn list(v: &[String]) -> String { match v { [] => String::new(), [a] => a.clone(), [a @ .., z] => format!("{} and {z}", a.join(", ")) } }
+pub fn list(v: &[String]) -> String { match v { [] => String::new(), [a] => a.clone(), [a @ .., z] => format!("{} and {z}", a.join(", ")) } }
 fn small(s: &str) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_lowercase().collect::<String>() + c.as_str()) }
 fn capital(s: String) -> String { let mut c = s.chars(); c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str()) }
 

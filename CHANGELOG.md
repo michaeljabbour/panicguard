@@ -24,7 +24,7 @@
 - Containers an agent starts count towards the memory it claimed. Before, that memory was set aside for the agent and counted as in use as well, so others waited longer than they had to.
 - When Docker is why memory runs low, the notice names the container that uses the most.
 - **Disk use** includes Docker images, build cache, volumes and stopped containers, Colima and Lima machines, and Ollama and LM Studio models. It says how much no container uses. TheGuard never deletes any of it.
-- `--containers` prints the same list, and `--json` with it does so for programs.
+- `--containers` prints the same list, and `--json` with it does so for programs. On Mac, `--check --json` printed the general status instead of the check. It now prints the check.
 - The time record shows when an app used your camera or screen, not only the microphone. Point at a mark to see which app. Linux doesn't report who records the screen, and the row says so.
 - Those marks stay for a week. Before, they were cleared at midnight, so yesterday always looked empty.
 - The time record has some color: sage where an app watched or listened, amber where the processor, graphics, memory or a context was nearly full.

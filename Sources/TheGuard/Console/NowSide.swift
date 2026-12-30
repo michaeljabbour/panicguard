@@ -34,12 +34,13 @@ struct NowSide: View {
             }.padding(.horizontal, 10).padding(.vertical, 4).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, -6).accessibilityElement(children: .contain).accessibilityLabel(AgentNeed.title(needs.count))
         }
         LaunchWarnings(resources: watch.resources, compact: true)
-        ComputerStrip(watch: watch)
+        if needs.isEmpty { ComputerStrip(watch: watch, asks: true) }
         Text("Context").partHeading()
         if rows.isEmpty { Text("No session is reporting.").foregroundStyle(p.quiet); link("Connect your agents", .connections) }
         ForEach(rows.prefix(3)) { SessionLine(row: $0, now: feed.now) }
         if rows.count > 3 { link("\(rows.count - 3) more", .health) }
         if !feed.budgets.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }
+        if !needs.isEmpty { ComputerStrip(watch: watch, asks: false).padding(.top, 2) }      // agents that wait come first, then what they use
         if s.sharing, s.roomMB > 0 || s.keptFreeMB > 0 { Text(AgentWords.room(s)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
     }
     private func reset(_ l: LimitNote) -> String { guard let r = l.r, let at else { return "" }; return ", \(Insight.span(max(0, r - Int(at.timeIntervalSince1970)))) left" }
