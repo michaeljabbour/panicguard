@@ -51,7 +51,7 @@ pub fn notes(rows: &[Value], table: &Table, now: u64) -> Vec<Note> {
         let e = v["state"].as_str().filter(|e| e.len() <= 16 && !e.is_empty() && e.bytes().all(|b| b.is_ascii_lowercase()))?; let seen = v["seen"].as_u64().filter(|t| *t <= now + 60)?;
         if matches!(e, "closed" | "online" | "empty" | "unavailable" | "unloaded") { return None }
         // The program it reported from is still that one only if it had started by then: numbers are used again.
-        let pid = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1 && table.get(p).is_some_and(|x| x.start <= seen + 5));
+        let pid = v["pid"].as_u64().and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1 && table.get(p).is_some_and(|x| x.start <= v["pid_seen"].as_u64().unwrap_or(seen).min(seen) + 5));
         let q = now.saturating_sub(seen); if pid.is_none() && q > if runtime(s) { 45 } else { 900 } { return None }
         let n = |k: &str| v[k].as_f64().filter(|x| (0.0..=1e16).contains(x)).map(|x| x as u64);
         let (u, w) = (n("used"), n("window").filter(|w| *w > 0)); let c = n("percent").or_else(|| Some(u? as u128 * 100 / w? as u128).map(|c| c as u64)).map(|c| c.min(100));
@@ -114,7 +114,7 @@ pub fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 999_5
         assert_eq!((x[0].tokens(), x[0].state()), ("Context 130K of 200K tokens, 65% full, 2.1M input tokens so far".into(), "Running a tool".into()));
     }
     #[test] fn a_number_used_again_is_not_the_session() {
-        let mut t = table(); t.get_mut(&11).unwrap().start = T - 2; let x = notes(&[row("a1", json!({"pid": 11, "seen": T - 60}))], &t, T); assert_eq!(x[0].mb, None); assert!(notes(&[row("a1", json!({"pid": 11, "seen": T - 1000}))], &t, T).is_empty(), "its program has gone and nobody has heard from it");
+        let mut t = table(); t.get_mut(&11).unwrap().start = T - 2; let x = notes(&[row("a1", json!({"pid": 11, "seen": T - 60}))], &t, T); assert_eq!(x[0].mb, None); assert_eq!(notes(&[row("a1", json!({"pid": 11, "seen": T, "pid_seen": T - 60}))], &t, T)[0].mb, None, "telemetry heard since doesn't make it the same program"); assert!(notes(&[row("a1", json!({"pid": 11, "seen": T - 1000}))], &t, T).is_empty(), "its program has gone and nobody has heard from it");
         assert_eq!(notes(&[row("a1", json!({"pid": 11, "seen": T - 4000}))], &table(), T)[0].state(), "Running a tool, last heard 66 min before", "a quiet one still holds its memory");
         assert!(notes(&[row("a1", json!({"state": "closed", "pid": 11}))], &table(), T).is_empty());
     }

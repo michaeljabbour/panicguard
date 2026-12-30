@@ -5,8 +5,8 @@ import TheGuardCore
 struct Workload: Equatable {
     var trees: [WorkerTree] = [], tools: [ToolServer] = [], shared: [SharedTool] = [], ports: [OpenPort] = []
 
-    static func read(roots: [(pid: Int32, name: String)], gpu: [Int32: Double], turns: [AgentTurn], before: [Int32: Int]) -> Workload {
-        let table = Processes.snapshot(cpu: false), all = Machine.running(table), live = roots.filter { table[$0.pid] != nil }
+    static func read(roots: [(pid: Int32, name: String, by: Int)], gpu: [Int32: Double], turns: [AgentTurn], before: [Int32: Int]) -> Workload {
+        let table = Processes.snapshot(cpu: false), all = Machine.running(table), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map { (pid: $0.pid, name: $0.name) }
         return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns), ports: Machine.ports())
     }
     static let sample = Workload(
@@ -119,9 +119,12 @@ struct WorkloadView: View {
     private func file(_ f: URL) -> URL { f.appendingPathComponent("disk.json") }
     func recall(_ f: URL) { if places.isEmpty, let d = try? Data(contentsOf: file(f)), let s = try? JSONDecoder().decode(Saved.self, from: d) { places = s.places; at = Date(timeIntervalSince1970: Double(s.at)) } }
     func measure(_ w: Watch) {
-        guard !busy else { return }; busy = true; let roots = w.feed.roots.map(\.pid), old = places, was = at.map { Int($0.timeIntervalSince1970) } ?? 0, to = file(w.folder)
+        guard !busy else { return }; busy = true; let roots = w.feed.roots, old = places, was = at.map { Int($0.timeIntervalSince1970) } ?? 0, to = file(w.folder)
         Task {
-            let new = await Task.detached(priority: .utility) { DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: roots.compactMap(Machine.folder))), old, at: was) }.value
+            let new = await Task.detached(priority: .utility) {
+                let table = Processes.snapshot(cpu: false), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map(\.pid)
+                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))), old, at: was)
+            }.value
             places = new; at = Date(); busy = false
             if let d = try? JSONEncoder().encode(Saved(at: Int(Date().timeIntervalSince1970), places: new)) { try? d.write(to: to, options: .atomic); chmod(to.path, 0o600) }
         }

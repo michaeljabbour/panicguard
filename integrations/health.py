@@ -247,10 +247,13 @@ def record(source, sid, event, metrics, model=None, pid=None, add=None, place=No
         if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
             row["reloads"] = row.get("reloads", 0) + 1
         row.update(source=source, id=key)
-        # Only as true as this event: a number can be used again after its process ends.
-        row.pop("pid", None)
+        # Only as true as the hook that gave it: a number can be used again after its process ends.
+        # Telemetry never says which process it is, so it leaves the last answer and its time alone.
+        if add is None:
+            row.pop("pid", None)
+            row.pop("pid_seen", None)
         if type(pid) is int and 1 < pid < 2**31:
-            row["pid"] = pid
+            row.update(pid=pid, pid_seen=now)
         if place:
             row["folder"] = place
         if model:

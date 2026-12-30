@@ -2,13 +2,13 @@ import Foundation
 
 /// The latest state of one session, as the adapters in `integrations/` wrote it. Any program of this person's can write that file, so nothing in it is taken on trust.
 public struct SessionRow: Decodable, Sendable {
-    var id, source, state: String, seen: Double, model, folder: String?, pid, tokens, used, window, percent, bytes: Double?
-    enum CodingKeys: String, CodingKey { case id, source, state, seen, model, folder, pid, tokens, used, window, percent, bytes }
+    var id, source, state: String, seen: Double, model, folder: String?, pid, pid_seen, tokens, used, window, percent, bytes: Double?
+    enum CodingKeys: String, CodingKey { case id, source, state, seen, model, folder, pid, pid_seen, tokens, used, window, percent, bytes }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         func n(_ k: CodingKeys) -> Double? { (try? c.decode(Double.self, forKey: k)).flatMap { (0...1e16).contains($0) ? $0 : nil } }
         id = (try? c.decode(String.self, forKey: .id)) ?? ""; source = (try? c.decode(String.self, forKey: .source)) ?? ""; state = (try? c.decode(String.self, forKey: .state)) ?? ""; seen = n(.seen) ?? -1
-        model = try? c.decode(String.self, forKey: .model); folder = Insight.folder(try? c.decode(String.self, forKey: .folder)); pid = n(.pid); tokens = n(.tokens); used = n(.used); window = n(.window); percent = n(.percent); bytes = n(.bytes)
+        model = try? c.decode(String.self, forKey: .model); folder = Insight.folder(try? c.decode(String.self, forKey: .folder)); pid = n(.pid); pid_seen = n(.pid_seen); tokens = n(.tokens); used = n(.used); window = n(.window); percent = n(.percent); bytes = n(.bytes)
     }
     public static func read(_ file: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".theguard-health/health.json")) -> [SessionRow] {
         guard let v = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]), v.isRegularFile == true, v.isSymbolicLink == false, (v.fileSize ?? .max) <= 262_144,
@@ -42,7 +42,7 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
                   plain(r.id, { (48...57).contains($0) || (97...102).contains($0) }), plain(r.state, { (97...122).contains($0) }) else { continue }
             let seen = Int(r.seen), quiet = max(0, now - seen), local = runtimes.contains(r.source)
             // The program it reported from is still that one only if it had started by then: numbers are used again.
-            let pid = r.pid.flatMap { Int32(exactly: $0) }.flatMap { p -> Int32? in guard p > 1, let x = table[p], x.start > 0, x.start / 1_000_000 <= UInt64(seen + 5) else { return nil }; return p }
+            let pid = r.pid.flatMap { Int32(exactly: $0) }.flatMap { p -> Int32? in guard p > 1, table[p]?.began(by: min(seen, r.pid_seen.map { Int($0) } ?? seen)) == true else { return nil }; return p }
             if pid == nil, quiet > (local ? 45 : 900) { continue }
             let used = r.used.map { Int($0) }, window = r.window.flatMap { $0 >= 1 ? Int($0) : nil }
             var full = r.percent; if full == nil, let u = r.used, let w = window { full = u / Double(w) * 100 }

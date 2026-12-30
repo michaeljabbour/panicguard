@@ -43,7 +43,7 @@ pub fn latest(all: Vec<Limit>, now: u64) -> Vec<Limit> {
 
 const RUNTIMES: [&str; 2] = ["Ollama", "llama.cpp"];
 /// What one session last reported. Any program of this person's can write that file, so nothing in it is taken on trust.
-#[derive(Clone, Debug, PartialEq)] pub struct Live { pub id: String, pub source: String, pub name: String, pub state: String, pub status: String, pub seen: u64, progress: u64, since: Option<u64>, pub pid: Option<u32>, pub context: Option<f64>, pub detail: String, limits: Vec<Limit> }
+#[derive(Clone, Debug, PartialEq)] pub struct Live { pub id: String, pub source: String, pub name: String, pub state: String, pub status: String, pub seen: u64, progress: u64, since: Option<u64>, pub pid: Option<u32>, pub told: u64, pub context: Option<f64>, pub detail: String, limits: Vec<Limit> }
 pub fn live(rows: &[Value], now: u64) -> Vec<Live> {
     let mut out: Vec<Live> = rows.iter().filter_map(|v| {
         let source = v["source"].as_str().filter(|s| ["Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp"].contains(s))?; let id = v["id"].as_str()?; let state = v["state"].as_str()?; let n = |k: &str| v[k].as_f64().filter(|x| x.is_finite() && *x >= 0.0); let i = |k: &str| n(k).map(|x| x as u64);
@@ -65,7 +65,7 @@ pub fn live(rows: &[Value], now: u64) -> Vec<Live> {
     if let Some(f) = i("failures").filter(|f| *f > 0) { d.push(format!("{f} failures or retries")) } if let Some(t) = i("tokens") { d.push(format!("{} {}tokens so far", sessions::short(t), if source == "Claude" { "input " } else { "" })) } if let Some(o) = i("output") { d.push(format!("{} output tokens", sessions::short(o))) } if let Some(c) = n("cost") { d.push(format!("${c:.2} estimated")) }
     for (k, w) in [("bytes", "in memory"), ("vram", "on the graphics card")] { if let Some(b) = i(k) { d.push(format!("{} {w}", size(b >> 20))) } } if let Some(t) = n("tps") { d.push(format!("{t:.0} tokens a second")) } if let Some(q) = i("queue") { d.push(format!("{q} queued")) }
     let limits = i("quota_seen").map_or(vec![], |at| [("quota", "quota_resets", false), ("week", "week_resets", true)].into_iter().filter_map(|(k, r, week)| Some(Limit { source: source.into(), week, used: n(k)?.min(100.0), resets: i(r), seen: at })).collect());
-    Live { id: id.into(), source: source.into(), name, state: state.into(), status, seen, progress, since: i("since"), pid: i("pid").and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1), context, detail: d.join(", "), limits }
+    Live { id: id.into(), source: source.into(), name, state: state.into(), status, seen, progress, since: i("since"), pid: i("pid").and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1), told: i("pid_seen").unwrap_or(seen).min(seen), context, detail: d.join(", "), limits }
 }
 impl Live {
     pub fn over(&self) -> bool { self.status == "Finished" || self.status == "Quiet" }
@@ -130,7 +130,7 @@ pub fn summary(all: &[Story], crashes: u64) -> String {
 #[derive(Clone, Debug, PartialEq)] pub struct Slowdown { pub from: u64, pub to: u64, pub memory: bool, pub title: String, pub detail: String }
 pub fn slowdowns(samples: &[Sample], all: &[Moment]) -> Vec<Slowdown> {
     let v: Vec<&Sample> = samples.iter().filter(|s| s.e.is_none()).collect();
-    let find = |hot: fn(&Sample) -> bool, least: u64| { let mut r: Vec<(u64, u64)> = vec![]; for s in v.iter().filter(|s| hot(s)) { match r.last_mut() { Some(l) if s.t.saturating_sub(l.1) <= 180 => l.1 = s.t, _ => r.push((s.t, s.t)) } } r.retain(|r| r.1 - r.0 >= least); r };
+    let find = |hot: fn(&Sample) -> bool, least: u64| { let mut r: Vec<(u64, u64)> = vec![]; let mut open = false; for s in &v { if !hot(s) { open = false; continue } match r.last_mut() { Some(l) if open && s.t.saturating_sub(l.1) <= 180 => l.1 = s.t, _ => r.push((s.t, s.t)) } open = true } r.retain(|r| r.1 - r.0 >= least); r };
     let low = find(|s| s.m >= 85 || s.p >= 2, 30); let mut busy = find(|s| s.c >= 90, 120); busy.retain(|b| !low.iter().any(|l| l.0 <= b.1 && b.0 <= l.1));
     let mut out: Vec<Slowdown> = low.into_iter().map(|r| (r, true)).chain(busy.into_iter().map(|r| (r, false))).map(|((a, b), memory)| Slowdown { from: a, to: b, memory, title: format!("{}{}", if memory { "Memory ran low for " } else { "The processor was flat out for " }, span((b - a).max(60))), detail: cause(a, b, &v, all) }).collect();
     out.sort_by_key(|s| std::cmp::Reverse(s.from)); out.truncate(5); out
@@ -233,13 +233,14 @@ fn worktrees(root: &Path) -> Vec<PathBuf> {
 
 /// Everything the Workload page shows.
 #[derive(Clone, Debug, Default)] pub struct Work { pub trees: Vec<Tree>, pub servers: Vec<Server>, pub shared: Vec<Shared>, pub ports: Vec<Port>, pub folders: Vec<PathBuf> }
-pub fn work(sessions: Vec<(u32, String)>, gpu: Vec<(String, u64)>, turns: Vec<AgentTurn>, before: HashMap<u32, u64>) -> Work {
+/// Each session comes with when it said which program it is: a program that started later only has the same number.
+pub fn work(sessions: Vec<(u32, String, u64)>, gpu: Vec<(String, u64)>, turns: Vec<AgentTurn>, before: HashMap<u32, u64>) -> Work {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind}; let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().without_tasks());
     let mut all: Vec<Running> = s.processes().iter().map(|(i, p)| { let n = p.name().to_string_lossy(); Running { pid: i.as_u32(), up: p.parent().map_or(0, |u| u.as_u32()), name: n.strip_suffix(".exe").unwrap_or(&n).into(), bytes: p.memory(), start: p.start_time(), args: vec![] } }).collect();
     // The words a program was started with, for the few that could be a tool server. They are looked through and let go. Its environment is never read.
     let look: Vec<sysinfo::Pid> = all.iter().filter(|r| { let n = r.name.to_lowercase(); ["node", "npm", "npx", "uv", "uvx", "bun", "deno", "docker"].contains(&n.as_str()) || n.starts_with("python") || n.contains("mcp") }).map(|r| sysinfo::Pid::from_u32(r.pid)).chain(sessions.iter().map(|s| sysinfo::Pid::from_u32(s.0))).collect();
     s.refresh_processes_specifics(ProcessesToUpdate::Some(&look), false, ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always).with_cwd(UpdateKind::Always).without_tasks()); for r in &mut all { if let Some(p) = s.process(sysinfo::Pid::from_u32(r.pid)) { r.args = p.cmd().iter().take(40).map(|a| a.to_string_lossy().into_owned()).collect() } }
-    let live: Vec<(u32, String)> = sessions.into_iter().filter(|x| all.iter().any(|r| r.pid == x.0)).collect(); let folders: BTreeSet<PathBuf> = live.iter().filter_map(|x| s.process(sysinfo::Pid::from_u32(x.0))?.cwd().map(Into::into)).collect(); let name = |p: u32| all.iter().find(|r| r.pid == p).map_or("unknown".to_string(), |r| r.name.clone());
+    let live: Vec<(u32, String)> = sessions.into_iter().filter(|x| all.iter().any(|r| r.pid == x.0 && r.start <= x.2 + 5)).map(|x| (x.0, x.1)).collect(); let folders: BTreeSet<PathBuf> = live.iter().filter_map(|x| s.process(sysinfo::Pid::from_u32(x.0))?.cwd().map(Into::into)).collect(); let name = |p: u32| all.iter().find(|r| r.pid == p).map_or("unknown".to_string(), |r| r.name.clone());
     Work { trees: trees(&live, &all, &before), servers: servers(&all, &live), shared: shared(&all, &gpu, &live, &turns), ports: ports(&listening(), name), folders: folders.into_iter().collect() }
 }
 #[cfg(target_os = "linux")] fn listening() -> Vec<(u16, bool, u32)> {
@@ -290,6 +291,10 @@ pub fn measure(folders: &[PathBuf]) -> Disk {
         let m: Vec<Moment> = (0..30).map(|i| Moment { t: T + i * 60, x: vec![note(match i { 0..5 => "tool", 5 => "done", 6..22 => "approval", _ => "failure" }, 1000 * i, 500 + i)] }).collect(); let s = stories(&m);
         assert_eq!(s[0].words(), "1 turn finished, waited 15 min for you, 1 failure or retry, 29K tokens, up to 529 MB"); assert_eq!(summary(&s, 1), "1 session worked and finished 1 turn. app \u{b7} Claude waited 15 min for you. 1 reported failures or retries. 1 crash was recorded."); assert_eq!(summary(&[], 0), "No agent session reported in this time.");
     }
+    #[test] fn a_calm_reading_ends_a_slowdown_and_a_missing_one_does_not() {
+        let at = |v: &[(u64, u64)]| slowdowns(&v.iter().map(|(t, m)| Sample { t: T + t, m: *m, p: 1, ..Default::default() }).collect::<Vec<_>>(), &[]).len();
+        assert_eq!(at(&[(0, 95), (60, 10), (120, 95)]), 0); assert_eq!(at(&[(0, 95), (120, 95)]), 1);
+    }
     #[test] fn what_grew_before_a_slowdown() {
         let s: Vec<Sample> = (0..40).map(|i| Sample { t: T + i * 60, m: if i >= 20 && i < 25 { 91 } else { 50 }, p: 1, ..Default::default() }).collect(); let m: Vec<Moment> = (0..40).map(|i| Moment { t: T + i * 60, x: vec![note("tool", 0, if i < 15 { 500 } else { 3572 })] }).collect();
         let d = slowdowns(&s, &m); assert_eq!((d.len(), d[0].title.as_str(), d[0].detail.as_str()), (1, "Memory ran low for 4 min", "app \u{b7} Claude changed most in the ten minutes before: up 3.0 GB, while running a tool.")); assert!(slowdowns(&s, &[])[0].detail.starts_with("Nothing in the record"));
@@ -312,5 +317,5 @@ pub fn measure(folders: &[PathBuf]) -> Disk {
         let p = places(&home, &[app.join("src"), d.clone()]); assert_eq!(p.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["app \u{b7} target", "fix \u{b7} worktree of app"]); assert!(held(&p[0].2) >> 20 == 3, "{}", held(&p[0].2)); std::fs::remove_dir_all(d).ok();
         let n = |mb| Place { name: "a".into(), kind: "Caches".into(), mb, was: None, since: None }; assert_eq!(compare(vec![n(3072)], &[n(1024)], T)[0].words(T + 7200), "Up 2.0 GB in 2 h"); assert_eq!(n(5).words(T), "First measurement");
     }
-    #[test] fn this_computer_can_be_looked_at() { let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let me = std::process::id(); let w = work(vec![(me, "me".into())], vec![], vec![], HashMap::new()); assert_eq!(w.trees[0].pid, me); assert!(w.trees[0].own > 0 && w.trees[0].own < 64 * G); if cfg!(any(windows, target_os = "linux")) { let port = l.local_addr().unwrap().port(); assert!(w.ports.iter().any(|p| p.port == port && p.local && p.owners[0].0 == me), "{:?}", w.ports) } }
+    #[test] fn this_computer_can_be_looked_at() { let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap(); let me = std::process::id(); let w = work(vec![(me, "me".into(), crate::now())], vec![], vec![], HashMap::new()); assert_eq!(w.trees[0].pid, me); assert!(w.trees[0].own > 0 && w.trees[0].own < 64 * G); if cfg!(any(windows, target_os = "linux")) { let port = l.local_addr().unwrap().port(); assert!(w.ports.iter().any(|p| p.port == port && p.local && p.owners[0].0 == me), "{:?}", w.ports) } }
 }

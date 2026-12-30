@@ -101,6 +101,14 @@ class OtelTests(unittest.TestCase):
                                 cost={"total_cost_usd": 2}))
         self.has(self.row(request()), state="done", percent=40, tokens=7, cost=2, output=200)
 
+    def test_telemetry_leaves_the_process_and_its_time_alone(self):
+        with patch.object(h.time, "time", return_value=1_000_000):
+            h.decode("Claude", dict(session_id="s", hook_event_name="SessionStart"), 321)
+        with patch.object(h.time, "time", return_value=1_000_500):
+            self.has(self.row(request()), pid=321, pid_seen=1_000_000, seen=1_000_500)
+            h.decode("Claude", dict(session_id="s", hook_event_name="Stop"))
+        self.assertFalse({"pid", "pid_seen"} & set(json.loads((h.ROOT / "health.json").read_text())[0]))
+
     def test_nothing_private_is_kept(self):
         secret = "secret-filter"
         self.row(claude("user_prompt", prompt=secret, user__email=secret),

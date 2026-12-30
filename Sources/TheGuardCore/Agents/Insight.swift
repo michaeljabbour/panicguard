@@ -145,9 +145,11 @@ public struct Slowdown: Equatable, Identifiable, Sendable {
     public static func find(_ samples: [Sample], _ moments: [SessionMoment], most: Int = 5) -> [Slowdown] {
         let v = samples.filter { $0.e == nil }; var out: [Slowdown] = []
         func stretches(_ hot: (Sample) -> Bool, _ least: Int) -> [(from: Int, to: Int)] {
-            var r: [(from: Int, to: Int)] = []
-            for s in v where hot(s) {
-                if let l = r.last, s.t - l.to <= 180 { r[r.count - 1].to = s.t } else { r.append((s.t, s.t)) }
+            var r: [(from: Int, to: Int)] = [], open = false
+            for s in v {        // a calm reading ends it. Only missing ones are bridged
+                guard hot(s) else { open = false; continue }
+                if open, let l = r.last, s.t - l.to <= 180 { r[r.count - 1].to = s.t } else { r.append((s.t, s.t)) }
+                open = true
             }
             return r.filter { $0.to - $0.from >= least }
         }

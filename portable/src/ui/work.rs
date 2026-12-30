@@ -35,7 +35,7 @@ impl Ui {
         if let Some((w, d)) = self.act.made_up() { let s = &mut self.agents.work; s.now = w; s.looked = Some(Instant::now()); s.disk = Some(d); return }
         let s = &mut self.agents.work; if s.disk.is_none() { s.disk = Some(insight::last_disk()) }
         if let Some(w) = s.coming.as_ref().and_then(|r| r.try_recv().ok()) { for t in &w.trees { s.began.entry(t.pid).or_insert(t.total()); } s.now = w; s.coming = None; s.looked = Some(Instant::now()) } if let Some(d) = s.measuring.as_ref().and_then(|r| r.try_recv().ok()) { s.disk = Some(d); s.measuring = None }
-        if s.coming.is_none() && s.looked.is_none_or(|t| t.elapsed().as_secs() >= 8) { let (tx, rx) = channel(); s.coming = Some(rx); let (ctx, before, turns) = (ctx.clone(), s.began.clone(), a.turns.clone()); let gpu = self.v.apps.iter().map(|x| (x.name.clone(), x.gpu_percent)).collect(); let roots = self.feed.live.iter().filter_map(|l| Some((l.pid?, l.name.clone()))).collect(); thread::spawn(move || { tx.send(insight::work(roots, gpu, turns, before)).ok(); ctx.request_repaint() }); }
+        if s.coming.is_none() && s.looked.is_none_or(|t| t.elapsed().as_secs() >= 8) { let (tx, rx) = channel(); s.coming = Some(rx); let (ctx, before, turns) = (ctx.clone(), s.began.clone(), a.turns.clone()); let gpu = self.v.apps.iter().map(|x| (x.name.clone(), x.gpu_percent)).collect(); let roots = self.feed.live.iter().filter_map(|l| Some((l.pid?, l.name.clone(), l.told))).collect(); thread::spawn(move || { tx.send(insight::work(roots, gpu, turns, before)).ok(); ctx.request_repaint() }); }
         else { ctx.request_repaint_after_secs(2.0) }
     }
     pub fn work_view(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {

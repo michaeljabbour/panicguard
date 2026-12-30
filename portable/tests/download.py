@@ -2,7 +2,7 @@
 import json, os, subprocess, sys, tarfile, tempfile
 from pathlib import Path
 
-FILES = {"theguard", "LICENSE", "README.md", "scripts/connect-agents.py", "integrations/health.py", "integrations/setup_sessions.py",
+FILES = {"theguard", "LICENSE", "README.md", "scripts/connect-agents.py", "integrations/health.py", "integrations/otel.py", "integrations/setup_sessions.py",
          "integrations/pyproject.toml", "integrations/amplifier_module_hooks_theguard/__init__.py"}
 archive = Path(sys.argv[1]).resolve()
 
@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory(prefix="The Guard ") as t:       # a space in t
         run("/bin/sh", "-c", command, input=json.dumps({"session_id": source, "hook_event_name": "UserPromptSubmit"}))
     rows = json.loads((home / ".theguard-health/health.json").read_text())
     assert {(r["source"], r["state"]) for r in rows} == {("Claude", "working"), ("Codex", "working")}, rows
+
+    # The telemetry receiver is there too, and only prints what to add until someone starts it.
+    assert "4318" in script("integrations/otel.py", "--config", "Claude")
 
     # And take it all out again.
     script("scripts/connect-agents.py", "--remove", "--apply"); script("integrations/setup_sessions.py", "--remove")

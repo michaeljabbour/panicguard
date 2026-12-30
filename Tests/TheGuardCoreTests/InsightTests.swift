@@ -42,6 +42,10 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(SessionStory.summary(s, helpers: 1, crashes: 0), "1 session worked and finished 2 turns. 1 reported failures or retries. 1 helper is still running after its agent closed.")
         XCTAssertEqual(SessionStory.summary([], helpers: 0, crashes: 0), "No agent session reported in this time.")
     }
+    func testACalmReadingEndsASlowdownAndAMissingOneDoesNot() {
+        func n(_ v: [(Int, Int)]) -> Int { Slowdown.find(v.map { Sample(t: t + $0.0, m: $0.1, p: 1, s: 0, c: 20, g: 0, h: 0, u: nil) }, []).count }
+        XCTAssertEqual(n([(0, 95), (60, 10), (120, 95)]), 0); XCTAssertEqual(n([(0, 95), (120, 95)]), 1)
+    }
     func testASlowdownNamesWhatGrewBeforeIt() {
         let v = (0..<30).map { i in Sample(t: t + i * 60, m: i < 20 ? 40 : 92, p: i < 20 ? 1 : 2, s: 0, c: 20, g: 0, h: 0, u: nil) }
         let m = (0..<30).map { i in SessionMoment(t: t + i * 60, x: [SessionNote(i: "a", s: "Claude", e: "tool", mb: i < 15 ? 500 : 4596, f: "site"), SessionNote(i: "b", s: "Codex", e: "done", mb: 3000)]) }

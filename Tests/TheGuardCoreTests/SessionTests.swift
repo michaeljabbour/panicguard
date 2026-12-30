@@ -22,6 +22,7 @@ final class SessionTests: XCTestCase {
     func testANumberUsedAgainIsNotTheSession() throws {
         var again = table(); again[11]!.start = UInt64(t - 2) * 1_000_000
         XCTAssertNil(SessionNote.from(try rows([["pid": 11, "seen": t - 60]]), again, now: t)[0].mb)
+        XCTAssertNil(SessionNote.from(try rows([["pid": 11, "seen": t, "pid_seen": t - 60]]), again, now: t)[0].mb, "telemetry heard since doesn't make it the same program")
         XCTAssertEqual(SessionNote.from(try rows([["pid": 11, "seen": t - 1000]]), again, now: t), [], "its program has gone and nobody has heard from it")
         XCTAssertEqual(SessionNote.from(try rows([["pid": 11, "seen": t - 4000]]), table(), now: t)[0].state, "Running a tool, last heard 66 min before", "a quiet one still holds its memory")
         XCTAssertEqual(SessionNote.from(try rows([["pid": 11, "state": "closed"]]), table(), now: t), [])

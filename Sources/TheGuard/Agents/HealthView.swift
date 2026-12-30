@@ -7,7 +7,7 @@ struct HealthRow: Decodable, Identifiable, Equatable {
     let seen, progress: Int
     let context_seen: Int?
     let started, failures, compactions, window, used, tokens, output, cached, bytes, vram, expiry, queue, requests: Int?
-    let since_success, reloads, since, pid, quota_seen: Int?
+    let since_success, reloads, since, pid, pid_seen, quota_seen: Int?
     let compact_times: [Int]?
     let percent, growth, cost, quota, quota_resets, week, week_resets, tps, first_ms, kv, load_ms: Double?
     static func sample() -> [HealthRow] {

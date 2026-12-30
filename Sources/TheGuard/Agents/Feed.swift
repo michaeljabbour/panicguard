@@ -39,7 +39,7 @@ import TheGuardCore
     var fullest: (row: HealthRow, value: Double)? { sessions.compactMap { r in r.context(now).map { (r, $0) } }.max { $0.1 < $1.1 } }
     var providers: [ProviderState] { ProviderState.of(rows.map { .init(source: $0.source, state: $0.state, seen: $0.seen) }, now: now) }
     /// The sessions whose program is known, for tracing what they started.
-    var roots: [(pid: Int32, name: String)] { sessions.compactMap { r in r.program.map { ($0, r.name) } } }
+    var roots: [(pid: Int32, name: String, by: Int)] { sessions.compactMap { r in r.program.map { ($0, r.name, r.told) } } }
 }
 
 extension HealthRow {
@@ -47,6 +47,8 @@ extension HealthRow {
     /// "theguard · Claude", or the model or a short code when no folder was reported.
     var name: String { Insight.folder(folder).map { "\($0) · \(source)" } ?? "\(source) · \(model ?? String(id.prefix(6)))" }
     var program: Int32? { pid.flatMap { Int32(exactly: $0) }.flatMap { $0 > 1 ? $0 : nil } }
+    /// When it said which program that is. Telemetry keeps `seen` fresh without saying it again.
+    var told: Int { min(seen, pid_seen ?? seen) }
     func need(_ now: Int) -> AgentNeed? {
         guard Self.agents.contains(source) else { return nil }
         let s = status(now), kind: AgentNeed.Kind
@@ -62,10 +64,10 @@ extension HealthRow {
 /// Brings the app a session runs in to the front. macOS gives no way to choose the exact tab without asking for more rights, so it stops at the app.
 @MainActor enum SessionDoor {
     static func open(_ n: AgentNeed, _ w: Watch) {
-        guard !w.demo, let pid = n.pid else { return w.openAgents(.health) }
+        guard !w.demo, let pid = n.pid, let by = w.feed.rows.first(where: { $0.id == n.id })?.told else { return w.openAgents(.health) }
         Task {
             let owner = await Task.detached(priority: .userInitiated) { () -> Int32? in
-                let all = Processes.snapshot(cpu: false); guard let p = all[pid] else { return nil }
+                let all = Processes.snapshot(cpu: false); guard let p = all[pid], p.began(by: by) else { return nil }
                 let o = Processes.owner(p, all); return Processes.bundle(o.path) == nil ? nil : o.pid
             }.value
             if let owner, let app = NSRunningApplication(processIdentifier: owner), app.activationPolicy != .prohibited { NSApp.yieldActivation(to: app); app.activate() } else { w.openAgents(.health) }
