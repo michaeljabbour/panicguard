@@ -7,6 +7,7 @@
 - When Docker is why memory runs low, the notice names the container that uses the most.
 - **Disk use** includes Docker images, build cache, volumes and stopped containers, Colima and Lima machines, and Ollama and LM Studio models. It says how much no container uses. TheGuard never deletes any of it.
 - `--containers` prints the same list, and `--json` with it does so for programs.
+- When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
 
 ## 0.6.2, December 30, 2026
 

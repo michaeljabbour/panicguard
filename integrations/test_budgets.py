@@ -1,6 +1,9 @@
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -100,6 +103,19 @@ class BudgetTests(unittest.TestCase):
             (self.root / name).touch(0o755)
             with self.assertRaises(FileNotFoundError):
                 b.executable("agy")
+
+    def test_a_missing_github_permission_is_named(self):
+        said = b'gh: Not Found (HTTP 404)\ngh: This API operation needs the "user" scope. To request it, run: ...'
+        for words, shown in ((said, "Needs permission. Run: gh auth refresh -h github.com -s user"),
+                             (b"gh: Not Found (HTTP 404)", "Unavailable. Check sign-in and permissions.")):
+            done = subprocess.CompletedProcess([], 1, b"", words)
+            with patch.object(b, "executable", return_value="gh"), patch.object(b, "beside", return_value={}), \
+                    patch.object(subprocess, "check_output", return_value=b"someone\n"), \
+                    patch.object(subprocess, "run", return_value=done), \
+                    patch.object(b.sys, "argv", ["budgets.py", "Copilot", "--refresh"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(b.main(), 1)
+            self.assertEqual(out.getvalue().strip(), shown)
 
     def test_github_consumption_is_not_a_balance(self):
         v = {"usageItems":[{"product":"Copilot AI Credits","unitType":"ai-credits","grossQuantity":125}]}
