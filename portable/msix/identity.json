@@ -1,0 +1,16 @@
+{
+  "development": {
+    "name": "TheGuard.Development",
+    "publisher": "CN=TheGuard Development",
+    "publisherDisplayName": "TheGuard development",
+    "displayName": "TheGuard (development)",
+    "alias": "theguard-dev.exe"
+  },
+  "store": {
+    "name": "",
+    "publisher": "",
+    "publisherDisplayName": "",
+    "displayName": "TheGuard",
+    "alias": "theguard.exe"
+  }
+}

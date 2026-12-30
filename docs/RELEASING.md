@@ -14,6 +14,10 @@ People hear about it when you press Publish, not before: the app only sees publi
 
 Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages and unsigned Windows files out of the public release.
 
+## The Microsoft Store
+
+Windows people get TheGuard from the Store. The same tag builds that package too, and leaves it with the run as an artifact called `store`. Sending it in is a step for a person: [the Microsoft Store](STORE.md) says how. It needs none of the keys below and doesn't hold up the draft.
+
 ## Before the first one
 
 - The feedback forms in `.github/ISSUE_TEMPLATE/` must be on `main`, or Continue on GitHub opens an empty page.

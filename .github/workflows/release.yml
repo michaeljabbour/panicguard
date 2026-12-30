@@ -132,6 +132,11 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: windows, path: "out/*.exe", if-no-files-found: error }
 
+  # The Microsoft Store package. It isn't a download, so it stays with this run and never holds up the draft: docs/STORE.md
+  store:
+    needs: [ready, test]
+    uses: ./.github/workflows/store.yml
+
   linux:
     needs: [ready, test]
     runs-on: ubuntu-22.04 # the oldest one GitHub offers, so the program runs on older systems too

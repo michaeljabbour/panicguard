@@ -96,6 +96,7 @@ fn picture(rag: &str, (needs, watching): (bool, bool)) -> Vec<u8> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MsgWaitForMultipleObjects, PeekMessageW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT, WM_HOTKEY};
     /// Windows shows the name registered here. Without it, alerts would say they're from PowerShell.
     fn id() -> &'static str {
+        static STORE: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new(); if let Some(s) = STORE.get_or_init(crate::store::app_id) { return s }      // its package has a name already
         let ok = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(r"Software\Classes\AppUserModelId\TheGuard").and_then(|k| k.0.set_value("DisplayName", &"TheGuard")).is_ok();
         if ok { "TheGuard" } else { Toast::POWERSHELL_APP_ID }
     }
@@ -127,7 +128,7 @@ fn picture(rag: &str, (needs, watching): (bool, bool)) -> Vec<u8> {
             if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent (sends app names and readings)", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
             if m.outside { menu.append(&say("TheGuard's rules were changed from outside")).ok(); menu.append(&act("Put Them Back", Act::Outside(false))).ok(); menu.append(&act("Keep the Change", Act::Outside(true))).ok(); }
             if let Some(n) = &m.version { menu.append(&act(&format!("Install {n} and restart"), Act::Update)).ok(); }
-            menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok();
+            if !crate::store::packaged() { menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok(); }
             for (l, a) in talk(&m) { menu.append(&act(l, a)).ok(); } menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
             self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(m.title())).ok(); self.acts = acts;
             let look = format!("{} {:?}", m.rag, m.signs()); if self.last != look { self.t.set_icon(Icon::from_rgba(picture(&m.rag, m.signs()), 32, 32).ok()).ok(); self.last = look }
@@ -219,6 +220,7 @@ impl Fronts {
 
 /// Opens with the desktop, or stops doing so. False if it couldn't be arranged.
 #[cfg(windows)] pub fn at_login(on: bool) -> bool {
+    if crate::store::packaged() { return crate::store::at_login(on) }
     let Ok((k, _)) = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER).create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run") else { return false };
     if on { std::env::current_exe().is_ok_and(|e| k.set_value("TheGuard", &format!("\"{}\" --guard", e.display())).is_ok()) } else { k.delete_value("TheGuard").is_ok() || k.get_value::<String, _>("TheGuard").is_err() }
 }
@@ -230,7 +232,12 @@ impl Fronts {
 #[cfg(not(any(windows, target_os = "linux")))] pub fn at_login(_: bool) -> bool { false }
 /// Asks a program to close, the way closing its window does. It can still say no.
 #[cfg(unix)] pub fn close(pid: u32) -> bool { unsafe { libc::kill(pid as i32, libc::SIGTERM) == 0 } }
-#[cfg(windows)] pub fn close(pid: u32) -> bool { use std::os::windows::process::CommandExt; std::process::Command::new("taskkill").args(["/PID", &pid.to_string()]).creation_flags(0x0800_0000 /* no window */).output().is_ok_and(|o| o.status.success()) }
+#[cfg(windows)] pub fn close(pid: u32) -> bool {
+    use windows_sys::Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::*};
+    struct Seen { pid: u32, asked: bool }
+    unsafe extern "system" fn each(w: HWND, l: LPARAM) -> i32 { unsafe { let s = &mut *(l as *mut Seen); let mut p = 0; GetWindowThreadProcessId(w, &mut p); if p == s.pid && GetWindow(w, GW_OWNER).is_null() { s.asked |= PostMessageW(w, WM_CLOSE, 0, 0) != 0 } 1 } }
+    let mut s = Seen { pid, asked: false }; unsafe { EnumWindows(Some(each), &mut s as *mut Seen as LPARAM); } s.asked
+}
 
 #[cfg(test)] mod tests {
     use super::*;

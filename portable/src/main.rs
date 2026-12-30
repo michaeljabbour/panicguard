@@ -189,6 +189,7 @@ pub fn state_file() -> PathBuf {
     if let Some(d) = std::env::var_os("THEGUARD_FOLDER").map(PathBuf::from).filter(|d| d.is_absolute()) { return private(d) }      // tests and drills never touch the person's own
     let base = if cfg!(windows) { std::env::var_os("LOCALAPPDATA").map(PathBuf::from) } else { std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state"))) };
     let Some(base) = base else { eprintln!("TheGuard needs a home folder to keep its records in."); std::process::exit(1) };
+    #[cfg(windows)] let base = store::folder().unwrap_or(base);
     private(base.join("theguard"))
 }
 fn private(d: PathBuf) -> PathBuf {
@@ -226,14 +227,30 @@ pub fn proof(sys: &System, pid: Pid) -> Option<String> {
 }
 
 #[cfg(unix)] pub fn freeze(pid: u32, on: bool) -> bool { unsafe { libc::kill(pid as i32, if on { libc::SIGSTOP } else { libc::SIGCONT }) == 0 } }
+/// Every thread of it, one at a time, because Windows documents no way to stop a whole process. Windows counts the stops of each thread, so one
+/// that its own app had stopped stays stopped afterwards.
 #[cfg(windows)] pub fn freeze(pid: u32, on: bool) -> bool {
-    use windows_sys::Win32::{Foundation::CloseHandle, System::{LibraryLoader::{GetModuleHandleA, GetProcAddress}, Threading::{OpenProcess, PROCESS_SUSPEND_RESUME}}};
-    // Windows has no documented way to do this. These two have been stable since Windows XP and are what Process Explorer uses.
+    use windows_sys::Win32::{Foundation::{CloseHandle, GetLastError, ERROR_INVALID_PARAMETER}, System::Threading::{OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME}};
+    // None if that thread has ended meanwhile, which is no failure.
+    let one = |t: u32, on: bool| -> Option<bool> { unsafe {
+        let h = OpenThread(THREAD_SUSPEND_RESUME, 0, t); if h.is_null() { return (GetLastError() != ERROR_INVALID_PARAMETER).then_some(false) }
+        let ok = if on { SuspendThread(h) } else { ResumeThread(h) } != u32::MAX; CloseHandle(h); Some(ok)
+    } };
+    if !on { return threads(pid).is_some_and(|all| !all.into_iter().any(|t| one(t, false) == Some(false))) }
+    // One that still runs can start another behind our back, so look again until there is nothing new.
+    let mut done = HashSet::new();
+    for _ in 0..50 {
+        let new: Vec<u32> = threads(pid).into_iter().flatten().filter(|t| !done.contains(t)).collect(); if new.is_empty() { break }
+        for t in new { match one(t, true) { Some(true) => { done.insert(t); } Some(false) => { for d in &done { one(*d, false); } return false } None => {} } }
+    }
+    !done.is_empty()
+}
+#[cfg(windows)] fn threads(pid: u32) -> Option<Vec<u32>> {
+    use windows_sys::Win32::{Foundation::{CloseHandle, INVALID_HANDLE_VALUE}, System::Diagnostics::ToolHelp::*};
     unsafe {
-        let h = OpenProcess(PROCESS_SUSPEND_RESUME, 0, pid); if h.is_null() { return false }
-        let f = GetProcAddress(GetModuleHandleA(c"ntdll.dll".as_ptr().cast()), if on { c"NtSuspendProcess" } else { c"NtResumeProcess" }.as_ptr().cast());
-        let ok = f.is_some_and(|f| { let f: unsafe extern "system" fn(*mut core::ffi::c_void) -> i32 = std::mem::transmute(f); f(h) >= 0 });
-        CloseHandle(h); ok
+        let s = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); if s == INVALID_HANDLE_VALUE { return None }
+        let mut e = THREADENTRY32 { dwSize: std::mem::size_of::<THREADENTRY32>() as u32, ..std::mem::zeroed() }; let mut v = vec![]; let mut more = Thread32First(s, &mut e);
+        while more != 0 { if e.th32OwnerProcessID == pid { v.push(e.th32ThreadID) } more = Thread32Next(s, &mut e) } CloseHandle(s); Some(v)
     }
 }
 
@@ -510,9 +527,14 @@ fn main() {
     #[test] fn warnings_start_just_under_what_is_kept() { assert_eq!((by_room(84, 0, 15), by_room(85, 0, 15), by_room(91, 0, 8), by_room(92, 0, 8), by_room(97, 0, 8)), ("normal", "warning", "normal", "warning", "critical")); let v: Vec<u64> = [0, 10, 15, 20, 99].iter().map(|p| { keep_this_free(*p); floor(65_536) }).collect(); assert_eq!(v, [6_553, 6_553, 9_830, 13_107, 6_553]); keep_this_free(0); }
     #[test] fn records_from_before_still_read() { let h: Held = serde_json::from_str(r#"{"12":["1:2","Music"],"13":["1:3","Mail","guard"]}"#).unwrap(); assert_eq!((h[&12].2.as_str(), h[&13].2.as_str()), ("", "guard")); }
     #[test] fn proof_is_steady_and_specific() { let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing()); let me = Pid::from_u32(std::process::id()); assert!(proof(&s, me).is_some()); assert_eq!(proof(&s, me), proof(&s, me)); assert!(proof(&s, Pid::from_u32(4_000_000)).is_none()); }
+    #[cfg(windows)] #[test] fn what_an_app_stopped_itself_stays_stopped() {
+        use std::os::windows::process::CommandExt; let mut c = std::process::Command::new("cmd").args(["/c", "exit"]).creation_flags(4 /* starts stopped */).spawn().unwrap(); let mut ended = || (0..10).any(|_| { thread::sleep(Duration::from_millis(100)); c.try_wait().unwrap().is_some() });
+        let p = c.id(); assert!(freeze(p, true) && freeze(p, false)); assert!(!ended(), "it was stopped before, so it still is"); assert!(freeze(p, false)); assert!(ended()); assert!(!freeze(p, true), "nothing left to stop");
+    }
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true, kept: false }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
 }
 mod health;
 mod budgets;
 mod insight;
 mod sessions;
+mod store;

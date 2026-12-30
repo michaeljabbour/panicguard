@@ -89,6 +89,7 @@ pub fn start() -> Option<Arc<Guard>> {
         if built.version > rules.version && adopt(&rules, &built, &settled).is_ok() { rules = built }      // a new release brought better ones
         if !k.path("rubric.json").exists() || read::<Rubric>(&k, "rubric.json").map(|r| r.version) != Some(rules.version) { save_rules(&mut k, &rules); }
     }
+    #[cfg(windows)] let set = Settings { open_at_login: crate::store::opens_at_login().unwrap_or(set.open_at_login), ..set };
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
     let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0, sessions: true };
@@ -277,6 +278,7 @@ impl Guard {
         #[cfg(feature = "unattended")] match call { "set" => { let mut v = json!(self.settings()); for (n, x) in q["set"].as_object().into_iter().flatten() { v[n] = x.clone() } let r = Act::set(&**self, serde_json::from_value(v).unwrap()); return json!({"ok": r.ok, "message": r.message}) } "agents" => return json!({"agents": self.core().book.agents.values().map(|a| a.name.clone()).collect::<Vec<_>>()}),
             "notices" => return json!({"notices": notices::list(), "earlier": notices::earlier()}), "press" => { let n = notices::list().into_iter().find(|n| q["key"].as_str().is_some_and(|k| n.key.starts_with(k))); return json!(n.map(|n| notices::answer(n.id, n.seq, q["what"].as_str().unwrap_or(""))).is_some()) }
             "report" => { let r = crate::feedback::act(serde_json::from_value(q["ask"].clone()).unwrap(), now()); return json!({"ok": r.ok, "message": r.message}) } _ => {} }
+        if call == "open" { let ours = family::file(pid).is_some_and(|e| family::us(&e)); if ours { crate::ui::wire::open(crate::ui::Which::Panel, None); } return json!({"ok": ours}) }      // TheGuard itself, started a second time
         let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
         if !self.core().set.agents_share { return json!({"answer": "none", "ok": false, "status": "off", "message": crate::OFF}) }
         // Working out who it is can take a moment, so nobody else is kept waiting meanwhile.
@@ -442,7 +444,8 @@ impl Act for Guard {
     fn settings(&self) -> Settings { self.core().set.clone() }
     fn set(&self, s: Settings) -> Done {
         let was = { let mut k = self.disk(); if !self.core().outside.is_empty() { return did(false, "TheGuard's files were changed from outside. Choose what to do about that first.") } let mut s = s; if ![0, 10, 15, 20].contains(&s.keep_free) { s.keep_free = 0 } if !save_settings(&mut k, &s) { return did(false, "The settings couldn't be saved.") } std::mem::replace(&mut self.core().set, s) };
-        self.apply(); let on = self.core().set.open_at_login; let ok = on == was.open_at_login || desk::at_login(on); self.nudge(); did(ok, if ok { "Saved." } else { "Saved, but opening at login couldn't be changed." })
+        self.apply(); let on = self.core().set.open_at_login; let ok = on == was.open_at_login || desk::at_login(on); self.nudge(); if !ok && crate::store::packaged() { self.core().set.open_at_login = !on; return did(false, "Windows has this turned off. In Windows Settings, open Apps, then Startup, and turn on TheGuard.") }
+        did(ok, if ok { "Saved." } else { "Saved, but opening at login couldn't be changed." })
     }
     fn notices(&self) -> Vec<Notice> { notices::list() }
     fn answer(&self, id: u64, seq: u64, what: &str) { notices::answer(id, seq, what) }
@@ -480,7 +483,10 @@ impl Guard {
 
 /// `--guard`: watching, with the menu in the tray.
 pub fn run(only_for: Option<u64>) {
-    let Some(g) = start() else { return }; let (tx, rx) = channel(); let begin = Instant::now();
+    #[cfg(windows)] if crate::store::another() { return desk::plain_tell("TheGuard is already running", "Another copy, not from the Microsoft Store, is watching this PC. Quit that one first.") }
+    let Some(g) = start() else { if crate::store::packaged() { line::send(&json!({"call": "open"}), 3); } return };      // opened again from Start, someone wants to see it
+    #[cfg(windows)] crate::store::come_back();
+    let (tx, rx) = channel(); let begin = Instant::now();
     let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok(); let mut leaving = None::<std::sync::mpsc::Receiver<bool>>; crate::ui::wire::serve(g.clone()); notices::serve(); let mut waiting = false;
     while !STOP.load(SeqCst) {
         let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }
