@@ -257,8 +257,9 @@ struct MenuBody: View {
 
     // MARK: the list
 
+    /// Large keeps the pressure column's height beside the list, so there the list never shrinks to less.
     @ViewBuilder private func scrolling(_ rows: [MenuState.Row]) -> some View {
-        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0) - (state.extra ? 66 : 0) - Double(state.needsShown.count) * 44)
+        let h = (rows.last.map { $0.top + $0.height + $0.gap } ?? 60) + 2, room = max(state.wide ? 232 : 72, (NSScreen.main?.visibleFrame.height ?? 900) - 350 - (state.day ? 220 : 0) - (state.key ? 115 : 0) - (state.extra ? 66 : 0) - Double(state.needsShown.count) * 44)
         let height = state.grouped && !state.wide ? min(room, 236) : room
         if h > height { ScrollViewReader { r in ScrollView { list(rows, h) }.frame(height: height).onChange(of: state.cursor) { _, c in if let c { r.scrollTo(c) } } } } else { list(rows, h) }
     }

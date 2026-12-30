@@ -72,9 +72,9 @@ struct ConsoleRecord: View {
             var full = Path(), before: Double?; let floor = Self.context.0 + Self.context.1, tall = 18.0, crowd = Double(max(4, model.sessions.map(\.x.count).max() ?? 0))
             for m in model.sessions { let x = (Double(m.t) - from) / span * w; guard x >= 0, x <= w else { continue }
                 if let v = m.x.compactMap(\.c).max() { let q = CGPoint(x: x, y: floor - Self.context.1 * Double(min(100, v)) / 100); if let b = before, (x - b) / w * span <= max(150, gap) { full.addLine(to: q) } else { full.move(to: q) }; before = x } else { before = nil }
-                let wide = max(1, 60 / span * w), n = Double(m.x.count), held = Double(m.x.filter { $0.e == "approval" }.count); guard n > 0 else { continue }
-                c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - n / crowd), width: wide + 0.5, height: tall * n / crowd)), with: .color(p.line))
-                if held > 0 { c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - held / crowd), width: wide + 0.5, height: tall * held / crowd)), with: .color(p.heavy)) } }
+                let wide = min(w - x, max(1, 60 / span * w) + 0.5), n = Double(m.x.count), held = Double(m.x.filter { $0.e == "approval" }.count); guard n > 0 else { continue }
+                c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - n / crowd), width: wide, height: tall * n / crowd)), with: .color(p.line))
+                if held > 0 { c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - held / crowd), width: wide, height: tall * held / crowd)), with: .color(p.heavy)) } }
             c.stroke(full, with: .color(p.strong), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
             let x = model.pos.map { model.fraction($0) * w } ?? w; c.fill(Path(CGRect(x: min(w - 1.5, max(0, x - 0.75)), y: -2, width: 1.5, height: 182)), with: .color(p.ink)); c.fill(Path(roundedRect: CGRect(x: min(w - 8, max(0, x - 4)), y: 86, width: 8, height: 20), cornerRadius: 3), with: .color(p.ink))
         }.overlay(alignment: .topLeading) {
