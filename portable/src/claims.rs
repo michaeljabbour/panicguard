@@ -1,6 +1,6 @@
 //! The book of who holds what. It answers claims, keeps the points, judges what was measured, and says whose work must be held.
 //! It never looks at the computer itself: everything measured is handed to it, and what an agent writes is only ever shown.
-use crate::{clean, family::Key, files::WorkFile, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
+use crate::{clean, family::Key, files::WorkFile, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, Seat, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -30,6 +30,7 @@ struct Note { finding: Finding, t: u64, claimed: Option<u64>, used: Option<u64>,
 pub struct Book {
     pub agents: BTreeMap<Key, Agent>, pub work: Vec<Work>, marks: Vec<Mark>, next: u32, next_agent: Key, notes: Vec<Note>, pub said: Vec<AgentDecision>, fresh: usize, pub settled: (i64, usize),
     pub sharing: bool, pub by_bid: bool, pub floor: u64, pub outside: bool, pub mem: Memory,
+    pub boxed: crate::started::Boxed,                    // what is in containers that an agent started
 }
 fn gb(mb: u64) -> String { if mb < 1000 { return format!("{mb} MB") } let g = mb as f64 / 1024.0; if g >= 9.95 || (g - g.round()).abs() < 0.05 { format!("{g:.0} GB") } else { format!("{g:.1} GB") } }
 fn about(s: u64) -> String { if s < 90 { "a minute".into() } else { format!("{} minutes", s.div_ceil(60)) } }
@@ -42,7 +43,7 @@ pub fn reason(s: &str) -> String {
 }
 
 impl Book {
-    pub fn new(floor: u64) -> Book { Book { agents: BTreeMap::new(), work: vec![], marks: vec![], next: 1, next_agent: 1, notes: vec![], said: vec![], fresh: 0, settled: (0, 0), sharing: true, by_bid: true, floor, outside: false, mem: Memory::default() } }
+    pub fn new(floor: u64) -> Book { Book { agents: BTreeMap::new(), work: vec![], marks: vec![], next: 1, next_agent: 1, notes: vec![], said: vec![], fresh: 0, settled: (0, 0), sharing: true, by_bid: true, floor, outside: false, mem: Memory::default(), boxed: Default::default() } }
     fn say(&mut self, t: u64, s: String) { self.said.push(AgentDecision { t, text: s }); self.fresh += 1; if self.said.len() > 400 { self.said.drain(..200); } }
     pub fn note(&mut self, t: u64, s: String) { self.say(t, s) }
     /// What was decided since this was last asked.
@@ -76,9 +77,12 @@ impl Book {
     pub fn points(&self, k: Key, now: u64) -> u32 { self.agents.get(&k).map_or(0, |a| POINTS.saturating_sub(a.spent.iter().filter(|s| now.saturating_sub(s.0) < HOUR).map(|s| s.1).sum())) }
     fn bid(&self, k: Key, asked: u32, now: u64) -> u32 { let Some(a) = self.agents.get(&k) else { return 0 }; if a.never_bid || !self.by_bid { return 0 } bid_after(asked.min(POINTS).min(self.points(k, now)), &a.found) }
     fn claimed(&self, k: Key) -> u64 { self.work.iter().filter(|w| w.granted.is_some() && w.claim.owner(k)).map(|w| w.claim.mb).sum() }
+    /// What it holds in containers made since its running claims began. Older ones aren't part of the work that was claimed.
+    fn boxed(&self, k: Key) -> u64 { let Some(from) = self.work.iter().filter(|w| w.claim.owner(k)).filter_map(|w| w.granted).min() else { return 0 }; self.boxed.get(&k).map_or(0, |v| v.iter().filter(|c| c.0 + 1 >= from).map(|c| c.1).sum()) }
     /// Everything that agents didn't claim counts as other, including whatever an agent uses above its claim.
+    /// Containers count here and nowhere else: a claim they fill isn't set aside twice, and nobody is judged for them.
     pub fn room(&self) -> Room {
-        let theirs: u64 = self.agents.iter().map(|(k, a)| a.size.work_mb.unwrap_or(0).min(self.claimed(*k))).sum(); Room { total_mb: self.mem.total, floor_mb: self.floor, others_mb: self.mem.used.saturating_sub(theirs) }
+        let theirs: u64 = self.agents.iter().map(|(k, a)| (a.size.work_mb.unwrap_or(0) + self.boxed(*k)).min(self.claimed(*k))).sum(); Room { total_mb: self.mem.total, floor_mb: self.floor, others_mb: self.mem.used.saturating_sub(theirs) }
     }
     pub fn spare(&self) -> u64 { self.room().for_agents().saturating_sub(self.work.iter().filter(|w| w.granted.is_some()).map(|w| w.claim.mb).sum()) }
     /// Why nothing new may start, for everyone or for this agent.
@@ -184,6 +188,8 @@ impl Book {
         let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "none", "status": "invalid", "message": "That claim has already ended, or was never yours."}) };
         let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} {label}.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); a.holds.remove(&Why::Signal("over".into())); } json!({"answer": "released", "claim": id})
     }
+    /// Claims that were granted, and when.
+    pub fn running(&self) -> impl Iterator<Item = (&Claim, u64)> { self.work.iter().filter_map(|w| Some((&w.claim, w.granted?))) }
     pub fn runs(&self, k: Key) -> bool { self.work.iter().any(|w| w.granted.is_some() && w.claim.owner(k)) }
     /// It asked again to pause something the person had resumed.
     pub fn undid(&mut self, k: Key, now: u64) { if let Some(a) = self.agents.get_mut(&k) { a.undid.push(now); } }
@@ -285,13 +291,15 @@ impl Book {
         let (list, more) = shortlist(self.notes.iter().map(|n| n.finding.clone()).collect(), most);
         (list.into_iter().filter_map(|f| self.notes.iter().find(|n| n.finding.agent == f.agent && n.finding.signal == f.signal)).map(|n| SignalNote { id: note_id(n), agent: n.name.clone(), signal: n.finding.signal.clone(), title: title(&n.name, &n.finding.signal), outcome: n.outcome.clone(), step: n.finding.step, t: n.t, measured: n.finding.is, claimed_mb: n.claimed, used_mb: n.used, says: (!n.says.is_empty()).then(|| n.says.clone()), worth: n.worth.map(|w| w.0) }).collect(), more)
     }
+    /// Everyone who could bid, in the order they came.
+    pub fn seats(&self, now: u64) -> Vec<Seat> { self.agents.iter().filter(|a| !a.1.gone).map(|(k, a)| Seat { id: *k, agent: a.name.clone(), points: self.points(*k, now), may_bid: !a.never_bid }).collect() }
     pub fn turns(&self, now: u64) -> Vec<AgentTurn> {
         let plan = self.plan(now); let ends: Vec<(u64, Key)> = self.work.iter().filter(|w| w.granted.is_some()).map(|w| (w.ends.max(now + 10), w.claim.agent())).collect(); let spare = self.spare();
         let mut v: Vec<AgentTurn> = self.work.iter().map(|w| {
-            let k = w.claim.agent(); let a = &self.agents[&k]; let first = w.claim.first; let mut t = AgentTurn { id: w.claim.id, agent: a.name.clone(), why: w.why.clone(), mb: w.claim.mb, state: Turn::Running, starts_in: 0, lasts: w.ends.saturating_sub(now), bid: self.bid(k, w.claim.bid, now), behind: None, tools: w.claim.uses.clone(), first, may_bid: !a.never_bid, because: String::new() };
+            let k = w.claim.agent(); let a = &self.agents[&k]; let first = w.claim.first; let mut t = AgentTurn { id: w.claim.id, agent: a.name.clone(), why: w.why.clone(), mb: w.claim.mb, state: Turn::Running, starts_in: 0, lasts: w.ends.saturating_sub(now), bid: self.bid(k, w.claim.bid, now), behind: None, tools: w.claim.uses.clone(), first, may_bid: !a.never_bid, because: String::new(), seat: k, paid: w.price, waited: if w.granted.is_some() { 0 } else { now.saturating_sub(w.claim.asked) } };
             if w.granted.is_some() {
                 if let Some(h) = a.holds.keys().next() { t.state = Turn::Held; t.because = match h { Why::Person => "You put it on hold.".into(), Why::Short => "Memory ran short, so it gave way. It carries on when there's room.".into(), Why::Signal(s) => format!("{}. It's on hold until that changes, or you let it go.", title(&a.name, s)) }; if a.cant { t.because += " Nothing it started could be held." } }
-                else { t.because = format!("It was given {}{}.", gb(w.claim.mb), if w.price > 0 { format!(" for {} points", w.price) } else { ", and nobody else was waiting".into() }); if let Some(l) = &w.less { t.because += &format!(" It has been asked to use {}.", gb(l.mb)) } }
+                else { t.because = format!("It was given {}{}.", gb(w.claim.mb), if w.price > 0 { format!(" for {} points", w.price) } else { ", and nobody else was waiting".into() }); if let Some(l) = &w.less { t.because += &format!(" It has been asked to use {}.", gb(l.mb)) } let b = self.boxed(k); if b > 0 { t.because += &format!(" Containers it started hold {}.", gb(b)) } }
                 return t
             }
             t.state = Turn::Waiting; t.lasts = w.claim.secs;
@@ -328,6 +336,12 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         let w = b.claim(y, &q(5_000, 90), 1); assert_eq!(a(&w), "wait"); assert_eq!(w["about_seconds"], 59); assert!(w["behind"].is_null()); assert_eq!(a(&b.claim(y, &q(14_000, 90), 1)), "too_big");
         assert_eq!(a(&b.renew(x, id(&r), 30)), "go"); assert_eq!(a(&b.renew(y, id(&r), 30)), "stop", "not its claim"); assert_eq!(a(&b.release(y, id(&r), 30)), "none"); assert_eq!(a(&b.release(x, id(&r), 40)), "released"); assert_eq!(a(&b.renew(y, id(&w), 41)), "go"); assert!(has(&b, "Codex released its claim."));
     }
+    #[test] fn containers_fill_the_claim_and_nothing_else() {
+        let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); b.claim(x, &q(4_000, 0), 100); assert_eq!(b.spare(), 4_000); b.mem.used += 3_000; assert_eq!(b.spare(), 1_000, "set aside, and in use as well");
+        b.boxed = [(x, vec![(100, 3_000)])].into(); assert_eq!(b.spare(), 4_000); assert!(b.turns(101)[0].because.ends_with("Containers it started hold 2.9 GB."));
+        b.boxed = [(x, vec![(50, 3_000)]), (y, vec![(100, 3_000)])].into(); assert_eq!(b.spare(), 1_000, "one from before the claim, and one nobody claimed for");
+        b.boxed = [(x, vec![(100, 9_000)])].into(); assert_eq!(b.spare(), 5_000, "never more than was claimed"); tick(&mut b, 101, |_| (0, 0)); assert!(b.agents.values().all(|a| a.holds.is_empty() && a.found.is_empty()), "and nobody is judged for it");
+    }
     #[test] fn a_claim_not_renewed_ends() {
         let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(5_000, 0), 0); tick(&mut b, 89, |_| (500, 0)); assert!(b.runs(x)); tick(&mut b, 90, |_| (500, 0)); assert!(!b.runs(x)); assert!(!b.agents[&x].holds.is_empty() && has(&b, "Codex stopped answering, so its claim ended."));
         assert_eq!(a(&b.renew(x, id(&r), 95)), "stop"); tick(&mut b, 96, |_| (500, 0)); assert!(b.agents[&x].holds.is_empty(), "it answered, so its work carries on");
@@ -337,6 +351,11 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         let mut b = book(); let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 80), 1); b.claim(y, &q(8_000, 60), 1); let zc = b.work[0].claim.id; b.release(z, zc, 2);
         let r = b.renew(x, id(&w), 2); assert_eq!((a(&r), &r["price"]), ("go", &json!(60))); assert_eq!(b.points(x, 3), 40); assert!(has(&b, "A won with 80 points and paid 60."));
         assert_eq!(b.points(x, 3_603), 100, "back after an hour"); assert_eq!(b.points(x, 99_999), 100, "and they don't pile up"); b.release(x, id(&w), 4); b.left(x, true, 5); let again = b.meet("A", "/a", false); assert_eq!(b.points(again, 6), 40, "closing and opening doesn't bring them back");
+    }
+    #[test] fn the_table_shows_what_the_book_knows() {
+        let mut b = book(); let (x, y, z) = (b.meet("Codex", "/c", false), b.meet("Codex", "/d", false), b.meet("Aider", "/a", false)); let busy = b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 50), 1); b.claim(y, &q(8_000, 30), 1);
+        let t = b.turns(41); let mine = t.iter().find(|t| t.seat == x).unwrap(); assert_eq!((mine.waited, mine.paid, mine.bid), (40, 0, 50)); assert_eq!(b.seats(41).iter().map(|s| (s.id, s.points)).collect::<Vec<_>>(), [(x, 100), (y, 100), (z, 100)], "two sessions of one app sit apart, in the order they came");
+        b.release(z, id(&busy), 42); b.renew(x, id(&w), 42); let t = b.turns(42); let mine = t.iter().find(|t| t.seat == x).unwrap(); assert_eq!((mine.state, mine.waited, mine.paid), (Turn::Running, 0, 30)); assert_eq!(b.seats(42)[0].points, 70); b.act(id(&w), AgentAct::NeverBid, 43).unwrap(); assert!(!b.seats(43)[0].may_bid); b.left(z, false, 44); assert_eq!(b.seats(44).len(), 2);
     }
     #[test] fn two_agents_on_the_same_files_are_both_warned() {
         let on = |root: &str, paths: &[&str]| Asked { files: paths.iter().map(|p| WorkFile::new(root, p).unwrap()).collect(), ..q(100, 0) }; let mut b = book(); let (x, y, z) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false), b.meet("Goose", "/g", false));

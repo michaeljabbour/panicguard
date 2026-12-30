@@ -7,7 +7,7 @@ The keys below are optional. Without the Mac's, make that download on your own M
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
 # Date it in CHANGELOG.md, commit, then:
-git tag v0.6.2 && git push origin v0.6.2
+git tag v0.6.3 && git push origin v0.6.3
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
@@ -46,7 +46,7 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 `scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
 
 ```sh
-gh release upload v0.6.2 dist/TheGuard-0.6.2.dmg
+gh release upload v0.6.3 dist/TheGuard-0.6.3.dmg
 ```
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.

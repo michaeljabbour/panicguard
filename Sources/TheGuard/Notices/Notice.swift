@@ -15,7 +15,7 @@ struct AlertItem: Identifiable {
     enum Kind {
         case critical, paused(PausedApp)
         case filling(String?), safe, ask(AgentAsk), report(String), capture, quit(PausedApp)        // filling: the app that can be paused, if one can. report: the code of what an agent wrote
-        case warning, good, crash(PanicReport), privacy(Access), agentPaused(PausedApp), reply(String), update
+        case warning, good, crash(PanicReport), privacy(Access), agentPaused(PausedApp), reply(String), update, updated
     }
     fileprivate(set) var id = UUID()
     var at = Date()
@@ -47,7 +47,7 @@ struct AlertItem: Identifiable {
         case .critical: return "critical"; case .paused(let a): return "paused \(a.id)"; case .filling: return Self.memory; case .safe: return "safe"
         case .ask(let r): return "ask \(r.who) \(r.verb) \(r.app)"; case .report(let c): return "report \(c)"; case .capture: return "capture"; case .quit(let a): return "quit \(a.name)"
         case .warning: return "warning \(message.title)"; case .good: return "good \(message.title)"; case .crash: return "crash"; case .privacy(let x): return "privacy \(x.id)"
-        case .agentPaused(let a): return "agent \(a.name)"; case .reply(let c): return "reply \(c)"; case .update: return "update"
+        case .agentPaused(let a): return "agent \(a.name)"; case .reply(let c): return "reply \(c)"; case .update: return "update"; case .updated: return "updated"
         }
     }
     static let memory = "memory"
@@ -73,6 +73,7 @@ struct AlertItem: Identifiable {
         case .agentPaused: return "The notice that an agent paused an app"
         case .reply: return "The notice about my own report"
         case .update: return "The notice about a new version"
+        case .updated: return "The notice that TheGuard was updated"
         }
     }
     func replacing(_ old: AlertItem) -> AlertItem { var a = self; a.id = old.id; return a }

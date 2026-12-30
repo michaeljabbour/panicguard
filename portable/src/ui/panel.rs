@@ -50,7 +50,7 @@ impl Ui {
     fn app_list(&mut self, ui: &mut Egui) {
         let (c, all) = (self.c, ui.max_rect()); let o = all.min; let ctx = ui.ctx().clone(); let p = ui.painter().clone(); let at = |x: f32, y: f32| o + vec2(x, y);
         if !self.feedback.open { self.panel_keys(&ctx); }
-        let mut y = 16.0; let (title, note) = if self.panel.leaving { ("Quit TheGuard?".into(), None) } else { (self.v.headline.clone(), self.v.notice.clone().or_else(|| (self.v.level == Level::Critical).then(|| "Save your work and quit the app at the top of the list.".to_string()))) };
+        let mut y = 16.0; let (title, note) = if self.panel.leaving { ("Quit TheGuard?".into(), None) } else { (self.headline(), self.v.notice.clone().or_else(|| (self.v.level == Level::Critical).then(|| "Save your work and quit the app at the top of the list.".to_string())).or_else(|| (self.v.snoozed_until > self.v.time).then(|| format!("Warnings are snoozed until {}", finish::clock(self.v.snoozed_until, self.os))))) };
         if self.helper().is_some() && !self.panel.leaving { let b = self.sized(ui, at(W - 12.0, y), true, 28.0, "Ask", Look::Edge); if b.clicked() { self.run(&ctx, Do::Ask) } self.right(&b, |s| s.ask_items()); }
         y += 2.0 + para(&p, at(16.0, y + 1.0), &title, medium(17.5), c.ink, W - 90.0); let mut hy = y + 8.0;
         if self.panel.leaving {
@@ -99,11 +99,11 @@ impl Ui {
 
         y = self.list(ui, y, &ctx);
 
-        if self.sized(ui, at(8.0, y), false, 28.0, "Report an issue or suggest an idea", Look::Plain).clicked() { self.open_feedback("") }
+        if self.sized(ui, at(8.0, y), false, 28.0, "Send feedback", Look::Plain).clicked() { self.open_feedback("") }
         y += 30.0;
         if let Some(v) = self.v.new_version.clone() { let b = self.sized(ui, at(8.0, y + 4.0), false, 28.0, &format!("Install {v} and restart"), Look::Plain); if b.clicked() { self.run(&ctx, Do::Version) } y += 30.0 }
         y += 8.0; let b = self.sized(ui, at(8.0, y), false, 28.0, "Console", Look::Plain); if b.clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Now))) }
-        let z = self.sized(ui, pos2(b.rect.right() + 2.0, o.y + y), false, 28.0, if self.v.snoozed_until > self.v.time { "Unsnooze" } else { "Snooze" }, Look::Plain); if z.clicked() { self.run(&ctx, Do::Snooze) } self.explain(&z, 120, z.rect, |_| Tip { near: Rect::NOTHING, title: None, lines: vec![(TipLine::Plain, "No warnings for an hour. Emergencies still act.".into())], act: "" });
+        let quiet = self.v.snoozed_until > self.v.time; let z = self.sized(ui, pos2(b.rect.right() + 2.0, o.y + y), false, 28.0, if quiet { "Unsnooze" } else { "Snooze" }, Look::Plain); if z.clicked() { self.run(&ctx, Do::Snooze) } self.explain(&z, 120, z.rect, |_| Tip { near: Rect::NOTHING, title: None, lines: vec![(TipLine::Plain, if quiet { "Hear warnings again" } else { "No warnings for an hour. Emergencies still act." }.into())], act: "" });
         let q = self.sized(ui, at(W - 8.0, y), true, 28.0, "Quit", Look::Plain); if q.clicked() { self.run(&ctx, Do::Quit) } self.explain(&q, 121, q.rect, |_| Tip { near: Rect::NOTHING, title: None, lines: vec![(TipLine::Plain, "Resumes anything that is paused".into())], act: "" });
         if self.sized(ui, pos2(q.rect.left() - 2.0, o.y + y), true, 28.0, "Settings", Look::Plain).clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Settings))) }
         self.height = y + 37.0;

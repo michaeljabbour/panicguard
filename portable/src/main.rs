@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod claims; mod desk; mod door; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates; mod voice;
+mod claims; mod containers; mod desk; mod door; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod started; mod state; mod today; mod turns; mod ui; mod updates; mod voice;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use state::{AppView, Level, Readings};
@@ -487,6 +487,7 @@ fn main() {
     }
     else if a.iter().any(|x| x == "--export") { for s in record::export(after("--export").and_then(|h| h.parse().ok()).unwrap_or(24.0), a.iter().any(|x| x == "--with-names")) { if let Ok(l) = serde_json::to_string(&s) { println!("{l}") } } }
     else if a.iter().any(|x| x == "--reports") { println!("{:#}", json!(reports::recent(7))) }
+    else if a.iter().any(|x| x == "--containers") { containers::print(a.iter().any(|x| x == "--json")) }
     else if a.iter().any(|x| x == "--check") { check::print(a.iter().any(|x| x == "--json")) }
     else if a.iter().any(|x| x == "--json") { println!("{:#}", snapshot(12)) }
     else if a.iter().any(|x| x == "--help") { println!("TheGuard\n  (nothing)       what is using this computer\n  --guard         stay in the tray: watch, warn, and pause in an emergency\n  --status        one reading in plain words, the same as nothing\n  --export 24     the last 24 hours as raw data, app names removed. --with-names keeps them\n  --reports       this week's crash reports\n  --check         what about this computer can slow agents, such as battery power, limits and low disk space\n  --json          the same for programs\n  --pause <app>   freeze an app\n  --resume <app>  let it carry on\n  --feedback \"<text>\" --kind problem|idea|question\n                  write about TheGuard itself. You read it, and send it on GitHub or don't\n  --feedback-status  what came of it. Add --json for programs\n  --claim <mb> --reason \"<text>\" -- <command>\n                  wait for room, run the command, and give the room back. Add --least, --minutes, --bid, --uses,\n                  or --worktree and --paths to hear if someone else is on the same files\n  --renew <claim>, --release <claim>, --turns\n                  the same by hand, and who is working now\n  --mcp           speak Model Context Protocol, for AI agents\n  --drill         check that every alarm still rings, on real programs\n  --forget        delete everything TheGuard has kept, before removing it") }
@@ -516,6 +517,7 @@ fn main() {
 mod health;
 mod budgets;
 mod check;
+mod tools;
 mod insight;
 mod run;
 mod sessions;

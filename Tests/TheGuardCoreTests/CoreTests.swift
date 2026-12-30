@@ -310,6 +310,10 @@ final class PrivacyTests: XCTestCase {
         for p in ["/System/Library/CoreServices/ControlCenter.app", "/usr/libexec/replayd"] { XCTAssertTrue(Privacy.filter.contains("processImagePath == \"" + p)) }     // a label alone could be faked
     }
     func testBusyIsNotFine() { XCTAssertEqual(Words.headline(.calm, paused: 0, busy: true).title, "Your Mac is busy"); XCTAssertEqual(Words.headline(.critical, paused: 0, busy: true).title, "Your Mac needs help now") }
+    func testFineNeverHidesAnAgentThatWaits() {
+        XCTAssertEqual(Words.headline(.calm, paused: 0, needs: 2).title, "2 agents need you"); XCTAssertEqual(Words.headline(.calm, paused: 0, busy: true, needs: 1), Message("1 agent needs you", "Your Mac is busy, but work is waiting for you."))
+        XCTAssertEqual(Words.headline(.warning, paused: 0, needs: 2).title, "Your Mac is under strain"); XCTAssertEqual(Words.headline(.calm, paused: 1, needs: 2).title, "One app is paused"); XCTAssertEqual(Words.headline(.calm, paused: 0).title, "Your Mac is fine")
+    }
     func testKnowsAIApps() {
         for (n, i) in [("Claude", "com.anthropic.claudefordesktop"), ("Wispr Flow", "com.electron.wispr-flow"), ("ChatGPT", "com.openai.codex"), ("TandemClick", "com.paulkasten.shadowcursor")] { XCTAssertTrue(Privacy.isAI(n, i), n) }
         for (n, i) in [("Photo Booth", "com.apple.PhotoBooth"), ("zoom.us", "us.zoom.xos"), ("Museum Guide", "org.museum"), ("Pokemon", "x.pokemon")] { XCTAssertFalse(Privacy.isAI(n, i), n) }
@@ -366,6 +370,28 @@ final class TodayTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(DayLog.self, from: JSONEncoder().encode(d)), d)
     }
     func testEachDayStartsEmpty() { var d = DayLog(); d.began(a("Old", .camera, noon), noon); d.roll(noon.addingTimeInterval(86_400)); XCTAssertTrue(d.items.isEmpty) }
+    func testTheRecordKeepsEveryUseForAWeek() {
+        var d = DayLog(); let then = noon.addingTimeInterval(-86_400)
+        for (n, s) in [("Zoom", Sense.camera), ("Claude", .screen), ("Zoom", .microphone)] { d.began(a(n, s, then), then); d.ended(a(n, s, then), then.addingTimeInterval(600)) }
+        d.roll(noon); XCTAssertTrue(d.items.isEmpty); let t = Int(then.timeIntervalSince1970)
+        XCTAssertEqual(d.stretches(.camera, until: noon), [Span(app: "Zoom", uses: .camera, from: t, to: t + 600)]); XCTAssertEqual(d.who(.screen, at: then.addingTimeInterval(300)), ["Claude"]); XCTAssertEqual(d.who(.screen, at: noon), [])
+        d.roll(noon.addingTimeInterval(8 * 86_400)); XCTAssertTrue(d.spans.isEmpty)
+    }
+    func testWhatIsStillGoingOnReachesNow() {
+        let t = Int(noon.timeIntervalSince1970); XCTAssertEqual(DayLog().stretches(.camera, now: [a("Zoom", .camera, noon.addingTimeInterval(-900)), a("Talk", .microphone, noon)], until: noon), [Span(app: "Zoom", uses: .camera, from: t - 900, to: t)])
+    }
+    func testManyScreenshotsLeaveTheCameraAlone() {
+        var d = DayLog(); d.began(a("Zoom", .camera, noon), noon); for i in 0..<(DayLog.most + 50) { let t = noon.addingTimeInterval(Double(i) * 0.001 + Double(i % 2)); d.began(a("Shot \(i)", .screen, t), t) }
+        XCTAssertEqual(d.spans.filter { $0.uses == .screen }.count, DayLog.most); XCTAssertEqual(d.spans.filter { $0.uses == .camera }.count, 1)
+    }
+    func testAFirstStartKeepsTheDaysBefore() {
+        var d = DayLog(), new = DayLog(); let then = noon.addingTimeInterval(-86_400); d.began(a("Zoom", .camera, then), then); d.roll(noon); new.began(a("Talk", .microphone, noon), noon); d.take(new)
+        XCTAssertEqual(d.items.map(\.app), ["Talk"]); XCTAssertEqual(d.spans.map(\.app), ["Zoom", "Talk"])
+    }
+    func testLinesTakeAColorOnlyUnderStrain() {
+        func s(_ m: Int, _ c: Int, _ p: Int = 1) -> Sample { try! JSONDecoder().decode(Sample.self, from: Data("{\"t\":0,\"m\":\(m),\"p\":\(p),\"s\":0,\"c\":\(c),\"g\":0,\"h\":0}".utf8)) }
+        XCTAssertEqual(Track.allCases.map { s(60, 50).strain($0) }, [.green, .green, .green]); XCTAssertEqual(Track.allCases.map { s(85, 90).strain($0) }, [.amber, .green, .amber]); XCTAssertEqual(s(60, 0, 4).strain(.memory), .red)
+    }
     func testRebuildsTheDayFromTheLog() {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"; func l(_ s: Double, _ x: String) -> String { "\(f.string(from: noon.addingTimeInterval(s))) Df ControlCenter[1:2] [x:y] Active activity attributions changed to [\(x)]" }
         let d = DayLog.replay([l(-86_400, #""cam:yesterday""#), l(0, #""mic:talk", "loc:System Services""#), l(5, #""mic:talk", "scr:com.apple.systemuiserver""#), l(9, ""), "noise"].joined(separator: "\n"), now: noon) { $0 }
@@ -490,6 +516,27 @@ final class DiagnosticTests: XCTestCase {
         XCTAssertEqual(s.title, "Your Mac crashed once"); XCTAssertTrue(s.body.contains("2 reports are routine"))
         XCTAssertEqual(Words.summary([d(disk)]).title, "Your Mac hasn't crashed")
     }
+    func testARestartNobodyAskedForCountsOnlyWithoutACrashReport() {
+        func reset(_ faults: String, _ at: String) -> Diagnostic { d(#"{"bug_type":"115","timestamp":"\#(at)","name":"Reset count"}"# + "\nReset count: 1\nBoot faults: \(faults)\nBoot stage: 0x0") }
+        let r = reset("wdog,reset_in_1", "2026-12-27 07:36:55.00 -0500"); XCTAssertEqual(r.date.timeIntervalSince1970, 1_798_375_015)
+        // The crash report is written after the restart too, so the two are minutes apart however long the Mac was off.
+        let crash = Diagnostic(file: "/p.panic", date: r.date.addingTimeInterval(20), kind: .macCrash, name: "macOS", program: "p")
+        XCTAssertEqual(Diagnostic.sudden([r, crash]).map(\.kind), [.restart, .macCrash])
+        var old = crash; old.date = r.date.addingTimeInterval(-7200); XCTAssertEqual(Diagnostic.sudden([r, old]).map(\.kind), [.suddenRestart, .macCrash])
+        XCTAssertEqual(Diagnostic.sudden([reset("", "2026-12-27 07:36:55.00 -0500")])[0].kind, .restart)
+        let s = Words.summary(Diagnostic.sudden([r])); XCTAssertEqual(s.title, "Your Mac restarted without warning once")
+        XCTAssertEqual(Words.summary(Diagnostic.sudden([r, old])).title, "Your Mac crashed once"); XCTAssertTrue(Words.summary(Diagnostic.sudden([r, old])).body.contains("also restarted without warning once"))
+    }
+    func testAnAppCrashKeepsItsOwnTimeWhenItsFileIsTouchedLater() {
+        XCTAssertEqual(d(#"{"bug_type":"309","app_name":"X","timestamp":"2026-12-27 09:59:59.00 -0500"}"#).date.timeIntervalSince1970, 1_798_383_599)
+        XCTAssertEqual(d(#"{"bug_type":"309","app_name":"X","timestamp":"soon"}"#).date.timeIntervalSince1970, 1e9)
+    }
+    func testOnlyTheWholeMacBreaksADay() {
+        let w = CrashDay.week([(.macCrash, 3), (.appCrash, 3), (.appCrash, 2), (.appCrash, 2), (.suddenRestart, 1), (.outOfMemory, 0), (.heavyDisk, 0), (.appCrash, 7)])
+        XCTAssertEqual(w, [3: CrashDay(mac: 1, apps: 1), 2: CrashDay(apps: 2), 1: CrashDay(sudden: 1)])
+        XCTAssertEqual([3, 2, 1].map { w[$0]!.whole }, [true, false, true]); XCTAssertEqual(w[2]!.words, "2 app crashes"); XCTAssertNil(w[2]!.macWords)
+        XCTAssertEqual(w[3]!.words, "your Mac crashed, 1 app crash"); XCTAssertEqual(w[1]!.macWords, "Mac restarted"); XCTAssertEqual(CrashDay().words, "no crashes")
+    }
     func testRepeatsAreToldOnce() {
         let g = DiagnosticGroup.from([d(disk, ago: 9), d(disk), d(disk, ago: 5)])
         XCTAssertEqual(g.count, 1); XCTAssertEqual(g[0].all.count, 3); XCTAssertEqual(g[0].latest.date.timeIntervalSince1970, 1e9)
@@ -555,7 +602,7 @@ final class WordsAndTonesTests: XCTestCase {
         let all = [Words.paused(a), Words.low(u), Words.runningOut(u, seconds: 40), Words.cpu(u), Words.gpu("X"), Words.hot(critical: true, u),
                    Words.criticalNotPaused(u, automatic: true), Words.recovered([a]), Words.captureStuck, Words.blame("X"), Words.recordLost, Words.asks("Claude", "pause", "X", reason: ""),
                    Words.crashed(PanicReport(file: "f", date: Date(), process: "X", summary: "")), Words.access(Access(app: "X", uses: .camera, ai: true, since: 0), first: true)]
-            + [Level.calm, .warning, .critical].flatMap { l in [0, 1].map { Words.headline(l, paused: $0) } }
+            + [Level.calm, .warning, .critical].flatMap { l in [0, 1].map { Words.headline(l, paused: $0) } } + [false, true].map { Words.headline(.calm, paused: 0, busy: $0, needs: 2) } + [Words.updated("0.6.3")]
             + Diagnostic.Kind.allCases.map { Words.explain(DiagnosticGroup(all: [Diagnostic(file: "f", date: Date(), kind: $0, name: "X", program: "x")])) }
         for m in all { for w in ["process", "PID", "swap", "kernel", "SIGSTOP", "replayd", "!", "RAM", "%"] {
             XCTAssertFalse((m.title + " " + m.body).replacingOccurrences(of: "processor", with: "").contains(w), "\(w) in \(m)") }

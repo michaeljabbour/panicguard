@@ -110,7 +110,7 @@ struct MenuBody: View {
     }
 
     private var header: some View {
-        let h = Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow), ask = watch.alerts.first { if case .ask = $0.kind { return true }; return false }
+        let h = Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow, needs: feed.needs.count), ask = watch.alerts.first { if case .ask = $0.kind { return true }; return false }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 Text(ask?.message.title ?? h.title).font(.system(size: 18, weight: .medium)).fixedSize(horizontal: false, vertical: true).padding(.top, 3).help(h.body).accessibilityAddTraits(.isHeader)
@@ -121,6 +121,7 @@ struct MenuBody: View {
                 }
             }
             if ask != nil || watch.level == .critical { Text(ask?.message.body ?? h.body).foregroundStyle(p.quiet).lineSpacing(2).fixedSize(horizontal: false, vertical: true).padding(.top, 6).padding(.trailing, 4) }
+            if let t = state.snoozedUntil { Text("Warnings are snoozed until \(MenuState.clock(t))").font(.system(size: 12.5)).foregroundStyle(p.quiet).padding(.top, 3) }
             if let ask, case .ask(let r) = ask.kind {       // here as well as on the card, where the keyboard can reach it
                 HStack(spacing: 8) {
                     Button { state.click(.deny) } label: { Text("Don\u{2019}t allow").frame(maxWidth: .infinity) }.buttonStyle(PlainButton(prominent: true)).overlay(ring(.deny, 9).padding(-3))
@@ -351,21 +352,21 @@ struct MenuBody: View {
     private var footer: some View {
         HStack(spacing: 2) {
             button(.console) { Text("Console") }.help("Now, agents and history")
-            button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help("No warnings for an hour. Emergencies still get through.")
+            button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help(state.snoozed ? "Hear warnings again" : "No warnings for an hour. Emergencies still get through.")
             button(.settings) { Text("Settings") }
             Spacer(minLength: 0)
             if state.canExpand || state.wide {
                 button(.size) { Image(systemName: state.wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11)).frame(width: 14) }
                     .help(state.wide ? "Smaller" : "Larger, with subscription and sessions").accessibilityLabel(state.says(.size)).offers({ [] }, made: { state.anchor(.size, $0) })
             }
-            button(.extra) { Image(systemName: "ellipsis").font(.system(size: 12)).frame(width: 14) }.help("Feedback, sound and quit").accessibilityLabel(state.says(.extra))
+            button(.extra) { Image(systemName: "ellipsis").font(.system(size: 12)).frame(width: 14) }.help("Feedback, strings and quit").accessibilityLabel(state.says(.extra))
         }.font(.system(size: 12.5, weight: .medium))
     }
     private var extras: some View {
         VStack(spacing: 0) {
             if state.linksSetup || watch.newer == nil {
                 HStack(spacing: 2) {
-                    if state.linksSetup { button(.connections) { Text("Connections") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
+                    if state.linksSetup { button(.connections) { Text("Setup") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
                     Spacer(minLength: 0)
                     if watch.newer == nil { button(.update) { Text(watch.updateTitle) }.disabled(watch.checkingVersion).help("TheGuard " + Watch.version + ". Checks GitHub for a stable release").accessibilityLabel(watch.updateTitle + ", installed version " + Watch.version) }
                 }
@@ -376,7 +377,7 @@ struct MenuBody: View {
     private var common: some View {
         HStack(spacing: 2) {
             button(.feedback) { Text("Send feedback") }.help("Report an issue or suggest an idea")
-            button(.sound) { Label(LineSound.on ? "Sound on" : "Sound off", systemImage: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill") }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
+            button(.sound) { Label(LineSound.on ? "Strings on" : "Strings off", systemImage: LineSound.on ? "speaker.wave.2.fill" : "speaker.slash.fill") }.help(LineSound.on ? "Strings sound when you touch them. Click to turn it off." : "Strings are quiet. Click to hear them when you touch them.").accessibilityLabel("Strings sound when you touch them").accessibilityValue(LineSound.on ? "on" : "off")
             Spacer(minLength: 0)
             button(.quit) { Text("Quit") }.help("Resumes anything that is paused")
         }

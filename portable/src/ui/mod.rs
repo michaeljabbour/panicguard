@@ -1,6 +1,6 @@
 //! The windows on Windows and Linux: the panel by the clock, the console, and the first run. Each window is a program of its own,
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
-mod agents; mod console; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; mod work; pub mod window; pub mod wire;
+mod agents; mod computer; mod console; mod containers; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod table; mod welcome; mod work; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
 #[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
@@ -10,7 +10,7 @@ use finish::{Colors, Finish, Os};
 use lines::{Field, Line};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Agents, History, Settings }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Computer, Agents, Bids, History, Settings }
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Which { Panel, Console(Tab), Welcome, Notices }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Sense4 { Mic, Cam, Screen, Keys }
 impl Sense4 {
@@ -26,7 +26,7 @@ pub enum Do {
     Pause(String), Resume(String), Hour(String), Ask, AskOne(&'static str), Files(Option<String>), Protect(String, bool), QuitApp(String), ReallyQuitApp(String),
     Kind(Kind), Kinds(bool), OneList(bool), Rank(By), History, Monitor, Uses(Sense4), Access(Sense4), TellAlways,
     Agent(u32, AgentAct), WhyAgent(u32), At(u64), Replay(u64), CopyMoment(u64), OpenReport(usize), CopyReport(String), ShowFile(String), Follow(String),
-    Open(Which), /** Opens Feedback, about the notice it names. */ Feedback(String), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version,
+    Open(Which), /** Opens Feedback, about the notice it names. */ Feedback(String), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version, CheckVersion,
 }
 pub struct Item { pub name: String, pub key: &'static str, pub off: bool, pub gap: bool, pub red: bool, pub run: Do }
 fn item(name: impl Into<String>, run: Do) -> Item { Item { name: name.into(), key: "", off: false, gap: false, red: false, run } }
@@ -41,14 +41,14 @@ pub struct Ui {
     pub field: Field, lines: Vec<Line>, was: Option<Pos2>, pub now: f64,
     menu: Option<Menu>, tip: Option<Tip>, want: (u64, f64), shown: u64, hovering: bool, question: Option<(String, String, &'static str, Do)>, said: Option<(String, f64)>,
     pub next: Option<Which>, /** Feedback, asked for from a window that isn't the console. */ pub tell: Option<String>, pub close: bool, pub height: f32, pub limit: f32,       // how tall the panel wants to be, and may be
-    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, pub feed: feed::Feed, icons: icons::Icons,
+    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub table: table::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, pub feed: feed::Feed, icons: icons::Icons,
 }
 
 impl Ui {
     pub fn new(act: Arc<dyn Act>, os: Os) -> Ui {
         let set = act.settings(); let v = act.view();
         Ui { v, os, c: Finish::Black.colors(), finish: Finish::Black, still: false, dark: None, field: Field::new(320), lines: vec![], was: None, now: 0.0, menu: None, tip: None, want: (0, 0.0), shown: 0, hovering: false, question: None, said: None,
-            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), feed: Default::default(), icons: Default::default(), set, act }
+            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), table: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), feed: Default::default(), icons: Default::default(), set, act }
     }
     /// One frame of a window.
     pub fn frame(&mut self, ui: &mut Egui, which: Which) {
@@ -72,6 +72,8 @@ impl Ui {
     fn watched(&self, ctx: &egui::Context) -> bool { ctx.input(|i| { let v = i.viewport(); v.minimized != Some(true) && v.occluded != Some(true) }) }
     fn helper(&self) -> Option<&'static str> { self.act.helpers().first().copied() }
     fn ask_name(&self) -> String { self.helper().map_or("Ask an agent".into(), |h| format!("Ask {h}")) }
+    /// "Fine" on its own would hide that someone is waiting. Trouble with the computer, and apps on hold, still come first.
+    fn headline(&self) -> String { let n = crate::insight::needs(&self.feed.live).len(); if n > 0 && self.v.level == Level::Fine && !self.v.apps.iter().any(|a| a.paused) { crate::insight::waiting(n) } else { self.v.headline.clone() } }
     fn say(&mut self, d: Done) { if !d.message.is_empty() && !d.ok { self.said = Some((d.message, self.now)) } }
     fn app(&self, n: &str) -> Option<&AppView> { self.v.apps.iter().find(|a| a.name == n) }
     pub fn moving(&self) -> bool { self.set.movement && !self.still }
@@ -95,7 +97,7 @@ impl Ui {
             Do::At(t) => { self.console.at = Some(t); self.console.playing = None } Do::Replay(t) => self.replay(Some(t)),
             Do::CopyMoment(t) => ctx.copy_text(self.moment(t)), Do::OpenReport(i) => { self.console.report = i; self.console.raw = false; self.console.snapped = None; self.console.crashes = true; self.next = Some(Which::Console(Tab::History)) }
             Do::CopyReport(f) => ctx.copy_text(self.act.report_text(&f).unwrap_or_default()), Do::Follow(n) => self.console.follow = if self.console.follow.as_ref() == Some(&n) { None } else { Some(n) },
-            Do::Open(w) => self.next = Some(w), Do::Feedback(w) => self.tell = Some(w), Do::Snooze => self.act.snooze(if self.v.snoozed_until > self.v.time { 0 } else { 60 }), Do::Version => self.act.open_new_version(),
+            Do::Open(w) => self.next = Some(w), Do::Feedback(w) => self.tell = Some(w), Do::Snooze => self.act.snooze(if self.v.snoozed_until > self.v.time { 0 } else { 60 }), Do::Version => self.act.open_new_version(), Do::CheckVersion => self.act.check_version(),
             Do::Quit => { if self.act.held().is_empty() { self.act.quit(); self.close = true } else { self.panel.leaving = true } }
             Do::ReallyQuit => { self.act.quit(); self.close = true } Do::Stay => self.panel.leaving = false,
         }

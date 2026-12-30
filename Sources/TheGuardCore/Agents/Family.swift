@@ -70,8 +70,9 @@ public struct Family: Equatable, Sendable {
 /// changes its process group or is handed to launchd still counts, as long as what started it was seen. macOS says when any member of a family
 /// starts something, so a go-between is usually seen even if it lives under a millisecond.
 /// **What can be missed.** A go-between so brief that it was gone before we looked (about 1 in 200 when tested), something an agent asks macOS to start for it
-/// (`open`, `launchctl`, a job in Docker), and what was running and already orphaned before the agent first spoke to TheGuard.
+/// (`open`, `launchctl`), and what was running and already orphaned before the agent first spoke to TheGuard.
 /// Programs of another user can be counted but not measured. All of it still counts as memory in use, so it can never be given away twice.
+/// Containers aren't children of whoever asked for them. `Started` works out whose they are.
 public final class Families: @unchecked Sendable {
     private let lock = NSLock()
     // Surviving helpers are observations only. Never put them back in roots or grant control.

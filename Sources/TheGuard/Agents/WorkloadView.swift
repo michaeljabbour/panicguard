@@ -9,6 +9,11 @@ struct Workload: Equatable {
         let table = Processes.snapshot(cpu: false), all = Machine.running(table), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map { (pid: $0.pid, name: $0.name) }
         return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns), ports: Machine.ports())
     }
+    /// What runs in containers, for the Computer page.
+    static func engines(roots: [(pid: Int32, name: String, by: Int)]) -> [ContainerEngine] {
+        let table = Processes.snapshot(cpu: false), homes = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.compactMap { s in Machine.folder(s.pid).map { (folder: $0, name: s.name) } }
+        return ContainerEngine.held(ContainerEngine.look(), Processes.usage(table)).map { e in var e = e; e.beside(homes, home: NSHomeDirectory()); return e }
+    }
     static let sample = Workload(
         trees: [WorkerTree(pid: 812, name: "theguard · Claude", ownMB: 640, kinds: [.init(name: "swift-frontend", count: 8, mb: 3900), .init(name: "node", count: 3, mb: 420)], grewMB: 1800), WorkerTree(pid: 990, name: "site · Codex", ownMB: 380, kinds: [.init(name: "node", count: 5, mb: 1200)], grewMB: 40)],
         tools: [ToolServer(name: "@playwright/mcp", copies: 3, mb: 720, spareMB: 480, users: ["notes · Amplifier", "site · Codex", "theguard · Claude"]), ToolServer(name: "github-mcp-server", copies: 1, mb: 60, spareMB: 0, users: ["theguard · Claude"])],
@@ -23,17 +28,15 @@ struct WorkloadView: View {
     @State private var looked = false
     @State private var seen = false
     @StateObject private var disk = DiskUse()
-    @State private var checked: (at: Date, rows: [Conditions.Row])?
-    @State private var checking = false
     @Environment(\.palette) private var p
 
-    init(watch: Watch) { self.watch = watch; if watch.demo { _now = State(initialValue: .sample); _looked = State(initialValue: true); _checked = State(initialValue: (Date(), Conditions.sample.rows)) } }
+    init(watch: Watch) { self.watch = watch; if watch.demo { _now = State(initialValue: .sample); _looked = State(initialValue: true) } }
 
     var body: some View {
         ScrollView {
             HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 18) { workers; Divider(); shared; Divider(); servers }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space; Divider(); computer }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 40).padding(.vertical, 20)
         }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
             guard !watch.demo else { return }
@@ -100,7 +103,7 @@ struct WorkloadView: View {
     @ViewBuilder private var space: some View {
         let places = watch.demo ? DiskUse.sample : disk.places
         HStack { Text("Disk use").partHeading(); Spacer(); Button(disk.busy ? "Measuring…" : places.isEmpty ? "Measure" : "Measure again") { disk.measure(watch) }.buttonStyle(PillButton()).disabled(disk.busy || watch.demo) }
-        if places.isEmpty { quiet("Measures build output, caches, logs, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.") }
+        if places.isEmpty { quiet("Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.") }
         ForEach(places.prefix(12)) { d in
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) { Text(d.name).lineLimit(1).truncationMode(.middle); quiet("\(d.kind.rawValue). \(d.words(Int((disk.at ?? Date()).timeIntervalSince1970)))") }
@@ -109,19 +112,6 @@ struct WorkloadView: View {
         }
         if let at = disk.at { quiet("Measured \(when(at)). TheGuard never deletes any of it.") }
     }
-    @ViewBuilder private var computer: some View {
-        HStack { Text("This computer").partHeading(); Spacer(); Button(checking ? "Checking…" : checked == nil ? "Check" : "Check again") { check() }.buttonStyle(PillButton()).disabled(checking || watch.demo) }
-        if let c = checked {
-            ForEach(c.rows) { r in
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack { Text(r.name).fontWeight(r.matters ? .medium : .regular); Spacer(minLength: 8); Text(r.is).foregroundStyle(p.quiet).monospacedDigit() }
-                    if !r.why.isEmpty { Text(r.why).font(.system(size: 12)).foregroundStyle(r.matters ? p.heavy : p.quiet).fixedSize(horizontal: false, vertical: true) }
-                }.accessibilityElement(children: .combine)
-            }
-            quiet("Checked \(when(c.at)). It is forgotten when you close this page.")
-        } else { quiet("Looks for what can slow agents or stop them: battery power, limits on processors, low disk space, a virtual machine and a proxy. It runs only when you press the button. Nothing is saved or sent, and nothing that identifies you or this computer is read.") }
-    }
-    private func check() { checking = true; Task { let r = await Task.detached(priority: .utility) { Conditions.look().rows }.value; checked = (Date(), r); checking = false } }
 }
 
 /// The sizes of a few folders, measured when someone asks. Names and sizes are kept, so the next time can say what grew.
@@ -130,7 +120,7 @@ struct WorkloadView: View {
     @Published private(set) var busy = false
     @Published private(set) var at: Date?
     private struct Saved: Codable { var at: Int, places: [DiskPlace] }
-    static let sample = [DiskPlace(name: "Xcode build output", kind: .build, mb: 38_400, was: 31_200, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "theguard · target", kind: .build, mb: 6100, was: 5900, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "fix-menu · worktree of theguard", kind: .tree, mb: 2300), DiskPlace(name: "npm cache", kind: .cache, mb: 1900)]
+    static let sample = [DiskPlace(name: "Docker images", kind: .container, mb: 145_000, was: 131_000, since: Int(Date().timeIntervalSince1970) - 90_000, note: "112 GB in images no container uses"), DiskPlace(name: "Xcode build output", kind: .build, mb: 38_400, was: 31_200, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "theguard · target", kind: .build, mb: 6100, was: 5900, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "fix-menu · worktree of theguard", kind: .tree, mb: 2300), DiskPlace(name: "npm cache", kind: .cache, mb: 1900)]
     private func file(_ f: URL) -> URL { f.appendingPathComponent("disk.json") }
     func recall(_ f: URL) { if places.isEmpty, let d = try? Data(contentsOf: file(f)), let s = try? JSONDecoder().decode(Saved.self, from: d) { places = s.places; at = Date(timeIntervalSince1970: Double(s.at)) } }
     func measure(_ w: Watch) {
@@ -138,7 +128,7 @@ struct WorkloadView: View {
         Task {
             let new = await Task.detached(priority: .utility) {
                 let table = Processes.snapshot(cpu: false), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map(\.pid)
-                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))), old, at: was)
+                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))) + ContainerEngine.space(), old, at: was)
             }.value
             places = new; at = Date(); busy = false
             if let d = try? JSONEncoder().encode(Saved(at: Int(Date().timeIntervalSince1970), places: new)) { try? d.write(to: to, options: .atomic); chmod(to.path, 0o600) }

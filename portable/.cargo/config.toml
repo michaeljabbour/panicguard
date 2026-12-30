@@ -1,0 +1,5 @@
+# Puts Microsoft's C++ runtime inside the program. Without it, Windows refuses to start the program on a PC that never installed that runtime.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

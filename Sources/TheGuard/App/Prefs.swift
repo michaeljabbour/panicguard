@@ -5,7 +5,7 @@ enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
         d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "updates": true, "privacy": "first", "protected": [String](),
-                             "finish": "system", "movement": true, "lineSound": false, "stringSound": "harp", "voice": "marshall", "grouped": true, "agentsShare": true, "keepFree": 0, "turnOrder": "bid", "neverBid": [String]()])
+                             "finish": "system", "movement": true, "lineSound": false, "stringSound": "harp", "voice": "marshall", "grouped": true, "agentsShare": true, "shareAdvice": true, "adjustBids": true, "checkComputer": true, "keepFree": 0, "turnOrder": "bid", "neverBid": [String]()])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
@@ -26,6 +26,9 @@ enum Prefs {
     static var keepFree: Int { d.integer(forKey: "keepFree") }           // percent; 0 is automatic
     static var turnOrder: String { d.string(forKey: "turnOrder") ?? "bid" }
     static var neverBid: [String] { get { d.stringArray(forKey: "neverBid") ?? [] } set { d.set(newValue, forKey: "neverBid") } }
+    static var checkComputer: Bool { d.bool(forKey: "checkComputer") }
+    /// Whether the person was asked about connecting the AI tools found here. They are asked once.
+    static var toolsOffered: Bool { get { d.bool(forKey: "toolsOffered") } set { d.set(newValue, forKey: "toolsOffered") } }
     static var captureCheck: Bool { d.bool(forKey: "captureCheck") }
     static var protected: [String] {
         get { d.stringArray(forKey: "protected") ?? [] }

@@ -23,7 +23,7 @@ If a program is still paused or the recovery record cannot be checked, TheGuard 
 |---|---|---|
 | How an app is paused | Every process of it is suspended | Every process of it is stopped with a signal |
 | Who used the camera or microphone | From Windows' own record, including while TheGuard was closed | Only while TheGuard is looking |
-| Who recorded the screen | Yes, for apps Windows records | Not yet |
+| Who recorded the screen | Yes, for apps Windows records | Not yet. The time record says so in its Screen row |
 | Graphics use, heat | Not yet | On most hardware |
 | Sound | Built in | Needs `pw-play`, `paplay` or `aplay`. Without one it stays quiet |
 | Crash reports | Listed, not explained | Listed, not explained |
@@ -45,7 +45,8 @@ src/
   privacy.rs    Who is using the camera, microphone or screen; today.rs keeps the day's list
   claims.rs     Who holds what; turns.rs decides who is next, family.rs who belongs to whom
   run.rs        --claim, --renew and --release: a command run under a claim
-  check.rs      What about this computer can slow agents, when a person asks
+  check.rs      What this computer is made of, and what about it can slow agents
+  tools.rs      The AI tools here, and connecting them with ../scripts/connect-agents.py
   rubric.rs     What counts as trouble, read from rubric.json
   drill.rs      Every known way round the rules, tried with real programs
   line.rs       The private line agents and the command line use

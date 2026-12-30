@@ -18,7 +18,14 @@ pub fn newer(a: &str, b: &str) -> bool {
 }
 #[cfg(test)]
 mod tests {
-    use super::newer;
+    use super::{newer, top};
+    #[test]
+    fn the_answer_starts_after_every_head() {
+        let two = b"HTTP/1.1 200 OK\r\n\r\nHTTP/2 200\r\ndate: x\r\n\r\n{\"a\":1}";
+        assert_eq!(top(two).1, b"{\"a\":1}");
+        assert_eq!(top(b"{}"), (&b""[..], &b"{}"[..]));
+        assert!(top(b"HTTP/2 200\r\ncut").1.is_empty());
+    }
     #[test]
     fn versions() {
         assert!(
@@ -69,6 +76,8 @@ fn download(url: &str, max: u64) -> Option<Vec<u8>> {
             "-fsSL",
             "-A",
             "TheGuard",
+            "-D",
+            if url == API { "-" } else if cfg!(windows) { "NUL" } else { "/dev/null" },
             "--max-filesize",
             &max.to_string(),
             "-m",
@@ -79,7 +88,24 @@ fn download(url: &str, max: u64) -> Option<Vec<u8>> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
-    (out.status.success() && out.stdout.len() as u64 <= max).then_some(out.stdout)
+    let mut body = out.stdout;
+    if url == API {
+        let (head, rest) = top(&body);
+        crate::check::hear(&String::from_utf8_lossy(head));
+        body = rest.to_vec();
+    }
+    (out.status.success() && body.len() as u64 <= max).then_some(body)
+}
+/// What the servers said before the answer itself, a proxy's and each redirect's included, and then the answer.
+fn top(all: &[u8]) -> (&[u8], &[u8]) {
+    let mut at = 0;
+    while all[at..].starts_with(b"HTTP/") {
+        match all[at..].windows(4).position(|w| w == b"\r\n\r\n") {
+            Some(n) => at += n + 4,
+            None => at = all.len(),
+        }
+    }
+    all.split_at(at)
 }
 fn latest() -> Option<serde_json::Value> {
     serde_json::from_slice(&download(API, 2_000_000)?).ok()
@@ -94,8 +120,38 @@ fn version(v: &serde_json::Value) -> Option<&str> {
         && newer(t, env!("CARGO_PKG_VERSION")))
     .then_some(t)
 }
-pub fn check() -> Option<String> {
-    Some(version(&latest()?)?.to_owned())
+/// What looking for a new version found. Not reaching GitHub isn't the same as having the latest.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Newer(String),
+    Current,
+    Unknown,
+}
+fn answer(v: Option<serde_json::Value>) -> Answer {
+    match v {
+        Some(v) if v["tag_name"].is_string() => {
+            version(&v).map_or(Answer::Current, |n| Answer::Newer(n.into()))
+        }
+        _ => Answer::Unknown,
+    }
+}
+pub fn ask() -> Answer {
+    answer(latest())
+}
+fn check() -> Option<String> {
+    match ask() {
+        Answer::Newer(v) => Some(v),
+        _ => None,
+    }
+}
+/// Whether this is the first start of a newer version, and from now on it isn't. `known`: TheGuard ran here before. Versions before 0.6.3 didn't write theirs down.
+pub fn arrived(path: &std::path::Path, known: bool) -> bool {
+    let mine = env!("CARGO_PKG_VERSION");
+    let ran = fs::read_to_string(path).ok();
+    if ran.as_deref() != Some(mine) {
+        let _ = fs::write(path, mine);
+    }
+    ran.map_or(known, |r| newer(mine, r.trim()))
 }
 
 /// Where the agent scripts are, if this program sits in an unpacked download. A copy of the repository looks after its own.
@@ -403,6 +459,26 @@ pub fn scheduled(path: PathBuf, now: u64) -> Option<String> {
     fresh
 }
 
+#[test]
+fn an_answer_says_what_it_knows() {
+    let v = |t: &str| Some(serde_json::json!({"tag_name": t, "draft": false, "prerelease": false}));
+    assert_eq!(answer(v("v99.0.0")), Answer::Newer("99.0.0".into()));
+    assert_eq!(answer(v("v0.0.1")), Answer::Current);
+    assert_eq!(answer(None), Answer::Unknown);
+    assert_eq!(answer(Some(serde_json::json!({"message": "rate limited"}))), Answer::Unknown);
+}
+#[test]
+fn a_new_version_says_so_once() {
+    let p = std::env::temp_dir().join(format!("theguard-ran-{}", std::process::id()));
+    let _ = fs::remove_file(&p);
+    assert!(!arrived(&p, false), "someone new has updated nothing");
+    assert!(!arrived(&p, true), "and it is written down");
+    fs::write(&p, "0.0.1").unwrap();
+    assert!(arrived(&p, true) && !arrived(&p, true));
+    fs::write(&p, "99.0.0").unwrap();
+    assert!(!arrived(&p, true), "going back isn't an update");
+    fs::remove_file(&p).unwrap();
+}
 #[test]
 fn daily_cache_survives_restart() {
     let path = std::env::temp_dir().join(format!("theguard-check-{}.json",std::process::id()));

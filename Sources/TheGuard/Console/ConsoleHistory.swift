@@ -20,7 +20,7 @@ struct HistorySummary: View {
     @Environment(\.palette) private var p
     private var span: String { switch model.period { case .hour: return "In the last hour"; case .day: return "In the last day"; case .three: return "In the last three days"; case .week: return "In the last week" } }
     var body: some View {
-        let crashes = model.reports.filter { ($0.kind == .macCrash || $0.kind == .appCrash) && model.range.contains(ConsoleModel.time($0)) }.count
+        let crashes = model.reports.filter { $0.kind.crashed && model.range.contains(ConsoleModel.time($0)) }.count
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(span).font(.system(size: 30, weight: .light)).tracking(-0.6).accessibilityAddTraits(.isHeader)

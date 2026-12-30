@@ -35,8 +35,10 @@ def installed():
     """The Mac app, or the program this script was unpacked with, or the one on PATH."""
     if sys.platform == "darwin":
         return HOME / "Applications/TheGuard.app/Contents/MacOS/TheGuard"
-    beside = Path(__file__).resolve().parents[1] / "theguard"
-    return beside if beside.is_file() else shutil.which("theguard")
+    # The app hands this script over on standard input, where there is no file to sit beside.
+    here = globals().get("__file__")
+    beside = Path(here).resolve().parents[1] / "theguard" if here and here != "<stdin>" else None
+    return beside if beside and beside.is_file() else shutil.which("theguard")
 
 
 def unique_object(pairs):

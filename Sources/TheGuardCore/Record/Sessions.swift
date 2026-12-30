@@ -84,7 +84,7 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
     public var memory: String { mb.map { Words.size(UInt64($0) << 20) } ?? "Memory unknown" }
     public var shared: String { o.map { "shared with \($0) more" } ?? "" }
     /// 950, 130K, 2.1M
-    static func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 999_500 ? "\(Int((Double(n) / 1000).rounded()))K" : String(format: "%.1fM", Double(n) / 1_000_000) }
+    public static func short(_ n: Int) -> String { n < 1000 ? "\(n)" : n < 999_500 ? "\(Int((Double(n) / 1000).rounded()))K" : String(format: "%.1fM", Double(n) / 1_000_000) }
 }
 
 /// How far one subscription limit was used at one moment.

@@ -15,7 +15,7 @@ fn folder(n: &str) -> Home { let d = std::env::temp_dir().join(format!("th-{n}-{
 fn put(d: &Path, f: &str, v: &str) { let t = d.join("t.new"); std::fs::write(&t, v).unwrap(); std::fs::rename(t, d.join(f)).unwrap() }      // never half written
 fn tg(d: &Path, a: &[&str]) -> Command { let mut c = Command::new(TG); c.args(a).env("THEGUARD_FOLDER", d.join("kept")).env("THEGUARD_QUIET", "1").stderr(Stdio::null()); c }
 fn guard(d: &Path, set: Value, more: &[(&str, &str)]) -> Kid {
-    std::fs::create_dir_all(d.join("kept")).unwrap(); assert!(tg(d, &["--set", &set.to_string()]).status().unwrap().success());
+    std::fs::create_dir_all(d.join("kept")).unwrap(); if !d.join("kept/ran-version").exists() { put(&d.join("kept"), "ran-version", env!("CARGO_PKG_VERSION")) } assert!(tg(d, &["--set", &set.to_string()]).status().unwrap().success());
     let mut c = tg(d, &["--guard"]); c.env("TG_STRAIN", d.join("free")).env("TG_SLOW_DISK", d.join("slow")).env("TG_SAID", d.join("said")).envs(more.iter().copied()); let g = Kid(c.stdout(Stdio::null()).spawn().unwrap()); assert!(within(10, || !line(d, json!({"call": "agents"})).is_null()), "the guard should answer"); g
 }
 fn line(d: &Path, q: Value) -> Value { serde_json::from_slice(&tg(d, &["--line", &q.to_string()]).output().unwrap().stdout).unwrap_or_default() }
@@ -180,3 +180,7 @@ fn parts_heard(d: &std::path::Path) -> Vec<String> { read(d, "heard").lines().ma
     assert!(within(35, || !notice(&d, "memory").is_null())); let n = notice(&d, "memory"); assert_eq!((n["sort"].as_str(), n["app"].as_str()), (Some("Fast"), Some(name.as_str())), "{n}"); press(&d, "memory", "pause"); assert!(within(3, || app.still())); assert!(notice(&d, "memory").is_null());
 }
 #[test] fn a_warning_leaves_when_it_is_no_longer_true() { let _one = alone(); let d = folder("low"); let _g = guard(&d, json!({"autoPause": false}), &[("TG_ONLY", "nothing"), ("TG_NOTICES", "1")]); put(&d, "free", "1200"); assert!(within(35, || !notice(&d, "memory").is_null())); assert_eq!(notice(&d, "memory")["sort"], "Low"); put(&d, "free", "9000"); assert!(within(12, || notice(&d, "memory").is_null())); }
+#[test] fn after_an_update_it_says_which_version_this_is_once() {
+    let _one = alone(); let d = folder("updated"); std::fs::create_dir_all(d.join("kept")).unwrap(); put(&d.join("kept"), "ran-version", "0.0.1"); let g = guard(&d, json!({"autoPause": false}), &[("TG_NOTICES", "1")]);
+    assert!(within(5, || notice(&d, "updated")["title"] == concat!("TheGuard is now version ", env!("CARGO_PKG_VERSION")))); drop(g); let _g = guard(&d, json!({"autoPause": false}), &[("TG_NOTICES", "1")]); ms(500); assert!(notice(&d, "updated").is_null(), "{}", notice(&d, "updated"));
+}

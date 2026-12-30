@@ -21,6 +21,7 @@ public enum Updates {
     public static func check(_ mine: String) async -> Answer {
         let c = URLSessionConfiguration.ephemeral; c.timeoutIntervalForRequest = 15; c.httpAdditionalHeaders = ["User-Agent": "TheGuard", "Accept": "application/vnd.github+json"]; c.httpCookieStorage = nil
         guard let (d, r) = try? await URLSession(configuration: c).data(from: source), let h = r as? HTTPURLResponse else { return .unknown }
+        Clock.hear(h.value(forHTTPHeaderField: "Date"))
         if h.statusCode == 404 { return .current }           // nothing has been released yet
         guard h.statusCode == 200, let v = version(in: d) else { return .unknown }
         return isNewer(v, than: mine) ? .newer(v) : .current

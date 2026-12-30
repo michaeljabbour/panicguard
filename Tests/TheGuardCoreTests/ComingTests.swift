@@ -53,6 +53,10 @@ final class ComingTests: XCTestCase {
         XCTAssertTrue(NewVersion.tell("0.5", told: nil, upFor: 900, quiet: true)); XCTAssertTrue(NewVersion.tell("0.6", told: "0.5", upFor: 900, quiet: true))
         XCTAssertFalse(NewVersion.tell("0.5", told: "0.5", upFor: 900, quiet: true)); XCTAssertFalse(NewVersion.tell("0.5", told: nil, upFor: 30, quiet: true)); XCTAssertFalse(NewVersion.tell("0.5", told: nil, upFor: 900, quiet: false))
     }
+    func testAnUpdateSaysWhichVersionThisIsOnce() {
+        XCTAssertTrue(NewVersion.updated(ran: "0.6.2", mine: "0.6.3", known: true)); XCTAssertTrue(NewVersion.updated(ran: nil, mine: "0.6.3", known: true))
+        XCTAssertFalse(NewVersion.updated(ran: "0.6.3", mine: "0.6.3", known: true)); XCTAssertFalse(NewVersion.updated(ran: nil, mine: "0.6.3", known: false)); XCTAssertFalse(NewVersion.updated(ran: "0.7.0", mine: "0.6.3", known: true))
+    }
     // MARK: the mark
     func testEveryStateHasItsOwnShape() {
         let w = 44, h = 31

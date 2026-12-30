@@ -26,6 +26,7 @@ public struct AgentTurn: Identifiable, Equatable, Sendable {
     public var startsIn = 0, lasts = 0                   // seconds from now, and for how long
     public var bid = 0, behind: String?, tools: [String] = [], first = false, mayBid = true
     public var load: Double?                             // measured now, percent of the processor or graphics, whichever is more. Nil draws a gentle line
+    public var paid = 0, waited = 0, seat: UInt64 = 0    // points it paid for its turn, seconds it has been waiting for one, and whose it is
     public var because = ""                              // one or two sentences: why it is running or waiting
     public init(id: UInt32, agent: String, why: String, mb: Int, state: State, startsIn: Int = 0, lasts: Int = 0, bid: Int = 0, behind: String? = nil, because: String = "") {
         self.id = id; self.agent = agent; self.why = why; self.mb = mb; self.state = state; self.startsIn = startsIn; self.lasts = lasts; self.bid = bid; self.behind = behind; self.because = because
@@ -44,6 +45,7 @@ public struct SignalNote: Identifiable, Equatable, Sendable {
 public struct AgentsState: Equatable, Sendable {
     public var sharing = true, roomMB = 0, keptFreeMB = 0
     public var turns: [AgentTurn] = [], decisions: [AgentDecision] = [], signals: [SignalNote] = [], more = 0, settled = 0      // `more`: signals not shown. `settled`: small ones today
+    public var byBid = true, seats: [AgentSeat] = []    // whether bids count, and who is there, in the order they came
     public var overlaps: [SharedFiles] = []             // agents on the same files now
     public var rubric: Rubric?, week = Trial()
     public init() {}

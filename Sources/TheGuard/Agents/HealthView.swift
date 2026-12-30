@@ -62,22 +62,22 @@ struct HealthRow: Decodable, Identifiable, Equatable {
     func detail(_ now: Int) -> String {
         var bits = ["Updated \(age(max(0, now - max(0, seen)))) ago"]
         if state != "unknown", !["Ollama", "llama.cpp"].contains(source) { bits.append("Progress \(age(max(0, now - max(0, progress)))) ago") }
-        if let used, window == nil { bits.append("\(used) input tokens · window unknown") }
+        if let used, window == nil { bits.append("\(SessionNote.short(used)) input tokens · window unknown") }
         if let window {
-            if let used, percent == nil, context(now) != nil { bits.append("\(used) / \(window) input tokens · \(max(0, window - max(0, used))) remaining") }
-            else { bits.append("Window \(window)") }
+            if let used, percent == nil, context(now) != nil { bits.append("\(SessionNote.short(used)) of \(SessionNote.short(window)) input tokens · \(SessionNote.short(max(0, window - max(0, used)))) remaining") }
+            else { bits.append("Window \(SessionNote.short(window)) tokens") }
         }
         if let growth { bits.append(String(format: "%+.0f tokens/min", growth)) }
         if let compactions {
             let recent = compact_times?.filter { $0 > now - 3600 }.count ?? 0
             bits.append("\(compactions) compactions · \(recent) in the last hour")
         }
-        if let since_success { bits.append("\(since_success) tokens since progress") }
+        if let since_success { bits.append("\(SessionNote.short(since_success)) tokens since progress") }
         if let reloads { bits.append("\(reloads) reloads") }
         if let failures, failures > 0 { bits.append("\(failures) failures/retries") }
-        if let tokens { bits.append("\(tokens) cumulative \(source == "Claude" ? "input " : "")tokens") }
-        if let output { bits.append("\(output) output tokens") }
-        if let cached { bits.append("\(cached) cached") }
+        if let tokens { bits.append("\(SessionNote.short(tokens)) cumulative \(source == "Claude" ? "input " : "")tokens") }
+        if let output { bits.append("\(SessionNote.short(output)) output tokens") }
+        if let cached { bits.append("\(SessionNote.short(cached)) cached") }
         if let cost { bits.append(String(format: "$%.2f estimated", cost)) }
         if ["unloaded", "unavailable"].contains(state) { return bits.joined(separator: " · ") }
         if let bytes { bits.append("\(bytes >> 20) MB resident") }

@@ -68,6 +68,12 @@ private struct Goodbye: View {
 @MainActor final class Newer {
     private let watch: Watch, store: UserDefaults, began: Date
     init(_ w: Watch, _ s: UserDefaults, began: Date = Date()) { watch = w; store = s; self.began = began }
+    /// The first start after an update says which version this is now.
+    func arrived(known: Bool) {
+        let ran = store.string(forKey: "ranVersion"); if ran != Watch.version { store.set(Watch.version, forKey: "ranVersion") }
+        guard NewVersion.updated(ran: ran, mine: Watch.version, known: known) else { return }
+        watch.show(.updated, Words.updated(Watch.version), silent: true)
+    }
     func look() {
         guard let v = watch.newer, v != store.string(forKey: "toldVersion") else { return }
         let quiet = watch.level == .calm && watch.alerts.isEmpty && watch.paused.isEmpty && (watch.snoozedUntil ?? .distantPast) < Date()

@@ -4,19 +4,20 @@ use std::{collections::BTreeMap, path::Path, time::{Duration, SystemTime, UNIX_E
 
 pub fn recent(days: u64) -> Vec<Value> {
     let since = SystemTime::now().checked_sub(Duration::from_secs(days * 86_400)).unwrap_or(UNIX_EPOCH);
-    let mut met = std::collections::HashSet::new(); let mut g: BTreeMap<(bool, String), (u32, u64, String)> = BTreeMap::new();
+    let mut met = std::collections::HashSet::new(); let mut g: BTreeMap<(bool, String), Vec<(u64, String)>> = BTreeMap::new();
     for d in folders().into_iter().chain([kept()]) {
         for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
             #[cfg(unix)] if e.metadata().is_ok_and(|m| { use std::os::unix::fs::MetadataExt; m.uid() != unsafe { libc::getuid() } && m.uid() != 0 }) { continue }      // someone else's
             let Some(t) = e.metadata().ok().and_then(|m| m.modified().ok()).filter(|t| *t >= since) else { continue };
             let f = e.file_name().to_string_lossy().into_owned(); let Some((sys, app)) = read(&f) else { continue }; if !met.insert(f.clone()) { continue }      // the copy TheGuard kept
             let at = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-            let x = g.entry((sys, app)).or_insert((0, 0, String::new())); x.0 += 1; if at >= x.1 { x.1 = at; x.2 = f }
+            g.entry((sys, app)).or_default().push((at, f))
         }
     }
-    g.into_iter().rev().map(|((sys, app), (n, at, f))| json!({"matters": true, "app": app, "times": n, "latest": at, "file": f,
+    g.into_iter().rev().map(|((sys, app), mut v)| { v.sort_by(|a, b| b.cmp(a)); json!({"matters": true, "app": app, "times": v.len(), "latest": v[0].0, "file": v[0].1,
+        "each": v.iter().map(|(at, f)| json!({"at": at, "file": f})).collect::<Vec<_>>(),
         "title": if sys { "Your computer crashed".into() } else { format!("{app} crashed") },
-        "explanation": if sys { "The system itself failed and restarted. If it keeps happening, install updates and check the hardware.".into() } else { format!("Only {app} was affected, not your computer.") }})).collect()
+        "explanation": if sys { "The system itself failed and restarted. If it keeps happening, install updates and check the hardware.".into() } else { format!("Only {app} was affected, not your computer.") }}) }).collect()
 }
 fn folders() -> Vec<std::path::PathBuf> {
     if cfg!(windows) {
@@ -33,7 +34,7 @@ pub fn keep(k: &mut crate::keep::Keep) {
 }
 /// The start of one report's own text. Only a plain name is accepted, so nothing else can be opened with it.
 pub fn text(f: &str) -> Option<String> { if f.contains(['/', '\\']) || f.starts_with('.') { return None } std::fs::read(kept().join(f)).ok().map(|b| String::from_utf8_lossy(&b).into_owned()) }
-pub fn views(v: &[Value]) -> Vec<crate::state::Report> { let t = |v: &Value| v.as_str().unwrap_or("").to_string(); v.iter().map(|r| crate::state::Report { title: t(&r["title"]), explanation: t(&r["explanation"]), app: t(&r["app"]), times: r["times"].as_u64().unwrap_or(1), latest: r["latest"].as_u64().unwrap_or(0), system: r["title"] == "Your computer crashed", file: t(&r["file"]) }).collect() }
+pub fn views(v: &[Value]) -> Vec<crate::state::Report> { let t = |v: &Value| v.as_str().unwrap_or("").to_string(); v.iter().map(|r| crate::state::Report { title: t(&r["title"]), explanation: t(&r["explanation"]), app: t(&r["app"]), times: r["times"].as_u64().unwrap_or(1), latest: r["latest"].as_u64().unwrap_or(0), system: r["title"] == "Your computer crashed", file: t(&r["file"]), each: r["each"].as_array().into_iter().flatten().map(|s| crate::state::Seen { at: s["at"].as_u64().unwrap_or(0), file: t(&s["file"]) }).collect() }).collect() }
 /// The name of the file says enough: whether it was the system, and which app.
 fn read(f: &str) -> Option<(bool, String)> {
     let mine = || "The system".to_string();

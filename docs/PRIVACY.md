@@ -8,7 +8,7 @@ The optional collector stores numerical balances, usage amounts, provider and lo
 
 The file picker passes the selected JSON report to the local collector. Importing a file does not turn on remote checks. Refresh uses the provider’s installed CLI with its existing authentication. The CLI may contact its service and keep its own logs. Automatic refresh is opt-in per provider on every system, at most once every 30 minutes, independent of GitHub release checks. Claude status line and forwarded reports require no extra provider requests from TheGuard.
 
-Connected clients get coarse quota and reset information only if you enable advice and agent sharing. The optional Antigravity rule is a separate plain text file in the client's global rules folder. Recent startup classifications use local macOS diagnostics. The resource-only server can report a repeated failure warning for a requested tool when advice is enabled. It never returns stack traces.
+Connected clients get coarse quota and reset information while quota advice and agent sharing are on. Both start on, and either can be turned off. The optional Antigravity rule is a separate plain text file in the client's global rules folder. Recent startup classifications use local macOS diagnostics. The resource-only server can report a repeated failure warning for a requested tool when advice is enabled. It never returns stack traces.
 
 ## When it uses the internet
 
@@ -38,13 +38,13 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 |---|---|
 | `flight.jsonl` and `flight.*` | About six weeks of readings, the ten biggest apps by name, and what TheGuard did |
 | `crashes` | Its own copy of Mac crash reports, because cleaning apps delete the originals |
-| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen today, are using them now, and have been seen before |
+| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen, and when, for the last seven days; which are using them now; and which have been seen before |
 | `events.json` | Earlier today, and a little before |
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
 | `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Beside them, how much of each subscription limit was used and when it starts again. Two weeks or more with five sessions at ten hours a day |
-| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
+| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches, logs, container engines and local models with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
@@ -72,21 +72,32 @@ An agent can name the files it is changing, to be warned when another agent is o
 
 While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
 
+### Containers
+
+While the **Computer** page is open, when you press **Measure** under **Agents → Workload**, when a container engine is the reason for a memory notice, when you run `--containers`, or every few seconds while an agent has a memory claim or runs `docker`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
+
+- **Shown:** names of containers, projects and images, their state, memory, limits and processor use, and how much the engine keeps on the disk.
+- **Compared, then forgotten:** the folders a container was set up in or uses, to find the agent session in the same folder. They are never shown.
+- **Passed over:** the engine's answer also holds commands, labels, addresses and settings. TheGuard doesn't use them. It never asks for a container's environment, logs or files.
+- **Kept:** nothing, except the sizes in `disk.json` and what a notice said. An engine on another computer is never asked, even if `DOCKER_HOST` names one.
+
 ### This computer
 
-**Check** under Agents → Workload, and the `--check` command, read a few things about this computer that can slow agents down. They run only when you ask. No agent tool offers them, though a program that can run commands as you can run `--check` too.
+The **Computer** page shows what this computer is made of and what about it can slow agents down. TheGuard looks by itself every half minute while its console is open. On Windows and Linux, any open window of TheGuard counts. Turn off **Look by itself** on that page and it looks only when you press **Look again**. Containers are the exception: they are listed whenever the page itself is open. `--check` prints the same. No agent tool offers it, though a program that can run commands as you can run `--check` too.
 
-- **Read:** whether it runs on battery or saves power, how many processors may be used, any memory limit on Linux, free disk space, whether it is a virtual machine where that can be told, and whether a proxy is set.
-- **Never read:** serial numbers or any other identifier, accounts, language or region, installed security software, and how much you type or move the mouse. A proxy's address is never shown or kept.
-- **Kept:** nothing. The result is forgotten when you close the page, and it is never sent.
+- **Checked:** battery and power saving, how many processors may be used, any memory limit on Linux, free disk space, whether it is a virtual machine where that can be told, whether a proxy is set, whether the hosts file sends a known AI provider elsewhere, whether the clock is right, whether an agent runs through Intel translation, and the time since the last restart.
+- **Shown:** model, system version, processor, graphics, memory, heat, and the battery's charge and wear, where the system says.
+- **Never read:** serial numbers or any other identifier, accounts, language or region, installed security software, and how much you type or move the mouse. A proxy's address is never shown or kept. From the hosts file only the names of AI providers are taken, not where they are sent.
+- **The clock** is compared with the time in GitHub's answer to the daily look for a new version. Nothing extra is asked for. With that look turned off, the clock isn't compared.
+- **Kept:** nothing. It stays in memory until TheGuard closes, and it is never sent.
 
 ### Resource registration
 
-TheGuard on Mac checks TheGuard entries when you open **Agents → Setup** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
+While its console is open, TheGuard looks for the AI tools on this computer and whether each has a TheGuard entry, at most every ten minutes. On Mac it also looks when you open **Agents → Setup** or refresh the list. On Windows and Linux this needs Python 3.9 or later. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
 
 After an MCP handshake, the server creates an empty file in the user’s private temporary directory under `theguard-mcp`. Its name contains the process ID, process start time, a recognized client label or “Unknown client”, and the tool scope. The server removes it when input closes. The view checks process identity and clears stale markers after an abrupt exit. These markers are local display hints. They grant no permissions and are excluded from issue reports.
 
-The [MCP helper](AGENTS.md#connect) reads supported client configuration files locally. Applying changes adds the executable path and resource-only command to existing profiles. TheGuard on Mac offers this during first launch and under AI agents. Review and removal operate locally. Client trust and approval settings stay under the client’s control. A connected agent can send resource requests and receive decisions. The resource-only tools exclude app controls and history. A client using a cloud model can pass tool results to its provider.
+The [MCP helper](AGENTS.md#connect) reads supported client configuration files locally. Applying changes adds the executable path and resource-only command to existing profiles. At first launch this is a switch that starts on, and nothing changes before you choose **Start**. If you had TheGuard before, it asks once, naming the tools it found. **No thanks** is remembered. **Computer → AI tools** connects or disconnects each one later. Review and removal operate locally. Client trust and approval settings stay under the client’s control. A connected agent can send resource requests and receive decisions. The resource-only tools exclude app controls and history. A client using a cloud model can pass tool results to its provider.
 
 ### Session reporting on Mac
 

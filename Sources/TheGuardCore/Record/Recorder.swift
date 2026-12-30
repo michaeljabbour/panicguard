@@ -26,6 +26,12 @@ public struct Sample: Codable, Equatable, Sendable {
     public func used(of totalMB: Int = Sample.totalMB) -> Int { u.map { min(100, Int((Double($0) / Double(max(1, totalMB)) * 100).rounded())) } ?? m }
     public var biggest: (name: String, mb: Int)? { a?.max { $0.value < $1.value }.map { ($0.key, $0.value) } }
 }
+/// The readings drawn as lines on the time record.
+public enum Track: CaseIterable, Sendable { case cpu, gpu, memory }
+public extension Sample {
+    /// Where a line takes a color: nearly all of it in use, by the same limits as the slowdowns in History. Pressure is macOS's own word for memory.
+    func strain(_ t: Track) -> Rag { switch t { case .cpu: return c >= 90 ? .amber : .green; case .gpu: return g >= 90 ? .amber : .green; case .memory: return p >= 4 ? .red : m >= 85 || p >= 2 ? .amber : .green } }
+}
 
 /// Remembers the last six weeks or so on this Mac, and nowhere else, so a crash can be explained afterwards.
 public final class Recorder: @unchecked Sendable {     // safe from any thread
