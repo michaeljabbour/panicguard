@@ -61,19 +61,22 @@ fn memory(s: &Value) -> Option<u64> {
     let files = m["stats"]["total_inactive_file"].as_u64().or(m["stats"]["inactive_file"].as_u64()).unwrap_or(0); Some(if files < all { all - files } else { all })
 }
 fn busy(s: &Value) -> Option<u64> { s["cpu_stats"]["cpu_usage"]["total_usage"].as_u64() }
+/// The folders on this computer that a container was set up in or may use.
+fn places(c: &Value) -> Vec<String> {
+    let l = &c["Labels"]; [&l["com.docker.compose.project.working_dir"], &l["devcontainer.local_folder"]].into_iter().chain(c["Mounts"].as_array().into_iter().flatten().filter(|m| m["Type"] == "bind").map(|m| &m["Source"])).filter_map(|v| v.as_str().map(String::from)).collect()
+}
 /// `at` is when a look was taken, in nanoseconds on a clock of our own.
 type Before = HashMap<String, (u64, u64)>;
 fn engine(name: &str, list: &Value, info: &Value, stats: &HashMap<String, (Value, u64)>, before: &Before) -> Engine {
-    let total = info["MemTotal"].as_u64().unwrap_or(0); let rows = list.as_array().map_or(&[][..], |a| a); let text = |v: &Value| v.as_str().map(String::from);
+    let total = info["MemTotal"].as_u64().unwrap_or(0); let rows = list.as_array().map_or(&[][..], |a| a);
     let mut all: Vec<Container> = rows.iter().take(MOST).filter_map(|c| {
         let id = c["Id"].as_str()?; let l = &c["Labels"]; let state = match c["State"].as_str()? { "running" => State::Running, "paused" => State::Paused, "restarting" => State::Restarting, _ => return None };
         let named = clean(c["Names"][0].as_str().unwrap_or("").trim_start_matches('/'), 60); let project = l["com.docker.compose.project"].as_str().map(|p| clean(p, 40)).filter(|p| !p.is_empty());
         let name = l["com.docker.compose.service"].as_str().filter(|_| project.is_some()).map(|s| clean(s, 60)).filter(|s| !s.is_empty()).unwrap_or(if named.is_empty() { clean(id, 12) } else { named });
         let image = clean(c["Image"].as_str().unwrap_or(""), 80); let image = if image.starts_with("sha256:") || image.is_empty() { "an image without a name".into() } else { image.split('@').next().unwrap_or("").to_string() };
-        let mut places: Vec<String> = [text(&l["com.docker.compose.project.working_dir"]), text(&l["devcontainer.local_folder"])].into_iter().flatten().collect(); places.extend(c["Mounts"].as_array().into_iter().flatten().filter(|m| m["Type"] == "bind").filter_map(|m| text(&m["Source"])));
         let s = stats.get(id); let share = s.and_then(|(v, at)| { let (was, then) = before.get(id)?; let now = busy(v)?; (now >= *was && *at > *then).then(|| (now - was) as f64 / (at - then) as f64) }).filter(|c| c.is_finite() && *c <= 4096.0);
         let limit = s.and_then(|(v, _)| v["memory_stats"]["limit"].as_u64()).filter(|l| *l > 0 && (total == 0 || *l < total / 100 * 99));
-        Some(Container { name, project, image, state, sick: c["Status"].as_str().is_some_and(|s| s.contains("(unhealthy)")), bytes: s.filter(|_| state != State::Restarting).and_then(|(v, _)| memory(v)), limit, share, session: None, places })
+        Some(Container { name, project, image, state, sick: c["Status"].as_str().is_some_and(|s| s.contains("(unhealthy)")), bytes: s.filter(|_| state != State::Restarting).and_then(|(v, _)| memory(v)), limit, share, session: None, places: places(c) })
     }).collect();
     all.sort_by(|a, b| (b.matters(), b.bytes, &a.name).cmp(&(a.matters(), a.bytes, &b.name)));
     // Twins of one service are told apart by nothing a person knows, so they keep one name and stand next to each other.
@@ -141,6 +144,12 @@ fn within(most: Duration) -> Vec<Engine> {
         for some in ids.chunks(8) { thread::scope(|s| { let all: Vec<_> = some.iter().map(|id| { let line = &line; s.spawn(move || Some((id.clone(), (get(line, &format!("/containers/{id}/stats?stream=false&one-shot=true"), until)?, clock())))) }).collect(); stats.extend(all.into_iter().filter_map(|t| t.join().ok()?)) }) }
         for (i, (s, at)) in &stats { if let Some(b) = busy(s) { after.insert(i.clone(), (b, *at)); } } Some(engine(&name, &list, &info, &stats, &before))
     }).collect(); *BEFORE.lock().unwrap() = Some(after); v
+}
+/// Every container and when it was made, with what it holds for those that `wanted` picks. Nothing if an engine didn't answer in time.
+pub fn made(mut wanted: impl FnMut(&str, u64, &[String]) -> bool) -> Vec<crate::started::Listed> {
+    let until = Instant::now() + Duration::from_secs(3); let mut v = vec![]; for (_, line) in lines() {
+        let Some(list) = get(&line, LIST, until) else { continue }; for (id, at, c) in list.as_array().into_iter().flatten().filter_map(|c| Some((c["Id"].as_str()?, c["Created"].as_u64()?, c))).filter(|c| c.0.len() <= 80 && c.0.bytes().all(|b| b.is_ascii_alphanumeric())) { v.push((id.to_string(), at, if wanted(id, at, &places(c)) { get(&line, &format!("/containers/{id}/stats?stream=false&one-shot=true"), until).as_ref().and_then(memory).map(|b| b >> 20) } else { None })) }
+    } v
 }
 /// How much each engine keeps on the disk. It adds up every layer, so it can take a minute.
 pub fn space() -> Vec<Place> { lines().iter().filter_map(|(n, l)| Some(disk(n, &get(l, "/system/df", Instant::now() + Duration::from_secs(90))?))).flatten().collect() }

@@ -63,7 +63,7 @@ public final class Agents {
     final class Mark { let id: UInt32; var renewed: Int, at: At; init(_ id: UInt32, _ at: At, _ now: Int) { self.id = id; self.at = at; renewed = now } }
     static let marks = 20
     final class Turn {
-        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false, at = At()
+        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false, at = At(), since = 0
         init(_ c: Claim, raw: Int, why: String, now: Int) { self.c = c; wanted = c.mb; self.raw = raw; self.why = why; renewed = now }
     }
     struct Hold { var by: By, since: Int, what: String? = nil, mb = 0, frozen = false }
@@ -108,9 +108,16 @@ public final class Agents {
     public var known: Set<UInt64> { Set(parties.keys) }
     public func name(_ key: UInt64) -> String? { parties[key]?.id.name }
 
+    /// What is in containers that an agent started.
+    public var boxed: [UInt64: [Started.Box]] = [:]
+    /// What it holds in containers made since its running claims began. Older ones aren't part of the work that was claimed.
+    private func inside(_ p: Party) -> Int { guard let from = p.run.map(\.since).min() else { return 0 }; return (boxed[p.id.id] ?? []).filter { $0.made + 1 >= from }.reduce(0) { $0 + $1.mb } }
+    /// Agents with a running claim, for working out whose a container is.
+    public var claiming: [Started.Claiming] { parties.values.compactMap { p in p.run.map(\.since).min().map { s in Started.Claiming(by: p.id.id, since: s, names: p.run.contains { Started.namesIt($0.c.uses) }) } } }
+    /// Containers count here and nowhere else: a claim they fill isn't set aside twice, and nobody is judged for them.
     var room: Room? {
         guard let used = world?.usedMB else { return nil }
-        return Room(totalMB: totalMB, floorMB: floorMB, othersMB: max(0, used - parties.values.reduce(0) { $0 + min($1.used, $1.claimed) }))
+        return Room(totalMB: totalMB, floorMB: floorMB, othersMB: max(0, used - parties.values.reduce(0) { $0 + min($1.used + inside($1), $1.claimed) }))
     }
     /// What could still be claimed now.
     public var spareMB: Int { max(0, (room?.forAgents ?? 0) - parties.values.reduce(0) { $0 + $1.claimed }) }
@@ -277,7 +284,7 @@ public final class Agents {
             case .wait(let b, let s): t.behind = b; t.about = s
             case .go(let mb, let price):
                 let h = has(t); if p.run.isEmpty, !t.covers { p.before = Dictionary((p.family?.work ?? []).map { ($0.id, $0.bytes) }, uniquingKeysWith: { a, _ in a }) }
-                t.c.mb = max(t.c.leastMB, min(t.wanted, mb + h)); t.running = true; t.stopped = false; t.ends = now + t.c.secs; t.renewed = now; t.price = price; t.behind = nil; t.about = 0; if price > 0 { p.paid.append((now, price)) }; dirty = true
+                t.c.mb = max(t.c.leastMB, min(t.wanted, mb + h)); t.running = true; t.stopped = false; t.since = Int(date().timeIntervalSince1970); t.ends = now + t.c.secs; t.renewed = now; t.price = price; t.behind = nil; t.about = 0; if price > 0 { p.paid.append((now, price)) }; dirty = true
                 let n = p.id.name
                 if price > 0 { decide("\(n) won with \(t.c.bid) \(t.c.bid == 1 ? "point" : "points") and paid \(price).") }
                 else if let x = ahead, let i = place[x], let j = place[id], i < j, let o = find(x)?.0, o !== p { decide("\(n) went ahead of \(o.id.name). It fits without \(o.id.name) waiting any longer.") }
@@ -523,8 +530,8 @@ public final class Agents {
     private func because(_ p: Party, _ t: Turn) -> String {
         if let h = p.hold { return h.by == .person ? "Held by you. Right-click to let it go." : "On hold. " + Self.why(h.by, p, self) }
         if t.running {
-            let left = t.ends - last; if let d = t.told { return "It was asked to go down to \(Words.gb(d.mb))." + (left > 0 ? " It has \(about(left)) left." : "") }
-            return left > 0 ? "It has \(about(left)) left." : "It has taken longer than it said."
+            let b = inside(p), left = t.ends - last, box = b > 0 ? " Containers it started hold \(Words.gb(b))." : ""; if let d = t.told { return "It was asked to go down to \(Words.gb(d.mb))." + (left > 0 ? " It has \(about(left)) left." : "") + box }
+            return (left > 0 ? "It has \(about(left)) left." : "It has taken longer than it said.") + box
         }
         if let b = blocked(p, t) { return b }
         if world?.short == true { return "Memory is short, so nothing new starts." }

@@ -1,6 +1,6 @@
 //! The part that stays running. It looks every few seconds, warns, answers agents, holds the work that has to give way, and pauses the biggest app
 //! when memory is nearly gone. One thread watches, one answers the line, one writes things down, and the main one shows the menu, so a window can take its place.
-use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Stretch, Used, Using, View}, state_file, strain, suspects, today::Today, updates, voice::Cause, Kept, Strain};
+use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Stretch, Used, Using, View}, started::{self, Claiming}, state_file, strain, suspects, today::Today, updates, voice::Cause, Kept, Strain};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap, HashSet, VecDeque}, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, Sender}, Arc, Condvar, Mutex, MutexGuard, TryLockError}, thread, time::{Duration, Instant}};
 
@@ -50,7 +50,7 @@ const WEEK: u64 = 7 * 86_400;
 struct Paused { key: Key, root: Id, name: String, program: String }
 type Job = Box<dyn FnOnce(&Guard) + Send>;
 struct Core {
-    book: Book, fam: Families, callers: family::Callers, rec: Record, set: Settings, rules: Rubric,
+    book: Book, fam: Families, started: started::Started, callers: family::Callers, rec: Record, set: Settings, rules: Rubric,
     helpers: BTreeMap<Key, Vec<(Id, u64)>>, standing: HashMap<Key, HashSet<Id>>, frozen: BTreeMap<Key, Vec<Id>>,      // `standing`: helpers from before this work began, such as its own small servers
     paused: HashMap<String, Paused>, undone: Vec<(String, String, u64)>,                                              // apps agents paused, and those the person let go again
     settled: Vec<Minute>, week: Trial, outside: Vec<String>, snooze: u64,
@@ -93,7 +93,7 @@ pub fn start() -> Option<Arc<Guard>> {
     }
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
-    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], stretches: Arc::default(), lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, asked: None, ask: false, minute: 0, at: 0, limits: (0, vec![]), sessions: true };
+    let core = Core { book, fam: Families::default(), started: Default::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], stretches: Arc::default(), lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, asked: None, ask: false, minute: 0, at: 0, limits: (0, vec![]), sessions: true };
     let g = Arc::new(Guard { core: Mutex::new(core), disk: Mutex::new(k), jobs: Mutex::new(None), fronts: Mutex::default(), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None), scribe: Mutex::new(None) });
     desk::say_from_a_thread(); let (tx, rx) = channel::<Job>(); let me = g.clone(); if let Ok(h) = thread::Builder::new().name("scribe".into()).spawn(move || for job in rx { job(&me) }) { *g.scribe.lock().unwrap() = Some(h); *g.jobs.lock().unwrap() = Some(tx) }
     // Which app is in front is asked every few seconds, unless memory is nearly gone. Desktops that don't say are asked once.
@@ -232,7 +232,16 @@ impl Guard {
         let held = self.enact(); for n in news.into_iter().filter(|n| held.contains(n)) { let why = self.core().book.agents.values().find(|a| a.name == n && !a.holds.is_empty()).and_then(|a| a.holds.keys().find_map(|w| if let Why::Signal(s) = w { Some(claims::title(&n, s)) } else { None })).unwrap_or_default(); let k = self.core().book.agents.iter().find(|a| a.1.name == n && !a.1.holds.is_empty()).map(|a| *a.0);
             let g = self.clone(); notices::show(Notice::new(Sort::Holding, format!("hold {n}"), format!("{n}'s work is on hold"), format!("{why}. TheGuard measured this itself.")).app(&n, None).buttons(&[("go", "Let it carry on"), ("keep", "Keep holding")], "keep", "keep"), move |a| if let (Some(k), true) = (k, a == "go") { g.core().book.let_go(k, now()); g.enact(); }) }
         if notices::any(|n| n.sort == Sort::Holding) { let on: HashSet<String> = self.core().book.agents.values().filter(|a| !a.holds.is_empty()).map(|a| a.name.clone()).collect(); notices::withdraw(|n| n.sort == Sort::Holding && !on.contains(&n.app)) }
-        self.give_back(table.as_deref());
+        self.give_back(table.as_deref()); self.boxes();
+    }
+    /// What agents hold in containers they started. The engine is asked on a thread of its own, and only while an agent uses it.
+    fn boxes(self: &Arc<Self>) {
+        { let mut c = self.core(); let on = c.book.running().next().is_some(); if !c.book.sharing { c.book.boxed.clear(); return } if !c.started.due(now(), on) { return } } let g = self.clone();
+        if thread::Builder::new().name("boxes".into()).spawn(move || {
+            let mut by: Vec<Claiming> = { let c = g.core(); let mut v: Vec<Claiming> = vec![]; for (w, since) in c.book.running() { let k = w.agent(); let names = started::names_it(&w.uses); match v.iter_mut().find(|x| x.by == k) { Some(x) => { x.since = x.since.min(since); x.names |= names } None => v.push(Claiming { by: k, since, names, folders: vec![] }) } } v };
+            let pids: Vec<Vec<u32>> = { let c = g.core(); by.iter().map(|x| c.fam.root(x.by).into_iter().chain(c.fam.helpers(x.by)).map(|id| id.0).collect()).collect() }; let home = std::env::home_dir().unwrap_or_default(); for (x, p) in by.iter_mut().zip(pids) { x.folders = family::folders(&p).into_iter().filter(|f| started::tells(f, &home)).collect() }
+            let v = crate::containers::made(|id, at, places| g.core().started.whose(id, at, places, &by, now()).is_some()); let mut c = g.core(); c.book.boxed = c.started.took(&v)
+        }).is_err() { self.core().started.took(&[]); }
     }
     /// An app that an agent paused is let go when that agent has gone, or when sharing is turned off.
     fn give_back(&self, table: Option<&[family::Proc]>) {
@@ -346,9 +355,9 @@ impl Guard {
 
     fn publish(&self) {
         let mut c = self.core(); let c = &mut *c; for d in c.book.news() { c.rec.note(Entry { t: d.t, say: Some(d.text), ..Default::default() }) } let t = now(); let (signals, more) = c.book.signals(c.rules.show_at_most); let (_, words, lev) = level(c.now.pressure);
-        let families = c.book.agents.values().map(|a| {
+        let families = c.book.agents.iter().map(|(k, a)| {
             let how = if a.gone { "helpers after exit" } else { "measured work" };
-            format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
+            format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")) + &c.book.boxed.get(k).map(|v| v.iter().map(|x| x.1).sum::<u64>()).filter(|n| *n > 0).map(|n| format!(" · {n} MB in containers")).unwrap_or_default())
         }).collect();
         let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
         let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), stretches: c.stretches.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), version_said: c.asked.filter(|a| t.saturating_sub(a.0) < 60).map_or("", |a| a.1).into(), computer: crate::check::seen(), tools: crate::tools::now(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
@@ -391,7 +400,8 @@ impl Core {
         for k in self.book.agents.keys().copied().collect::<Vec<_>>() {
             if self.fam.root(k).is_none() { out.insert(k, Size { work_mb: Some(0), loose_mb: Some(0) }); self.book.left(k, true, t); continue }
             let s = self.fam.measure(k, &Real); out.insert(k, Size { work_mb: s.work_mb, loose_mb: s.loose_mb }); self.helpers.insert(k, s.helpers); if !self.fam.alive(k) { let empty = self.fam.drop_if_empty(k); self.book.left(k, empty, t); if empty { self.standing.remove(&k); } }
-        } out
+        }
+        let docker: Vec<(Key, Id)> = self.helpers.iter().flat_map(|(k, v)| v.iter().map(|h| (*k, h.0))).filter(|(_, id)| family::file(id.0).is_some_and(|f| started::is_command(&f))).collect(); self.started.saw(t, docker); out
     }
 }
 /// Is this left running whatever happens? TheGuard, a shell or terminal that someone could be in, what is protected, and what the person said never to pause.

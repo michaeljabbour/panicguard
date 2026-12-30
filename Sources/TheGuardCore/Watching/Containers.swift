@@ -67,7 +67,9 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
 
     struct Listed: Decodable {
         struct Mount: Decodable { var Kind, Source: String?; enum CodingKeys: String, CodingKey { case Kind = "Type", Source } }
-        var Id: String, Names: [String]?, Image, State, Status: String?, Labels: [String: String]?, Mounts: [Mount]?
+        var Id: String, Names: [String]?, Image, State, Status: String?, Labels: [String: String]?, Mounts: [Mount]?, Created: Int?
+        /// The folders on this Mac that it was set up in or may use.
+        var places: [String] { ["com.docker.compose.project.working_dir", "devcontainer.local_folder"].compactMap { Labels?[$0] } + (Mounts ?? []).filter { $0.Kind == "bind" }.compactMap(\.Source) }
     }
     struct Info: Decodable { var MemTotal: UInt64?, NCPU: Int? }
     struct Stats: Decodable {
@@ -96,7 +98,7 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
             let s = stats[c.Id]?.0, limit = s?.memory_stats?.limit.flatMap { $0 > 0 && (total == 0 || $0 < total / 100 * 99) ? $0 : nil }
             return Container(id: c.Id, name: !service.isEmpty ? service : own.isEmpty ? clean(c.Id, 12) : own, project: project, image: image.isEmpty || image.hasPrefix("sha256:") ? "an image without a name" : String(image.prefix { $0 != "@" }), state: state,
                              sick: c.Status?.contains("(unhealthy)") == true, bytes: state == .restarting ? nil : s?.bytes, limit: limit, share: share,
-                             places: [l["com.docker.compose.project.working_dir"], l["devcontainer.local_folder"]].compactMap { $0 } + (c.Mounts ?? []).filter { $0.Kind == "bind" }.compactMap(\.Source))
+                             places: c.places)
         }.sorted { ($0.matters ? 1 : 0, $0.bytes ?? 0, $1.name) > ($1.matters ? 1 : 0, $1.bytes ?? 0, $0.name) }
         return ContainerEngine(name: name, total: total, processors: info.NCPU ?? 0, all: all, more: max(0, list.count - most))
     }
@@ -182,12 +184,25 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
         let until = clock() + UInt64(seconds * 1e9), before = kept.with { $0 }; var after: Before = [:], out: [ContainerEngine] = []
         for l in lines() {
             guard let rows = get(l.path, listed, until: until, as: [Lenient<Listed>].self)?.compactMap(\.it), let info = get(l.path, "/info", until: until, as: Info.self) else { continue }
-            let ids = rows.prefix(most).map(\.Id).filter { $0.utf8.count <= 80 && $0.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || (65...90).contains($0) } }
+            let ids = rows.prefix(most).map(\.Id).filter(plain)
             var stats: [String: (Stats, UInt64)] = [:]
             for id in ids { if let s = get(l.path, "/containers/\(id)/stats?stream=false&one-shot=true", until: until, as: Stats.self) { let at = clock(); stats[id] = (s, at); if let b = s.busy { after[id] = (b, at) } } }
             out.append(read(l.name, rows, info, stats, before: before))
         }
         kept.with { $0 = after }; return out
+    }
+    /// Safe to put in an address.
+    private static func plain(_ id: String) -> Bool { id.utf8.count <= 80 && id.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || (65...90).contains($0) } }
+    /// Every container and when it was made, with what it holds for those that `wanted` picks. Nothing if an engine didn't answer in time.
+    public static func made(_ wanted: (_ id: String, _ made: Int, _ places: [String]) -> Bool) -> [Started.Listed] {
+        let until = clock() + 3_000_000_000; var out: [Started.Listed] = []
+        for l in lines() {
+            for c in get(l.path, listed, until: until, as: [Lenient<Listed>].self)?.compactMap(\.it) ?? [] {
+                guard let at = c.Created, plain(c.Id) else { continue }
+                out.append(.init(c.Id, made: at, mb: wanted(c.Id, at, c.places) ? get(l.path, "/containers/\(c.Id)/stats?stream=false&one-shot=true", until: until, as: Stats.self)?.bytes.map { Int($0 >> 20) } : nil))
+            }
+        }
+        return out
     }
     /// How much each engine keeps on the disk. It adds up every layer, so it can take a minute.
     public static func space() -> [DiskPlace] { lines().flatMap { l in get(l.path, "/system/df", until: clock() + 90_000_000_000, as: Disk.self)?.places(l.name) ?? [] } }

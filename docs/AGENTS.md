@@ -216,7 +216,8 @@ From a terminal, use `--feedback "<text>" --kind problem` and `--feedback-status
 **What this can't do.** It isn't a wall around agents. An agent that can run commands as you can already freeze or quit your programs without TheGuard, or change its settings. These rules make well-behaved agents ask, and make asking honest. In particular:
 
 - An agent that never connects isn't known, so its work counts as memory in use and as an ordinary app, not as an agent's.
-- Memory is measured every few seconds. Something that starts and ends in between isn't seen, and a go-between that lives under a millisecond can hide whose helper it started. What an agent asks macOS or Docker to start isn't counted as its own.
+- Memory is measured every few seconds. Something that starts and ends in between isn't seen, and a go-between that lives under a millisecond can hide whose helper it started. What an agent asks macOS to start isn't counted as its own.
+- A container counts towards an agent's claim if it was made while the claim ran, and one of the agent's own `docker` commands was seen then, the claim lists Docker in `uses`, or the container was set up in a folder the agent works in. If two agents could have started it, it counts for neither. A quick `docker run` that has nothing to do with the folder can be missed. Containers never put an agent's work on hold.
 - The seal on the settings, rubric and record notices edits. A program running as you that studies how it is made could forge it.
 - Frozen work keeps the memory it has. Holding it stops it from growing.
 

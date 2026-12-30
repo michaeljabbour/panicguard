@@ -4,7 +4,7 @@ import TheGuardCore
 /// What the app keeps for agents taking turns. Built when it starts, and left out of demos.
 @MainActor final class TurnTaking {
     let desk: Desk, ledger: Ledger
-    var week = Trial(), pass = 0, lastUsed: [String: Date] = [:], watching: [NSObjectProtocol] = [], lookedAtRules = 0, was = true, front: String?; let since = Date()
+    var week = Trial(), pass = 0, lastUsed: [String: Date] = [:], watching: [NSObjectProtocol] = [], lookedAtRules = 0, was = true, front: String?, started = Started(); let since = Date()
     init(_ d: Desk, _ l: Ledger) { desk = d; ledger = l }
 }
 
@@ -71,7 +71,19 @@ extension Watch {
         let short = r.pressure >= 2 || r.freePercent <= policy.limits.lowFree, free = Prefs.totalMB * r.freePercent / 100
         if f.isEmpty, a.known.isEmpty { a.look([:], .init(usedMB: used, short: short, freeMB: free)) }
         else { let g = gpuShare; t.desk.tick(now, f.mapValues { var x = $0; x.add(graphics: g); return x }, usedMB: used, short: short, freeMB: free) }
-        publish()
+        boxes(t, f); publish()
+    }
+    /// What agents hold in containers they started. The engine is asked away from the main thread, and only while an agent has a claim or uses it.
+    private func boxes(_ t: TurnTaking, _ f: [UInt64: Family]) {
+        let now = Int(Date().timeIntervalSince1970), by = t.desk.agents.claiming
+        t.started.saw(now, f.values.flatMap { x in x.work.filter { Started.isCommand($0.path) }.map { Started.Command(by: x.agent.id, id: $0.id) } })
+        guard t.started.due(now, claims: !by.isEmpty) else { return }
+        let kin = by.map { c in f[c.by].map { [$0.agent.pid] + $0.kin.map(\.pid) } ?? [] }, start = t.started
+        DispatchQueue.global(qos: .utility).async {
+            let home = NSHomeDirectory(); var c = by; for i in c.indices { c[i].folders = Set(kin[i].compactMap(Machine.folder)).filter { Started.tells($0, home: home) } }
+            var s = start; let claims = c, v = ContainerEngine.made { s.whose($0, made: $1, places: $2, claims: claims, now: now) != nil }, done = s
+            Task { @MainActor [weak self] in if let t = self?.turns { t.desk.agents.boxed = t.started.took(v, done) } }
+        }
     }
     private func checkRules() {
         guard let t = turns else { return }; let seal = t.desk.seal
