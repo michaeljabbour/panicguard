@@ -375,16 +375,20 @@ class Table extends Stage {
       if (p.state === 'runs' && this.now >= p.ends) { p.state = 'thinks'; p.idle = 1 + p.i * 0.4; this.tell(`${p.name} finished and gave ${p.job.gb} GB back.`); }
       if (p.state === 'thinks' && (p.idle -= dt) <= 0) { p.job = this.deal(p.jobs[p.turn++ % p.jobs.length]); p.job.bid = Math.min(p.job.bid, this.left(p)); p.state = 'waits'; p.since = this.now; p.bids = 0; }
     }
-    const runs = this.players.filter((p) => p.state === 'runs'), room = () => TOTAL - YOURS - HOUSE - runs.reduce((n, p) => n + p.job.gb, 0); let ahead = null;
+    const runs = this.players.filter((p) => p.state === 'runs'), room = () => TOTAL - YOURS - HOUSE - runs.reduce((n, p) => n + p.job.gb, 0), busy = (p) => p.job.tool && runs.some((o) => o !== p && o.job.tool === p.job.tool), wins = []; let ahead = null;
     for (const p of this.queue()) {
-      if (this.now - p.since < 1.2) continue;
-      const { gb, min, tool } = p.job, free = room(), taken = tool && runs.some((o) => o.job.tool === tool);
+      if (this.now - p.since < 1.2 || busy(p)) continue;
+      const { gb, min } = p.job, free = room();
       if (gb > free && !ahead) { let sum = free; for (const o of [...runs].sort((a, b) => a.ends - b.ends)) { sum += o.job.gb; if (sum >= gb) { ahead = { name: p.name, at: o.ends, spare: sum - gb }; break; } } }
-      if (gb > free || taken) continue;
+      if (gb > free) continue;
       const early = ahead && this.now + min <= ahead.at; if (ahead && !early && gb > ahead.spare) continue; if (ahead && !early) ahead.spare -= gb;
-      const others = this.players.filter((o) => o !== p && o.state === 'waits').map((o) => o.job.bid), price = Math.min(p.job.bid, Math.max(0, ...others)), won = this.score(p);
-      p.state = 'runs'; p.ends = this.now + min; runs.push(p); if (price) p.paid.push([this.now, price]); this.pay(p, price); if (this.first === p.name) this.first = '';
-      this.tell(ahead ? `${p.name} went ahead of ${ahead.name}, which loses no time.` : price ? `${p.name} won with ${won} points and paid ${price}.` : `${p.name} took ${gb} GB. Nobody else was waiting, so it paid nothing.`);
+      wins.push([p, this.score(p), ahead?.name]); p.state = 'runs'; p.ends = this.now + min; runs.push(p); if (this.first === p.name) this.first = '';
+    }
+    /* Prices come last, as in the app: the best bid still waiting for memory. Waiting for a shared tool doesn't count. */
+    const next = Math.max(0, ...this.queue().filter((o) => !busy(o) && (this.now - o.since >= 1.2 || o.job.gb > room())).map((o) => o.job.bid));
+    for (const [p, won, passed] of wins) {
+      const price = Math.min(p.job.bid, next); if (price) p.paid.push([this.now, price]); this.pay(p, price);
+      this.tell(passed ? `${p.name} went ahead of ${passed}, which loses no time.` : price ? `${p.name} won with ${won} points and paid ${price}.` : `${p.name} took ${p.job.gb} GB. Nobody else was waiting for memory, so it paid nothing.`);
     }
   }
   pay(p, price) {
