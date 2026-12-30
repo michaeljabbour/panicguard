@@ -50,6 +50,26 @@ final class FamilyTests: XCTestCase {
         var n = 0; g.blind = { p in if p == getppid() { n += 1; return n < 3 }; return false }; XCTAssertEqual(g.agent(of: getpid()), a, "a moment later it can be read again")
         g.blind = { _ in true }; XCTAssertNil(g.agent(of: getpid())); XCTAssertEqual(g.sample().count, 1)
     }
+    /// An update replaces the app under an agent's open connection. macOS then has no path for that copy, and the agent must still be known by it.
+    func testAConnectionOutlivesTheFileItRan() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-replaced-\(getpid())"); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        func signed(_ name: String, as id: String) throws -> Process {
+            let to = dir.appendingPathComponent(name); try FileManager.default.copyItem(at: URL(fileURLWithPath: "/bin/sleep"), to: to)
+            let s = Process(); s.executableURL = URL(fileURLWithPath: "/usr/bin/codesign"); s.arguments = ["--force", "--sign", "-", "--identifier", id, to.path]; s.standardError = FileHandle.nullDevice; try s.run(); s.waitUntilExit(); XCTAssertEqual(s.terminationStatus, 0)
+            let p = Process(); p.executableURL = to; p.arguments = ["30"]; try p.run(); return p
+        }
+        let old = try signed("old", as: "test.theguard.line"), new = try signed("new", as: "test.theguard.line"), other = try signed("other", as: "test.theguard.other"); defer { for p in [old, new, other] { p.terminate() } }
+        for _ in 0..<100 where Processes.path(old.processIdentifier)?.hasSuffix("/old") != true || Processes.path(other.processIdentifier)?.hasSuffix("/other") != true { usleep(20_000) }
+        for n in ["old", "other"] { try FileManager.default.removeItem(at: dir.appendingPathComponent(n)) }
+        XCTAssertNil(Processes.path(old.processIdentifier), "macOS has no path once the file is gone")
+        let seal = try XCTUnwrap(Families.seal(new.processIdentifier)); XCTAssertEqual(seal, .init(id: "test.theguard.line", team: nil))
+        XCTAssertEqual(Families.seal(old.processIdentifier), seal, "but it still knows how it was signed"); XCTAssertNotEqual(Families.seal(other.processIdentifier), seal)
+
+        let f = Families(); XCTAssertNil(f.agent(of: old.processIdentifier), "signed as somebody else, it stays unknown"); XCTAssertTrue(f.isEmpty)
+        f.ours = { Families.seal($0) == seal }; let a = try XCTUnwrap(f.agent(of: getpid()))
+        XCTAssertEqual(f.agent(of: old.processIdentifier, connects: true), a, "whoever runs it is still the agent"); XCTAssertNil(f.agent(of: other.processIdentifier))
+        XCTAssertEqual(f.sample()[a.id]?.kin.first { $0.pid == old.processIdentifier }?.kept, true, "and it is never frozen")
+    }
     /// The processor time macOS reports is in the clock's own units on Apple silicon. One busy thread is one core.
     func testSurvivingWorkerIsObservedWithoutOwnership() throws {
         let f = Families(), task = Process()

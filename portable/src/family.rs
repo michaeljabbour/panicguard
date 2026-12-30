@@ -153,9 +153,15 @@ fn inherits(child: &[u8], root: &[u8]) -> bool {
 }
 /// The file it was started from. Linux says "(deleted)" once an update has put a new one in its place.
 fn real(e: &Path) -> PathBuf { e.to_str().and_then(|s| s.strip_suffix(" (deleted)")).map_or_else(|| e.into(), PathBuf::from) }
+/// The folder an update puts the old program in while it changes places, beside the program itself.
+pub const ASIDE: &str = ".theguard-update-";
+/// Where a copy that an update set aside used to be. Agents keep running it until they reconnect, and the system then names it by the folder it was last in.
+fn before_update(e: &Path) -> Option<PathBuf> {
+    if stem(e) != "old" { return None } let d = e.parent()?; if !d.file_name()?.to_str()?.starts_with(ASIDE) { return None } Some(d.parent()?.join(if cfg!(windows) { "theguard.exe" } else { "theguard" }))
+}
 /// This very program, by where it is. One that only calls itself TheGuard gets no special treatment.
 pub fn us(e: &Path) -> bool {
-    static ME: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new(); let e = real(e);
+    static ME: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new(); let e = real(e); let e = before_update(&e).unwrap_or(e);
     ME.get_or_init(|| std::env::current_exe().map(|p| real(&p)).into_iter().flat_map(|p| [std::fs::canonicalize(&p).unwrap_or(p.clone()), p]).collect()).iter().any(|m| if cfg!(windows) { m.to_string_lossy().eq_ignore_ascii_case(&e.to_string_lossy()) } else { *m == e })
 }
 /// A shell or terminal that someone could really be typing into: installed, the person's own login shell, or put where people put theirs.
@@ -310,6 +316,19 @@ fn climb(pid: u32, table: &[Proc]) -> Option<((Id, String, String), Id)> {
             let t: Vec<Proc> = t.iter().filter(|p| p.pid == me || p.pid == us).map(|p| if p.pid == me { Proc { up: 0, ..*p } } else { *p }).collect(); let at = |p: u32| t.iter().find(|x| x.pid == p).map(|x| (x.pid, x.start)).unwrap(); let (who, top) = (caller(us, &t).unwrap().0, stays(us, &t).unwrap());
             unsafe { libc::kill(us as i32, libc::SIGKILL); } drop(i); sh.kill().ok(); sh.wait().ok(); assert_eq!(who, at(if typed { us } else { me }), "typed: {typed}"); assert_eq!(top, at(me));
         }
+    }
+    /// An agent that was connected before an update still runs the copy that was set aside. That is its line to us, not an agent called "old".
+    #[test] fn a_copy_set_aside_by_an_update_is_still_us() {
+        let e = if cfg!(windows) { ".exe" } else { "" }; let d = Path::new("/opt/theguard"); let was = |f: &str, n: &str| before_update(&d.join(f).join(format!("{n}{e}")));
+        assert_eq!(was(".theguard-update-12-1798638218", "old"), Some(d.join(format!("theguard{e}")))); assert_eq!(was(".theguard-update-12-1798638218", "new"), None); assert_eq!(was("bin", "old"), None, "only where an update puts it");
+        assert_eq!(before_update(Path::new("old")), None); assert!(!us(&Path::new("/somewhere/else/.theguard-update-1-2").join(format!("old{e}"))), "beside another program, it isn't ours");
+    }
+    /// The same with a real process: started, set aside and deleted as an update does it.
+    #[cfg(target_os = "linux")] #[test] fn the_system_names_a_replaced_program_by_where_it_was_last() {
+        let d = std::env::temp_dir().join(format!("tg-aside-{}", std::process::id())); let aside = d.join(format!("{ASIDE}1-2")); std::fs::create_dir_all(&aside).unwrap(); let exe = d.join("theguard"); std::fs::copy("/bin/sleep", &exe).unwrap();
+        let mut c = (0..20).find_map(|_| std::process::Command::new(&exe).arg("30").spawn().ok().or_else(|| { std::thread::sleep(std::time::Duration::from_millis(50)); None })).unwrap(); let at = std::fs::canonicalize(&d).unwrap().join("theguard");
+        let seen = (0..100).find_map(|_| { std::thread::sleep(std::time::Duration::from_millis(20)); file(c.id()).filter(|e| *e == at) }); std::fs::rename(&exe, aside.join("old")).unwrap(); std::fs::remove_dir_all(&aside).unwrap(); let e = file(c.id()); c.kill().ok(); c.wait().ok(); std::fs::remove_dir_all(&d).ok();
+        assert!(seen.is_some()); let e = e.unwrap(); assert!(e.to_string_lossy().ends_with("/old (deleted)"), "{e:?}"); assert_eq!(before_update(&real(&e)), Some(at));
     }
     #[test] fn leaving_the_family_doesnt_make_it_somebody_new() {
         let mut f = Families::default(); f.adopt(1, (100, 10)); f.adopt(2, (200, 20)); let e = with(&[]); let t = [p(1, 0, 0), p(50, 1, 5), p(100, 50, 10), p(200, 50, 20), p(300, 1, 30), p(301, 50, 30), p(302, 77, 15), p(90, 1, 6)]; f.see(&t, &e);

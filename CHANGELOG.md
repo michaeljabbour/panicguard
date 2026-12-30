@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.
+
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.

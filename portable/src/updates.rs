@@ -115,7 +115,8 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
     }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.join(format!(
-        ".theguard-update-{}-{}",
+        "{}{}-{}",
+        crate::family::ASIDE,
         std::process::id(),
         crate::now()
     ));
