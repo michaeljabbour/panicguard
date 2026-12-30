@@ -31,13 +31,15 @@ impl Ui {
     }
 
     /// Looks again every eight seconds while the page is open. The looking is done to the side, so the window never waits for it.
-    fn look_at_work(&mut self, ctx: &egui::Context, a: &AgentsState) {
+    pub(super) fn look_at_work(&mut self, ctx: &egui::Context, a: &AgentsState) {
         if let Some((w, d)) = self.act.made_up() { let s = &mut self.agents.work; s.now = w; s.looked = Some(Instant::now()); s.disk = Some(d); return }
         let s = &mut self.agents.work; if s.disk.is_none() { s.disk = Some(insight::last_disk()) }
         if let Some(w) = s.coming.as_ref().and_then(|r| r.try_recv().ok()) { for t in &w.trees { s.began.entry(t.pid).or_insert(t.total()); } s.now = w; s.coming = None; s.looked = Some(Instant::now()) } if let Some(d) = s.measuring.as_ref().and_then(|r| r.try_recv().ok()) { s.disk = Some(d); s.measuring = None }
         if s.coming.is_none() && s.looked.is_none_or(|t| t.elapsed().as_secs() >= 8) { let (tx, rx) = channel(); s.coming = Some(rx); let (ctx, before, turns) = (ctx.clone(), s.began.clone(), a.turns.clone()); let gpu = self.v.apps.iter().map(|x| (x.name.clone(), x.gpu_percent)).collect(); let roots = self.feed.live.iter().filter_map(|l| Some((l.pid?, l.name.clone(), l.told))).collect(); thread::spawn(move || { tx.send(insight::work(roots, gpu, turns, before)).ok(); ctx.request_repaint() }); }
         else { ctx.request_repaint_after_secs(2.0) }
     }
+    /// What runs in containers, for the Computer page.
+    pub(super) fn engines(&self) -> (Vec<crate::containers::Engine>, bool) { (self.agents.work.now.engines.clone(), self.agents.work.looked.is_some()) }
     pub fn work_view(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
         self.look_at_work(ui.ctx(), a); let c = self.c; let w = self.agents.work.now.clone(); let looked = self.agents.work.looked.is_some(); let wait = |s: &'static str| if looked { s } else { "Looking\u{2026}" }; self.columns(ui, r, "work-page", 0.48, |s, ui| {
             s.titled(ui, "Workers by session", ""); if w.trees.is_empty() { s.words(ui, wait("No session has said which program it runs in. docs/HEALTH.md says how to connect one."), regular(12.5), c.quiet) }
@@ -48,7 +50,6 @@ impl Ui {
         }, |s, ui| {
             let n = w.ports.iter().filter(|p| p.clash()).count(); s.titled(ui, "Open ports", &if n > 0 { format!("{n} held twice") } else { String::new() }); if w.ports.is_empty() { s.words(ui, wait("Nothing of yours is listening."), regular(12.5), c.quiet) }
             for x in w.ports.iter().take(12) { let words = format!("{}   {}", x.port, x.words()); s.words(ui, &if x.clash() { format!("{words}. Which one answers depends on the address.") } else { words }, regular(12.5), if x.clash() { c.heavy } else { c.quiet }); ui.add_space(4.0) } if w.ports.len() > 12 { s.words(ui, &format!("and {} more", w.ports.len() - 12), regular(12.0), c.quiet) }
-            s.rule(ui); s.containers(ui, &w.engines, looked);
             s.rule(ui); let d = s.agents.work.disk.clone().unwrap_or_default(); let busy = s.agents.work.measuring.is_some(); let at = ui.cursor().min + vec2(ui.available_width(), -4.0); let b = s.sized(ui, at, true, 28.0, if busy { "Measuring\u{2026}" } else if d.places.is_empty() { "Measure" } else { "Measure again" }, Look::Edge); s.titled(ui, "Disk use", ""); ui.add_space(6.0);
             if b.clicked() && !busy && s.act.made_up().is_none() { let (tx, rx) = channel(); s.agents.work.measuring = Some(rx); let (f, ctx) = (w.folders.clone(), ui.ctx().clone()); thread::spawn(move || { tx.send(insight::measure(&f)).ok(); ctx.request_repaint() }); }
             if d.places.is_empty() { s.words(ui, "Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.", regular(12.5), c.quiet) } let now = s.feed.now;

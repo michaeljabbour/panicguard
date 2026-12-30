@@ -80,8 +80,10 @@ struct ComputerView: View {
     @AppStorage("checkComputer") private var itself = true
     @AppStorage("agentsShare") private var share = true
     @State private var said = false
+    @State private var seen = false
+    @State private var engines: [ContainerEngine]?
     @Environment(\.palette) private var p
-    init(watch: Watch) { self.watch = watch; look = watch.computer }
+    init(watch: Watch) { self.watch = watch; look = watch.computer; if watch.demo { _engines = State(initialValue: [.sample]) } }
 
     private static let numbers = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
     private var title: String {
@@ -100,11 +102,17 @@ struct ComputerView: View {
             }.padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 10)
             ScrollView {
                 HStack(alignment: .top, spacing: 36) {
-                    VStack(alignment: .leading, spacing: 18) { checks; Divider(); tools; Divider(); choice }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 18) { checks; Divider(); tools; Divider(); choice; Divider(); ContainersView(engines: engines ?? [], looked: engines != nil) }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 18) { parts }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.horizontal, 40).padding(.vertical, 12)
             }
-        }.background(Seen { watch.liveOpen = $0 })
+        }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
+            guard !watch.demo else { return }
+            while !Task.isCancelled {
+                if seen { let roots = watch.feed.roots; engines = await Task.detached(priority: .utility) { Workload.engines(roots: roots) }.value }
+                try? await Task.sleep(for: .seconds(seen ? 8 : 1))
+            }
+        }
     }
     private func quiet(_ t: String) -> some View { Text(t).font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
     private func line(_ r: Conditions.Row) -> some View {
