@@ -9,8 +9,11 @@ impl Ui {
     pub fn settings_view(&mut self, ui: &mut Egui, r: Rect) {
         let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let sec = self.settings.section;
         for (i, n) in SECTIONS.iter().enumerate() { let b = Rect::from_min_size(r.min + vec2(28.0, 26.0 + i as f32 * 38.0), vec2(196.0, 36.0)); let on = i == sec; if on { p.rect_filled(b, 9.0, c.wash); } if self.hit(ui, b, ("section", i), n, Role::Tab, Some(on), !on).clicked() { self.settings.section = i; self.settings.choosing = false; self.settings.copied = false } p.text(pos2(b.left() + 12.0, b.center().y), Align2::LEFT_CENTER, n, medium(14.0), if on { c.ink } else { c.quiet }); }
-        let x = r.left() + 296.0; let right = (r.right() - 110.0).min(x + 674.0); let w = right - x; p.text(pos2(x, r.top() + 44.0), Align2::LEFT_CENTER, SECTIONS[sec], light(29.0), c.ink); self.sample(pos2(x, r.top() + 68.0), w, sec); let mut y = r.top() + 146.0; let old = self.act.settings(); let mut s = old.clone();
+        let x = r.left() + 296.0; let right = (r.right() - 110.0).min(x + 674.0); let w = right - x; p.text(pos2(x, r.top() + 44.0), Align2::LEFT_CENTER, SECTIONS[sec], light(29.0), c.ink); self.sample(pos2(x, r.top() + 68.0), w, sec); let old = self.act.settings(); let mut s = old.clone();
         let index = |v: &str, l: &[&str]| l.iter().position(|x| *x == v);
+        // A short window scrolls. Reaching something with the keyboard brings it into sight.
+        let mut area = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(pos2(x - 10.0, r.top() + 146.0), pos2(right + 20.0, r.bottom() - 8.0))));
+        egui::ScrollArea::vertical().id_salt(("settings", sec)).auto_shrink([false, false]).show(&mut area, |ui| { let (p, top) = (ui.painter().clone(), ui.cursor().top()); let mut y = top;
         match sec {
             0 => { if self.part(ui, &mut y, x, right, "Open when I log in", "", Part::Toggle(s.open_at_login)).is_some() { s.open_at_login ^= true }
                 let mut l = vec![("Match system", Some(Finish::Stone.colors().ground))]; l.extend(Finish::CHOICES.map(|f| (f.name(), Some(f.colors().ground)))); let on = Finish::CHOICES.iter().position(|f| f.name().eq_ignore_ascii_case(&s.finish)).map_or(0, |i| i + 1);
@@ -46,6 +49,8 @@ impl Ui {
                 if let Some(i) = self.part(ui, &mut y, x, right, "Voice", "Choose one to hear it.", Part::Pick(vec![("Marshall", None), ("Kimberly", None), ("Chris", None)], Some(crate::sound::voice(&s.voice)))) { let v = crate::sound::VOICES[i as usize]; s.voice = v.into(); self.act.hear(v); self.touch_sample(sec, 5.0) }
                 if let Some(i) = self.part(ui, &mut y, x, right, "Lines move", if self.still { "Your system asks for less movement, so nothing moves for now." } else { "" }, Part::Pick(vec![("Always", None), ("When touched", None)], Some(!s.movement as usize))) { s.movement = i == 0.0 } }
         }
+        ui.allocate_space(vec2(1.0, y - top)); if let Some(q) = ctx.memory(|m| m.focused()).and_then(|f| ctx.read_response(f)).filter(|q| q.gained_focus() && q.rect.left() >= x - 10.0) { ui.scroll_to_rect(q.rect.expand(10.0), None) }
+        });
         if s != old { let d = self.act.set(s); self.say(d); ctx.request_repaint() }
     }
     /// One setting: its name, a sentence if it needs one, and what to change it with. Returns the new choice, or anything at all when it was clicked.
