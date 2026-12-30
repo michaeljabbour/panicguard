@@ -124,7 +124,8 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 
 ## Release and validation work
 
-- [ ] Verify client reload, approval and competing claims across supported clients.
+- [x] Verify reload, approval and competing claims in Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Copilot CLI. `scripts/check-clients.py` repeats this on Linux with the real clients and a stand-in for the model.
+- [ ] Verify the same in Cursor, Antigravity and Amplifier, and on Mac and Windows.
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
 - [ ] Offer a Homebrew cask.

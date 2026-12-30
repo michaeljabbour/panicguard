@@ -41,6 +41,18 @@ Only TheGuard connections are listed. Client names come from the handshake and c
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 
+### What was checked with real clients
+
+On December 30, 2026, six clients ran together on Linux: Claude Code 2.1.358, Codex 0.180.0, Gemini CLI 0.74.1, Qwen Code 0.35.0, OpenCode 1.19.6 and Copilot CLI 1.0.129. Each found TheGuard after registration and a restart, waited for its turn on the same tool, was told who had it, released, and let go of TheGuard once it was removed. A script stood in for the model, so this shows what the clients do and not how often a model chooses to ask.
+
+Without permission from you, Claude Code, Gemini CLI, Qwen Code and Copilot CLI did not claim in their non-interactive modes. Codex and OpenCode allowed the claim by default. Cursor, Antigravity and Amplifier were not checked.
+
+To repeat it with the clients you have, from the repository. It uses a temporary home, no account, and none of your keys:
+
+```sh
+python3 scripts/check-clients.py /path/to/theguard
+```
+
 ### Registration script for all platforms
 
 From the repository or the unpacked Linux download, with Python 3.11 or later, run the first command to preview. Run the second to apply.
@@ -49,6 +61,8 @@ From the repository or the unpacked Linux download, with Python 3.11 or later, r
 python3 scripts/connect-agents.py
 python3 scripts/connect-agents.py --apply --client "Antigravity" --rule
 ```
+
+On Linux, if you set `XDG_STATE_HOME`, Codex does not pass it to the servers it starts, so its claims say TheGuard isn't running. Add `env_vars = ["XDG_STATE_HOME"]` under `[mcp_servers.theguard]` in Codex's `config.toml`.
 
 Omit the client selector to apply to all supported profiles. The helper checks existing user profiles for Claude Code, Codex, Amplifier, Antigravity, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
 
