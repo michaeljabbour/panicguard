@@ -27,7 +27,7 @@ If a program is still paused or the recovery record cannot be checked, TheGuard 
 | Graphics use, heat | Not yet | On most hardware |
 | Sound | Built in | Needs `pw-play`, `paplay` or `aplay`. Without one it stays quiet |
 | Crash reports | Listed, not explained | Listed, not explained |
-| Where it keeps things | `%LOCALAPPDATA%\theguard` | `~/.local/state/theguard` |
+| Where it keeps things | `%LOCALAPPDATA%\theguard`, or the package's own folder from the [Microsoft Store](../docs/STORE.md) | `~/.local/state/theguard` |
 
 **If a window can't open**, because there is no display or the graphics driver won't start, everything still works from the tray menu, and notices go to the desktop's own notifications.
 
@@ -50,8 +50,10 @@ src/
   sessions.rs   What each agent session was doing, once a minute beside that record
   insight.rs    Who waits, limits, slowdowns, and what the sessions have running
   reports.rs    Crash reports; updates.rs asks for the newest version
+  store.rs      What differs in the copy from the Microsoft Store
   state.rs      What a window shows, and what a person can do there
   ui/           The windows. Each is a program of its own, started by the guard
+msix/           The Microsoft Store package: manifest, pictures, pack.ps1 and test.ps1
 tests/          The real program against real processes, desktop.py, a stand-in Linux desktop, and download.py, the Linux download by itself
 DOWNLOAD.md     The README inside the Linux download, packed by ../scripts/package-linux.sh
 ```

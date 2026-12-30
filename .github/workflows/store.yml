@@ -1,0 +1,91 @@
+# The Microsoft Store package for Windows: built for x64 and ARM64, installed, used, updated, removed, and checked with Microsoft's own kit.
+# It needs no keys. The Store signs it, and a person sends it in. How, and why it is made this way: docs/STORE.md
+name: Store
+on:
+  pull_request: { paths: ["portable/**", ".github/workflows/store.yml"] }
+  push: { branches: [main], paths: ["portable/**", ".github/workflows/store.yml"] }
+  workflow_call: {}
+permissions: { contents: read }
+concurrency:
+  group: store-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env: { RUSTFLAGS: "-C target-feature=+crt-static" }
+jobs:
+  build:
+    strategy: { matrix: { include: [{ arch: x64, triple: x86_64-pc-windows-msvc }, { arch: arm64, triple: aarch64-pc-windows-msvc }] } }
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: portable } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup target add ${{ matrix.triple }}
+      - run: cargo build --release --locked --features store --target ${{ matrix.triple }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "store-build-${{ matrix.arch }}", path: "portable/target/${{ matrix.triple }}/release/theguard*.exe", if-no-files-found: error, retention-days: 3 }
+
+  tests:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { working-directory: portable } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - shell: pwsh
+        run: |
+          $exe = cargo test --no-run --locked --bin theguard --message-format json | ConvertFrom-Json | Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable -and $_.target.name -eq 'theguard' } | Select-Object -Last 1 -ExpandProperty executable
+          if (-not $exe) { throw 'No test program' }; New-Item out -ItemType Directory | Out-Null; Copy-Item $exe out/inside.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: store-build-tests, path: portable/out/inside.exe, if-no-files-found: error, retention-days: 3 }
+
+  package:
+    needs: [build, tests]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults: { run: { shell: pwsh, working-directory: portable } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: built, pattern: "store-build-*" }
+      - name: Pack for development, twice, so one can update the other
+        run: |
+          foreach ($a in @(@('x64', 'x86_64-pc-windows-msvc'), @('arm64', 'aarch64-pc-windows-msvc'))) { New-Item "target/$($a[1])/release" -ItemType Directory -Force | Out-Null; Copy-Item "../built/store-build-$($a[0])/*.exe" "target/$($a[1])/release" }
+          ./msix/pack.ps1 -Identity development -Out out
+          ./msix/pack.ps1 -Identity development -Out newer -Version 999.0.0
+      - name: Install it, use it, update it, remove it
+        timeout-minutes: 8
+        run: ./msix/test.ps1 -Bundle (Get-Item out/*.msixbundle).FullName -Newer (Get-Item newer/*.msixbundle).FullName -Tests ../built/store-build-tests/inside.exe
+      - name: Pack for the Store
+        id: store
+        run: |
+          $id = (Get-Content msix/identity.json -Raw | ConvertFrom-Json).store
+          if (-not ($id.name -and $id.publisher -and $id.publisherDisplayName)) { Write-Host '::notice::No package for the Store yet: identity.json is waiting for the values from Partner Center. See docs/STORE.md'; exit 0 }
+          ./msix/pack.ps1 -Identity store -Out store; 'ready=yes' >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: store-development, path: "portable/out/*.msixbundle", if-no-files-found: error }
+      - if: steps.store.outputs.ready == 'yes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: store, path: "portable/store/*.msixbundle", if-no-files-found: error }
+      - name: Microsoft's certification kit
+        timeout-minutes: 15
+        run: |
+          $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.exe"; if (-not (Test-Path $kit)) { Write-Host '::warning::No certification kit on this runner'; exit 0 }
+          $report = "$PWD\certification.xml"; & $kit reset | Out-Null; & $kit test -appxpackagepath (Get-Item out/*.msixbundle).FullName -reportoutputpath $report | Out-Host
+          if (-not (Test-Path $report)) { throw 'The kit made no report' }
+          $x = [xml](Get-Content $report -Raw); $bad = 0
+          foreach ($t in $x.SelectNodes('//TEST')) { $r = $t.SelectSingleNode('RESULT').InnerText.Trim(); Write-Host "$r  $($t.NAME)$(if ($t.GetAttribute('OPTIONAL') -eq 'TRUE') { ' (optional)' })"; if ($r -ne 'PASS') { $t.SelectNodes('.//MESSAGE') | ForEach-Object { Write-Host "      $($_.GetAttribute('TEXT'))" } }; if ($r -eq 'FAIL' -and $t.GetAttribute('OPTIONAL') -ne 'TRUE') { $bad++ } }
+          if ($bad) { throw "$bad required checks failed" }
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: store-certification, path: portable/certification.xml, if-no-files-found: ignore }
+
+  arm:
+    needs: [build]
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { path: ., name: store-build-arm64 }
+      - name: The ARM64 program reads a real ARM64 computer
+        shell: pwsh
+        run: |
+          $s = ./theguard.exe --json | ConvertFrom-Json; if ($LASTEXITCODE -or $s.schema -ne 1 -or -not $s.apps) { throw 'No reading' }
+          ./theguard.exe --guard --for 10; if ($LASTEXITCODE) { throw 'The guard failed' }

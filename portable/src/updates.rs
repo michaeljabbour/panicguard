@@ -173,6 +173,9 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
     result
 }
 pub fn install(wanted: String) {
+    if crate::store::packaged() {
+        return;
+    }
     if BUSY.swap(true, SeqCst) {
         return;
     }
@@ -241,6 +244,7 @@ fn release_channel() {
 
 // Persist attempts too, so a restart during an outage cannot turn into a retry loop.
 pub fn scheduled(path: PathBuf, now: u64) -> Option<String> {
+    if crate::store::packaged() { return None; }      // the Store updates that one, and it may not replace itself
     use std::io::Write;
     let (last, cached): (u64, Option<String>) = fs::read(&path).ok()
         .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();

@@ -3442,6 +3442,7 @@ dependencies = [
  "sysinfo",
  "tauri-winrt-notification 0.7.3",
  "tray-icon",
+ "windows 0.61.3",
  "windows-sys 0.60.2",
  "winit",
  "winreg",

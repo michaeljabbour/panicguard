@@ -3,6 +3,7 @@ name = "theguard"
 version = "0.6.1"
 edition = "2021"
 license = "MIT"
+default-run = "theguard"
 description = "TheGuard for Windows and Linux: what is using this computer, who is watching or listening, and a way to pause it."
 
 [dependencies]
@@ -26,12 +27,20 @@ ksni = { version = "0.3", default-features = false, features = ["async-io", "blo
 notify-rust = { version = "4", default-features = false, features = ["z"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Graphics_Gdi", "Win32_System_Time", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Media_Audio", "Win32_Globalization", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_System_Console", "Win32_Graphics_Gdi", "Win32_System_Time", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_Media_Audio", "Win32_Globalization", "Win32_UI_Input_KeyboardAndMouse", "Win32_Storage_Packaging_Appx", "Win32_System_Recovery"] }
+windows = { version = "0.61", default-features = false, features = ["ApplicationModel"] }      # already there for notifications. Opening at login, in the Store package
 tray-icon = { version = "0.21", default-features = false }
 tauri-winrt-notification = "0.7"
 winreg = "0.55"
 
+[[bin]]
+name = "theguardw"      # opens the Store package without a console window
+path = "msix/launcher.rs"
+required-features = ["store"]
+
 [features]
+# Also builds the opener for the Store package. TheGuard itself is the same program either way.
+store = []
 # Lets the tests pause without a person to ask. Never in a released build.
 unattended = []
 # `--snapshot <folder>` draws every screen to a PNG, and `--window panel --demo` opens one, both on an invented computer.
