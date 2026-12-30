@@ -31,6 +31,12 @@ final class ClaimTests: XCTestCase {
         let t = claim(aider, 60_000); XCTAssertEqual(t.answer, "too_big"); XCTAssertEqual(t.most_mb, 65_536 - 6_553); XCTAssertNil(t.claim)
         XCTAssertEqual(a.release(codex, g.claim!, now: now).answer, "released"); XCTAssertEqual(a.renew(claude, w.claim!, now: now).answer, "go"); fits()
     }
+    func testContainersFillTheClaimAndNothingElse() {
+        let at = Int(Date().timeIntervalSince1970); _ = claim(codex, 4_000); let spare = a.spareMB; used += 3_000; look(); XCTAssertEqual(a.spareMB, spare - 3_000, "set aside, and in use as well")
+        a.boxed = [1: [.init(made: at, mb: 3_000)]]; XCTAssertEqual(a.spareMB, spare); XCTAssertEqual(a.state().turns[0].because.hasSuffix("Containers it started hold \(Words.gb(3_000))."), true, a.state().turns[0].because)
+        a.boxed = [1: [.init(made: at - 60, mb: 3_000)], 2: [.init(made: at, mb: 3_000)]]; XCTAssertEqual(a.spareMB, spare - 3_000, "one from before the claim, and one nobody claimed for")
+        a.boxed = [1: [.init(made: at, mb: 9_000)]]; XCTAssertEqual(a.spareMB, spare + 1_000, "never more than was claimed"); pass(5); XCTAssertNil(held(codex)); XCTAssertTrue(a.state().signals.isEmpty, "and nobody is judged for it")
+    }
     func testAToolIsSharedByTakingTurns() {
         _ = claim(codex, 1_000, min: 5, uses: ["Simulator"], why: "Checking /Users/me/secret.swift in Login.swift for Node.js")
         let w = claim(claude, 1_000, uses: ["simulator"]); XCTAssertEqual(w.answer, "wait"); XCTAssertEqual(w.behind, "Codex"); XCTAssertEqual(w.behind_tool, "simulator"); XCTAssertEqual(w.about_seconds, 300)

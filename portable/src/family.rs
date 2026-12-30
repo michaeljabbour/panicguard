@@ -3,7 +3,8 @@
 //!
 //! What can be missed: a helper whose starter came and went between two looks (half a second while an agent is at work). On Linux most of those are
 //! still caught, by the group or session they're in, or by the control group and surroundings they inherited. On Windows they aren't. One started
-//! through another service (systemd-run, docker, a scheduled task) was never the agent's child, and can't be told apart from the rest of the computer.
+//! through another service (systemd-run, a scheduled task) was never the agent's child, and can't be told apart from the rest of the computer. Docker's
+//! containers aren't its children either; `started` works out whose they are.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -183,6 +184,11 @@ pub fn installed(e: &Path) -> bool {
 pub fn file(pid: u32) -> Option<PathBuf> {
     use sysinfo::*; let p = Pid::from_u32(pid); let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always)); let x = s.process(p)?; Some(x.exe().map(PathBuf::from).unwrap_or_else(|| x.name().into()))
 }
+/// The folders these work in, once each.
+pub fn folders(pids: &[u32]) -> Vec<PathBuf> {
+    use sysinfo::*; let p: Vec<Pid> = pids.iter().map(|p| Pid::from_u32(*p)).collect(); let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::Some(&p), true, ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always).without_tasks());
+    let mut v: Vec<PathBuf> = p.iter().filter_map(|p| s.process(*p)?.cwd().map(Into::into)).collect(); v.sort(); v.dedup(); v
+}
 /// The file a process runs, and how it was started.
 pub fn about(pid: u32) -> Option<(PathBuf, Vec<String>)> {
     use sysinfo::*; let p = Pid::from_u32(pid); let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::Some(&[p]), true, ProcessRefreshKind::nothing().with_exe(UpdateKind::Always).with_cmd(UpdateKind::Always));
@@ -335,5 +341,6 @@ fn climb(pid: u32, table: &[Proc]) -> Option<((Id, String, String), Id)> {
         assert_eq!(f.strays((300, 30), &t, &e), [1, 2], "it could be either's"); assert!(f.strays((301, 30), &t, &e).is_empty(), "its starter is there, and is nobody's helper"); assert_eq!(f.strays((302, 15), &t, &e), [1], "older than the second"); assert!(f.strays((90, 6), &t, &e).is_empty(), "older than both");
         struct Far; impl Eyes for Far { fn memory(&self, _: Id) -> Option<u64> { None } fn akin(&self, _: Id, _: Id) -> bool { false } fn theirs(&self, _: Id) -> bool { false } fn apart(&self, _: Id, r: Id) -> bool { r.0 == 100 } } assert_eq!(f.strays((300, 30), &t, &Far), [2], "the desktop opened it");
     }
+    #[test] fn it_says_where_a_program_works() { assert_eq!(folders(&[std::process::id()]), [std::env::current_dir().unwrap()]); }
     #[test] fn this_system_answers() { let t = table().unwrap(); let me = std::process::id(); let p = t.iter().find(|p| p.pid == me).unwrap(); assert_eq!(start(me), Some(p.start)); assert!(t.iter().any(|x| x.pid == p.up)); let held = std::hint::black_box(vec![7u8; 8 << 20]); assert!(Real.memory((me, p.start)).unwrap() >= 8, "holds 8 MB"); drop(held); assert_eq!(Real.memory((me, p.start + 1_000_000)).unwrap_or(0) * (cfg!(target_os = "macos") as u64), 0); assert!(about(me).unwrap().0.ends_with(std::env::current_exe().unwrap().file_name().unwrap())); }
 }

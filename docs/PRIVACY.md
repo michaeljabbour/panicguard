@@ -74,7 +74,7 @@ While **Agents → Workload** is open, TheGuard reads the list of your running p
 
 ### Containers
 
-While **Agents → Workload** is open, when you press **Measure** there, when a container engine is the reason for a memory notice, or when you run `--containers`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
+While **Agents → Workload** is open, when you press **Measure** there, when a container engine is the reason for a memory notice, when you run `--containers`, or every few seconds while an agent has a memory claim or runs `docker`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
 
 - **Shown:** names of containers, projects and images, their state, memory, limits and processor use, and how much the engine keeps on the disk.
 - **Compared, then forgotten:** the folders a container was set up in or uses, to find the agent session in the same folder. They are never shown.
