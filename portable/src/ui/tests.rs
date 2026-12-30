@@ -195,3 +195,9 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
     let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); let all = w.names().join("\n"); for n in ["theguard", "Subscription limits", "Claude \u{b7} 5-hour limit, ", "Used up by ", "Highest recorded use was"] { assert!(all.contains(n), "{n} is missing from {all}") } w.click("History: Crash reports"); assert!(w.u().console.crashes);
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, N); assert!(w.names().iter().any(|n| n.contains("are working on the same files")));
 }
+#[test] fn fine_never_hides_an_agent_that_waits() {
+    let title = |s, f: fn(&mut View)| { let w = W::new(Which::Panel, s, N); w.d.edit(f); let mut w = w; w.go(3); w.u().headline() };
+    assert_eq!(title(Scene::Calm, |_| ()), "2 agents need you"); assert_eq!(title(Scene::Paused, |_| ()), "One app is paused"); assert!(title(Scene::Strain, |_| ()).ends_with("is under strain")); assert!(title(Scene::Alarm, |_| ()).ends_with("needs help now"));
+}
+#[test] fn it_can_look_for_a_new_version_at_once() { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.click("Check now"); assert_eq!(w.did(), ["check version"]); w.go(2); assert_eq!(w.d.view().version_said, "You have the latest."); }
+#[test] fn a_snooze_says_when_it_ends() { let mut w = W::new(Which::Panel, Scene::Calm, |_, d| d.edit(|v| v.snoozed_until = v.time + 3600)); w.go(2); w.rect("Unsnooze"); let u = w.u().v.clone(); assert!(u.snoozed_until > u.time); }

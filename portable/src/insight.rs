@@ -84,7 +84,7 @@ impl Live {
 /// A session that can't go on without a person, or doesn't seem to be getting anywhere.
 #[derive(Clone, Debug, PartialEq)] pub struct Need { pub id: String, pub name: String, pub kind: Why, pub since: u64 }
 impl Need {
-    pub fn words(&self, now: u64) -> String { let t = span(now.saturating_sub(self.since)); match self.kind { Why::Approval => format!("Waited {t} for approval"), Why::Stall => format!("No progress for {t}. It may be a long build"), Why::Failures => "Keeps failing or retrying".into() } }
+    pub fn words(&self, now: u64) -> String { let t = span(now.saturating_sub(self.since)); match self.kind { Why::Approval => format!("Waited {t} for approval"), Why::Stall => format!("No progress for {t}"), Why::Failures => "Keeps failing or retrying".into() } }
 }
 pub fn needs(all: &[Live]) -> Vec<Need> { let mut v: Vec<Need> = all.iter().filter_map(Live::need).collect(); v.sort_by(|a, b| (a.kind, a.since, &a.id).cmp(&(b.kind, b.since, &b.id))); v }
 pub fn waiting(n: usize) -> String { if n == 1 { "1 agent needs you".into() } else { format!("{n} agents need you") } }

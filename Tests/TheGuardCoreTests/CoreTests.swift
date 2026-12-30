@@ -310,6 +310,10 @@ final class PrivacyTests: XCTestCase {
         for p in ["/System/Library/CoreServices/ControlCenter.app", "/usr/libexec/replayd"] { XCTAssertTrue(Privacy.filter.contains("processImagePath == \"" + p)) }     // a label alone could be faked
     }
     func testBusyIsNotFine() { XCTAssertEqual(Words.headline(.calm, paused: 0, busy: true).title, "Your Mac is busy"); XCTAssertEqual(Words.headline(.critical, paused: 0, busy: true).title, "Your Mac needs help now") }
+    func testFineNeverHidesAnAgentThatWaits() {
+        XCTAssertEqual(Words.headline(.calm, paused: 0, needs: 2).title, "2 agents need you"); XCTAssertEqual(Words.headline(.calm, paused: 0, busy: true, needs: 1), Message("1 agent needs you", "Your Mac is busy, but work is waiting for you."))
+        XCTAssertEqual(Words.headline(.warning, paused: 0, needs: 2).title, "Your Mac is under strain"); XCTAssertEqual(Words.headline(.calm, paused: 1, needs: 2).title, "One app is paused"); XCTAssertEqual(Words.headline(.calm, paused: 0).title, "Your Mac is fine")
+    }
     func testKnowsAIApps() {
         for (n, i) in [("Claude", "com.anthropic.claudefordesktop"), ("Wispr Flow", "com.electron.wispr-flow"), ("ChatGPT", "com.openai.codex"), ("TandemClick", "com.paulkasten.shadowcursor")] { XCTAssertTrue(Privacy.isAI(n, i), n) }
         for (n, i) in [("Photo Booth", "com.apple.PhotoBooth"), ("zoom.us", "us.zoom.xos"), ("Museum Guide", "org.museum"), ("Pokemon", "x.pokemon")] { XCTAssertFalse(Privacy.isAI(n, i), n) }
@@ -555,7 +559,7 @@ final class WordsAndTonesTests: XCTestCase {
         let all = [Words.paused(a), Words.low(u), Words.runningOut(u, seconds: 40), Words.cpu(u), Words.gpu("X"), Words.hot(critical: true, u),
                    Words.criticalNotPaused(u, automatic: true), Words.recovered([a]), Words.captureStuck, Words.blame("X"), Words.recordLost, Words.asks("Claude", "pause", "X", reason: ""),
                    Words.crashed(PanicReport(file: "f", date: Date(), process: "X", summary: "")), Words.access(Access(app: "X", uses: .camera, ai: true, since: 0), first: true)]
-            + [Level.calm, .warning, .critical].flatMap { l in [0, 1].map { Words.headline(l, paused: $0) } }
+            + [Level.calm, .warning, .critical].flatMap { l in [0, 1].map { Words.headline(l, paused: $0) } } + [false, true].map { Words.headline(.calm, paused: 0, busy: $0, needs: 2) } + [Words.updated("0.6.3")]
             + Diagnostic.Kind.allCases.map { Words.explain(DiagnosticGroup(all: [Diagnostic(file: "f", date: Date(), kind: $0, name: "X", program: "x")])) }
         for m in all { for w in ["process", "PID", "swap", "kernel", "SIGSTOP", "replayd", "!", "RAM", "%"] {
             XCTAssertFalse((m.title + " " + m.body).replacingOccurrences(of: "processor", with: "").contains(w), "\(w) in \(m)") }

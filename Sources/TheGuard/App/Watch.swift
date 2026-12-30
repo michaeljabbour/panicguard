@@ -36,7 +36,7 @@ import TheGuardCore
         if let newer { return "Install " + newer + " and restart" }
         if checkingVersion { return "Checking…" }
         if checkedVersion == .unknown { return "Retry update check" }
-        if checkedVersion == .current { return "Up to date" }
+        if checkedVersion == .current { return "Up to date (\(Self.version))" }
         return "Check for updates"
     }
     func updateFromMenu() {
@@ -204,13 +204,16 @@ import TheGuardCore
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
         _ = await checkForUpdates(showResult: false)
     }
+    private var checks = 0
     func checkForUpdates(showResult: Bool = true) async -> Updates.Answer {
         guard !demo, !checkingVersion else { return checkedVersion ?? .unknown }
         checkingVersion = true
         defer { checkingVersion = false }
         Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastVersionCheck")
         let answer = await Updates.check(Self.version)
-        checkedVersion = showResult ? answer : nil
+        checkedVersion = showResult ? answer : nil; checks += 1; let mine = checks
+        // An answer is about the moment it was given, so it doesn't stay on the menu.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in if let self, self.checks == mine { self.checkedVersion = nil } }
         if case .newer(let v) = answer { newer = v } else if answer == .current { newer = nil }
         Prefs.d.set(newer, forKey: "availableVersion")
         return answer
@@ -409,7 +412,8 @@ import TheGuardCore
     private func tell(_ x: Access) {
         let first = !met.contains(x.id), mode = Prefs.privacy
         met.insert(x.id); keep(try? JSONEncoder().encode(met), "met.json")
-        guard always(x.uses) || mode != "never", first || always(x.uses) && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
+        let every = always(x.uses) || mode == "always" || mode == "ai" && x.ai
+        guard every || mode != "never", first || every && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 else { return }
         if let s = snoozedUntil, s > Date(), !first { return }
         told[x.id] = Date()
         show(.privacy(x), Words.access(x, first: first), icon: Self.bundle(named: x.app))

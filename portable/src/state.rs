@@ -19,6 +19,7 @@ pub struct View {
     pub reports: Arc<Vec<Report>>,                       // this week's
     pub snoozed_until: u64,                              // 0 when not
     pub new_version: Option<String>,
+    pub version_said: String,                            // what looking for one just now said, for a minute
     pub checks: Vec<Check>,                              // asking providers for their limits
     pub silent: bool,                                    // nothing here can play a sound
     pub notice: Option<String>,                          // one thing worth saying in the window, such as rules changed from outside
@@ -153,6 +154,8 @@ pub trait Act: Send + Sync {
     fn helpers(&self) -> Vec<&'static str>;
     fn ask_helper(&self, name: &str);
     fn open_new_version(&self);
+    /// Looks for a new version now. The answer comes in `View::version_said` or `View::new_version`.
+    fn check_version(&self) {}
     /// After `View::notice` said the rules were changed from outside: keep that change, or put things back.
     fn outside(&self, _keep: bool) -> Done { Done { ok: true, message: String::new() } }
     /// What TheGuard has to say, in no order. `answer` takes the button's id, or "gone" when news left by itself. `seq` says which words were answered.

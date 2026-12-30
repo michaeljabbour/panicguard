@@ -82,7 +82,12 @@ import TheGuardCore
         let rows = parts().filter { $0.id == "console.report" }; if let x = rows.last { AXUIElementPerformAction(x.e, kAXPressAction as CFString) }; await wait(0.4); say("report: click shows what happened", m.picked == ConsoleModel.notes)
         // C4
         m.tab = .settings; w.setContentSize(ConsoleView.least); await wait(0.4)
-        for s in SettingsSection.allCases { let q = ConsoleModel(folder: nil); q.section = s; let h = NSHostingView(rootView: SettingsView(model: q, total: 64 << 30).page(562)).fittingSize.height; await press("console.section." + s.rawValue); say("settings: \(s.rawValue) is one screen (\(Int(h)) of \(Int(ConsoleView.least.height - ConsoleView.header)))", m.section == s && h <= ConsoleView.least.height - ConsoleView.header) }
+        // Whatever doesn't fit the smallest window has to be within reach of scrolling, so the part that scrolls must end inside the window.
+        func scrolling(_ x: NSView) -> [NSScrollView] { ((x as? NSScrollView).map { [$0] } ?? []) + x.subviews.flatMap(scrolling) }
+        for s in SettingsSection.allCases {
+            await press("console.section." + s.rawValue); let a = scrolling(v).map { ($0.convert($0.bounds, to: nil), $0.documentView?.frame.height ?? 0) }.filter { $0.0.minX > 200 }
+            say("settings: all of \(s.rawValue) can be reached in the smallest window", m.section == s && !a.isEmpty && a.allSatisfy { $0.0.minY >= -1 && $0.0.height > 60 }, "\(a)")
+        }
         func ground() -> String { let b = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: b); let c = b.colorAt(x: 20, y: b.pixelsHigh - 20)!; return "\(Int(c.redComponent * 255)),\(Int(c.greenComponent * 255)),\(Int(c.blueComponent * 255))" }
         let dark = ground(); Prefs.d.setVolatileDomain(["finish": "navy", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain); NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: Prefs.d); await wait(0.8); say("settings: a new finish shows at once", ground() != dark, "\(dark) then \(ground())")
         // The bar at the top is under the window's own title bar. It has to get the clicks.
