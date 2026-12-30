@@ -1,6 +1,6 @@
 //! What each agent session was doing, written beside the record once a minute, so a slowdown can be matched to it days later.
 //! The adapters in `integrations/` report sessions; this only copies their latest state, and measures the program behind each one.
-//! No prompts, paths or arguments: they never reach the file this reads. `Sessions.swift` keeps the same lines on the Mac.
+//! No prompts, full paths or arguments: they never reach the file this reads. Of a path only the last folder's name is kept. `Sessions.swift` keeps the same lines on the Mac.
 use crate::keep::{Keep, SESSIONS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

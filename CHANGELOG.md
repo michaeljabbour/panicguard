@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.
+- See context and subscription limits in the menu and on Now, with the weekly limit and reset times when Claude Code reports them.
+- Small and Large are redesigned on Mac. Large is one layout with context, limits and sessions beside the apps.
+- Sessions carry the name of their folder instead of a code. Only the folder's name is kept, on this computer.
+- Reports is now History. It says what sessions did, how long they waited for you, and which session changed most before a slowdown. Crash reports are inside.
+- Agents has a Workload page: programs by session, the simulator and graphics processor, repeated MCP servers, open ports, and disk use when you ask.
 - Agents can name the worktree and files they will change when they claim. Two agents on the same files in one worktree are both warned, and nothing is blocked. Agents in separate worktrees are left alone.
 - Pick a moment from the last week in the console and see what each reporting agent session was doing then, with its tokens and memory. This works on Mac, Windows and Linux.
 - Session history stays on this computer in at most 10 MB, without prompts. All records now fit in 110 MB, up from 100 MB.

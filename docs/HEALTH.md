@@ -1,6 +1,6 @@
 # Agent health
 
-Open **Console → Agents → Overview**. TheGuard measures participating process families through [agent sharing](AGENTS.md). Separate, optional adapters report what a session is doing. The two lists stay separate because several sessions can run in one app. A shared model can serve many sessions. Adding their memory figures together can count the same memory twice.
+Open **Console → Agents → Sessions**. TheGuard measures participating process families through [agent sharing](AGENTS.md). Separate, optional adapters report what a session is doing. The two lists stay separate because several sessions can run in one app. A shared model can serve many sessions. Adding their memory figures together can count the same memory twice.
 
 On Mac, expand a surviving helper to inspect its PID, memory, processor use and elapsed time since the agent closed. **Expected until exit** hides it until the process exits or TheGuard restarts. **Hide for now** lasts for the current view. TheGuard remembers up to 256 observed helpers in memory and checks process identity on each sample. Windows and Linux show surviving work grouped by agent. Work started outside the observed tree, including jobs inside a container, may be missed.
 
@@ -12,7 +12,25 @@ On Mac, expand a surviving helper to inspect its PID, memory, processor use and 
 - Context figures are estimates from the most recent usage report. Cumulative tokens measure traffic. The reported context budget may end at the harness's compaction threshold, before the full window. The growth rate uses the last two timed samples. Compaction clears the old estimate.
 - Health observations never trigger a pause, a termination, a bid or a model unload. The existing memory emergency and sharing rules still apply.
 
+## Subscription limits
+
+Claude Code's status line reports how much of the five-hour and weekly limits is used and when each resets. It does so on Pro, Max and Ultra plans, after the first answer in a session. TheGuard shows the newest figure any session sent. When a reset time passes, the figure is dropped until a new one arrives.
+
+A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex's limits aren't read yet, and API keys have none. Both show as not reported. Limits aren't kept in the history, so an earlier moment can't show them.
+
+## Workload
+
+**Agents → Workload** looks again every few seconds while it is open, and not otherwise.
+
+- **Workers by session** follows each program up to the session that started it. A program whose parent has exited, or that runs in a container, can be missed.
+- **Shared tools** compares who is using the simulator (on Mac) or an emulator, and the graphics processor, with who reserved it through TheGuard.
+- **MCP servers** are recognized by the package or script in their command. The memory in extra copies is what running each only once would save. That is an estimate, because sessions can't always share a server.
+- **Open ports** lists programs of yours that listen. A port held twice means which program answers depends on the address.
+- **Disk use** is measured only when you press the button. It covers build output, caches, logs, agent records and the worktrees of your open sessions, and compares with the last time. TheGuard never deletes any of it.
+
 ## Looking back at a slowdown
+
+**Console → History** lists slowdowns: memory pressure, or a processor flat out for two minutes or more. Each names the session that changed most in the ten minutes before. The change is measured. That it was the cause is a guess.
 
 Open **Console → Now**, choose **Week** and click the slow moment. The sessions button beside the time record then lists each session at that moment: what it was doing, its reported tokens, and the memory of its program with everything it started. This works on Mac, Windows and Linux. A session needs one of the adapters below.
 
@@ -27,7 +45,7 @@ Leave **Add local activity hooks to Claude Code and Codex** selected on first la
 
 Review new hooks in your clients, then start a session. Codex offers Settings → Hooks or `/hooks`. Its model events can report input counts without a context window. TheGuard shows the count without inferring a percentage. The desktop app and CLI may expose different events. Resource negotiation is configured separately.
 
-The context bar shows the highest recent session percentage. A reported percentage takes precedence over the estimate from last input and window size. Teal indicates below 75%, amber starts at 75% and red starts at 90%. Completed sessions and samples older than 15 minutes are excluded. These are display thresholds. An unavailable value never counts as zero.
+The context bar shows the highest recent session percentage. A reported percentage takes precedence over the estimate from last input and window size. The bar is plain below 75%, amber from 75% and red from 90%. Completed sessions and samples older than 15 minutes are excluded. These are display thresholds. An unavailable value never counts as zero.
 
 ## Linux setup
 
@@ -123,6 +141,6 @@ Events include ready, working, tool, progress, approval, denied, limited, failur
 
 ## Privacy and removal
 
-The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source, the harness's process ID and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks and telemetry settings, stop polling and the receiver, and delete that dedicated folder to clear the data. Deleting it also deletes the receiver's key, so clients need new settings afterwards.
+The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, subscription use and reset times, the source, the harness's process ID, the name of the folder it works in and optional sanitized model name. The folder's name is kept, never its path. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks and telemetry settings, stop polling and the receiver, and delete that dedicated folder to clear the data. Deleting it also deletes the receiver's key, so clients need new settings afterwards.
 
 The running app keeps a longer history in its own folder, in at most 10 MB. [Privacy](PRIVACY.md#session-reporting-on-mac) says what it holds and how to remove it.

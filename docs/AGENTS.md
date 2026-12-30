@@ -27,7 +27,7 @@ To confirm participation, open **Agents → Turns** during a request. An agent c
 
 ### Check connections on Mac
 
-Open **Console → Agents → Connections**, or choose **Connections** in the Large menu. **Refresh** reads the supported local profiles. **Review clients** opens registration and removal controls.
+Open **Console → Agents → Setup**, or choose **Connections** in the Large menu. **Refresh** reads the supported local profiles. **Review clients** opens registration and removal controls.
 
 ![Sample connection list with separate profile and live session columns](pictures/agents-connections.png)
 
@@ -37,7 +37,7 @@ Open **Console → Agents → Connections**, or choose **Connections** in the La
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
 | Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. A dash means no session was observed. |
 
-Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Overview** for context reports.
+Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 

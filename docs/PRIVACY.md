@@ -24,7 +24,7 @@ What you type in Feedback is compared with other reports' titles on your own com
 
 ## What it keeps
 
-On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It never records file names, window titles, or what you type.
+On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It never records window titles or what you type. The names of folders are kept in two places, marked below.
 
 | File | Holds |
 |---|---|
@@ -35,7 +35,8 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
-| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
+| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
+| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
@@ -59,9 +60,13 @@ Press Control-C to stop it, and the port closes.
 
 An agent can name the files it is changing, to be warned when another agent is on them. TheGuard keeps those paths in memory while the claim lasts, and never writes them down or shows them to another agent.
 
+### Workload
+
+While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
+
 ### Resource registration
 
-TheGuard on Mac checks TheGuard entries when you open **Agents → Connections** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
+TheGuard on Mac checks TheGuard entries when you open **Agents → Setup** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
 
 After an MCP handshake, the server creates an empty file in the user’s private temporary directory under `theguard-mcp`. Its name contains the process ID, process start time, a recognized client label or “Unknown client”, and the tool scope. The server removes it when input closes. The view checks process identity and clears stale markers after an abrupt exit. These markers are local display hints. They grant no permissions and are excluded from issue reports.
 
@@ -69,8 +74,8 @@ The [MCP helper](AGENTS.md#connect) reads supported client configuration files l
 
 ### Session reporting on Mac
 
-The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states and a hashed session identifier, and discards the original payload. It never opens transcripts. It also saves the process ID of the client, so TheGuard can measure its memory. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events.
+The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states, subscription use, the name of the folder the session works in and a hashed session identifier, and discards the original payload. It never opens transcripts. It also saves the process ID of the client, so TheGuard can measure its memory. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events.
 
-While TheGuard runs, it copies the latest state of each session into its own `sessions.jsonl` once a minute, on Mac, Windows and Linux. That is how the console shows sessions beside an earlier moment. The copy holds no prompts, paths, command arguments or process IDs. Agents can't read it through TheGuard's tools, and it is left out of exports, Ask and weekly issue diagnostics.
+While TheGuard runs, it copies the latest state of each session into its own `sessions.jsonl` once a minute, on Mac, Windows and Linux. That is how the console shows sessions beside an earlier moment. The copy holds the name of the session's folder, such as "website", and no prompts, full paths, command arguments or process IDs. Agents can't read it through TheGuard's tools, and it is left out of exports, Ask and weekly issue diagnostics.
 
 Disconnect in Settings → AI agents to remove the installed handlers. The history already kept stays until newer sessions replace it, or until you uninstall or delete the `sessions` files.

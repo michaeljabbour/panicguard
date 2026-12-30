@@ -48,6 +48,7 @@ src/
   line.rs       The private line agents and the command line use
   keep.rs       What is kept on disk; record.rs is the minute-by-minute record
   sessions.rs   What each agent session was doing, once a minute beside that record
+  insight.rs    Who waits, limits, slowdowns, and what the sessions have running
   reports.rs    Crash reports; updates.rs asks for the newest version
   state.rs      What a window shows, and what a person can do there
   ui/           The windows. Each is a program of its own, started by the guard

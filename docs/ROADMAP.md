@@ -31,7 +31,6 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 
 - [x] Expose local status, reports and resource requests through MCP and the command line.
 - [x] Let cooperating agents claim, renew and release memory.
-- [x] Warn agents that claim the same files in one worktree.
 - [x] Keep a configurable memory reserve for the person using the computer.
 - [x] Queue requests for the same declared tool, such as a simulator.
 - [x] Schedule turns by bid or arrival order, with limits on bidding.
@@ -98,20 +97,29 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [ ] Offer a Homebrew cask.
 - [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
 
-## Exploring for people running many agents
+## In the next release: people running many agents
 
-| Next question | What works already | What remains |
+These are built and waiting for a release. Mac, Windows and Linux have all of them unless noted.
+
+- [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
+- [x] Show context and subscription limits, with reset times, in the menu and on Now.
+- [x] Warn when agents edit the same files, without collecting file contents.
+- [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
+- [x] Find MCP servers running more than once and estimate the memory in extra copies.
+- [x] Tell a struggling provider from one failing session by comparing sessions.
+- [x] Measure build output, caches, logs and worktrees on request, and say what grew.
+- [x] Trace programs and their growth back to the session that started them.
+- [x] Show open ports, their owners and ports held twice.
+- [x] Summarize what happened in a period: turns, waits, errors and, on Mac, leftover helpers.
+- [x] Name the session that changed most before a slowdown.
+
+## Exploring next
+
+| Question | What works already | What remains |
 | --- | --- | --- |
-| Which approval should I handle first? | The overview counts reported approvals. | Build a queue that opens the right session. |
-| Are agents editing the same files? | Work is grouped by process family. | Detect workspace collisions without collecting file contents. |
-| Who is blocking the simulator or GPU? | Agents can reserve declared tools. | Explain contention from work outside those reservations. |
-| Do I need all these MCP servers? | Surviving helpers are visible. | Identify redundant servers and estimate reclaimable memory. |
-| Is the provider struggling? | A session can report retries and throttling. | Correlate failures across sessions using the same provider. |
-| What is filling the disk? | TheGuard bounds its own history. | Track growth in build output, caches, logs and worktrees. |
-| Which agent launched these workers? | Process families show grouped resource use. | Trace growth back to the spawning session. |
-| Why will my server not start? | Local process activity is visible. | Identify port conflicts and the owning process. |
-| What happened overnight? | The console keeps a system record and recent decisions. | Summarize completions, blocked work, errors and leftover helpers. |
-| What triggered the slowdown? | The next release shows each reporting session beside any moment of the last week. | Point out the session that changed most before a slowdown. |
+| How much of my Codex limit is left? | Claude Code reports its limits. | Find a source for Codex's limits. |
+| Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
+| Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 
 ## Longer-term milestones
 

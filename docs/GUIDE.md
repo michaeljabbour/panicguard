@@ -12,11 +12,12 @@ For bidding and resource sharing, [register the MCP server](AGENTS.md#connect) a
 
 Click the icon in the menu bar, or press Control Option Command G.
 
-The number beside the icon counts distinct apps currently detected using the microphone, camera, screen or location. Select the active app count at the top of the menu for an app-by-app list. Choose a resource icon to see its history. The gear opens macOS settings for that resource. Keyboard and mouse entries indicate permission only.
+The icon carries two signs. A speech bubble with a number counts agents that wait for you: an approval, repeated failures, or no progress for ten minutes. An eye with a number counts apps using your microphone, camera, screen or location now. When nobody waits and a limit or a context passes 90%, that shows instead. In an emergency the icon stands alone. On Windows and Linux the icon gets a full dot for agents and a ring for apps, and pointing at it says both in words.
 
-- **Memory, CPU, GPU** at the top. Click one to rank the apps by it.
-- **AI pressure** shows CPU and memory by app, reported approvals and stalls, and memory claims.
-- **Menu size** controls how much you see at once. Choose **Large** in the AI pressure row to open a flyout beside the app list. Choose **Small** to return to the shorter list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens, AI pressure opens in place. **Connections** opens the [MCP client list](AGENTS.md#check-connections-on-mac). **Agents** opens the overview.
+- **Who needs you** comes first. Each agent that waits for you has a row. On Mac, a click brings its terminal or app forward if it can be found, and opens Agents if not. On Windows and Linux it opens Agents.
+- **Memory, CPU, GPU.** Click one to rank the apps by it.
+- **Context and subscription.** The session with the fullest context, and the limit that runs out first with the time it resets. The small mark on a limit shows how much of its time has passed, so a bar beyond the mark is being used faster than it lasts. [Session reporting](HEALTH.md) says which clients report them.
+- **Small and Large**, on Mac. Large puts context, every limit and the sessions beside the app list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens the menu stays small.
 - **Heat** opens thermal details on Mac, including the system thermal state and leading CPU users.
 - **The apps**, each as a line. Click one to raise it into its last hour. The button on the right pauses or resumes it.
 - **Who's listening**: microphone, camera, screen, and the apps that can follow your keyboard. Click the row for everyone who used one today.
@@ -52,9 +53,13 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 
 Open it from the menu, or right-click the icon.
 
-- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Click or drag along the time record to go back up to a week. At an earlier moment, the sessions button shows what each reporting agent session was doing and its memory. Replay plays the whole period in ten seconds. Click an app to follow it through time.
-- **Agents.** Overview shows AI app memory and CPU separately from claims, session context and warnings. On Mac, Turns and Issues appear when relevant. [Session reporting](HEALTH.md) explains the thresholds and client setup. You can put one first, ask it to use less, or hold it.
-- **Reports.** The week's crash reports in plain words. The original text is one click away. If the Mac crashed more than once, it says whether it was the same problem.
+- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Beside it: who needs you, how full each context is, what is left of the subscription, and who uses the microphone, camera or screen. Click or drag along the time record to go back up to a week. It shows context and sessions under processor, graphics and memory, with waits for approval in their own colour. Replay plays the whole period in ten seconds. Click an app to follow it through time.
+- **Agents.**
+  - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
+  - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
+  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
+  - On Mac, **Setup** has connections and rules. On Windows and Linux, **Signals** and **Rubric** have their own pages.
+- **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
 ![An earlier moment](pictures/timeline.png)
