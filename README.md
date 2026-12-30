@@ -21,9 +21,15 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 ## Install
 
-Downloads are on [the homepage](https://michaeljabbour.github.io/theguard/#install) as each version comes out. To build it from source:
+Downloads are on [the homepage](https://michaeljabbour.github.io/theguard/#install) as each version comes out.
 
-**Mac.** Needs macOS 14 or later, and Xcode or its command line tools.
+**Mac with Homebrew.** Needs macOS 14 or later. TheGuard still updates itself, and `brew upgrade` works too.
+
+```sh
+brew install --cask michaeljabbour/tap/theguard
+```
+
+**Mac from source.** Needs macOS 14 or later, and Xcode or its command line tools.
 
 ```sh
 git clone https://github.com/michaeljabbour/theguard.git && cd theguard
