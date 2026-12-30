@@ -131,7 +131,7 @@ struct SourcePermission: View {
             Text((active ? "Manage " : "Connect ") + source.rawValue).font(.title2)
             Label(source.purpose, systemImage: source.icon)
             if source.hook {
-                if hook == nil { Text("Open the client once, then refresh Connections.") }
+                if hook == nil { Text("Open the client once, then refresh Setup.") }
                 else if !active && hook?.canAdd != true { Text("Review the existing hooks in this client. Custom entries stay in place.") }
                 else {
                     Text("TheGuard adds local event handlers to this profile. It keeps activity counters and timing on this Mac. Reload the client and review hook approvals there.")

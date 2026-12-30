@@ -3,17 +3,20 @@ import TheGuardCore
 
 /// Everything the Workload page looks at in one go. It is read while the page is open, and forgotten when it closes.
 struct Workload: Equatable {
-    var trees: [WorkerTree] = [], tools: [ToolServer] = [], shared: [SharedTool] = [], ports: [OpenPort] = []
+    var trees: [WorkerTree] = [], tools: [ToolServer] = [], shared: [SharedTool] = [], ports: [OpenPort] = [], engines: [ContainerEngine] = []
 
     static func read(roots: [(pid: Int32, name: String, by: Int)], gpu: [Int32: Double], turns: [AgentTurn], before: [Int32: Int]) -> Workload {
         let table = Processes.snapshot(cpu: false), all = Machine.running(table), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map { (pid: $0.pid, name: $0.name) }
-        return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns), ports: Machine.ports())
+        let homes = live.compactMap { s in Machine.folder(s.pid).map { (folder: $0, name: s.name) } }
+        let engines = ContainerEngine.held(ContainerEngine.look(), Processes.usage(table)).map { e in var e = e; e.beside(homes, home: NSHomeDirectory()); return e }
+        return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns), ports: Machine.ports(), engines: engines)
     }
     static let sample = Workload(
         trees: [WorkerTree(pid: 812, name: "theguard · Claude", ownMB: 640, kinds: [.init(name: "swift-frontend", count: 8, mb: 3900), .init(name: "node", count: 3, mb: 420)], grewMB: 1800), WorkerTree(pid: 990, name: "site · Codex", ownMB: 380, kinds: [.init(name: "node", count: 5, mb: 1200)], grewMB: 40)],
         tools: [ToolServer(name: "@playwright/mcp", copies: 3, mb: 720, spareMB: 480, users: ["notes · Amplifier", "site · Codex", "theguard · Claude"]), ToolServer(name: "github-mcp-server", copies: 1, mb: 60, spareMB: 0, users: ["theguard · Claude"])],
         shared: [SharedTool(name: "Simulator", users: [.init(name: "Simulator", session: "theguard · Claude")], holders: ["Codex"], waiting: ["Copilot"]), SharedTool(name: "Graphics processor", users: [.init(name: "Ollama", share: 62)])],
-        ports: [OpenPort(port: 3000, owners: [.init(pid: 991, name: "node", address: "127.0.0.1"), .init(pid: 1204, name: "node", address: "*")]), OpenPort(port: 5432, owners: [.init(pid: 640, name: "postgres", address: "127.0.0.1")]), OpenPort(port: 11434, owners: [.init(pid: 402, name: "ollama", address: "127.0.0.1")])])
+        ports: [OpenPort(port: 3000, owners: [.init(pid: 991, name: "node", address: "127.0.0.1"), .init(pid: 1204, name: "node", address: "*")]), OpenPort(port: 5432, owners: [.init(pid: 640, name: "postgres", address: "127.0.0.1")]), OpenPort(port: 11434, owners: [.init(pid: 402, name: "ollama", address: "127.0.0.1")])],
+        engines: [.sample])
 }
 
 struct WorkloadView: View {
@@ -31,7 +34,7 @@ struct WorkloadView: View {
         ScrollView {
             HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 18) { workers; Divider(); shared; Divider(); servers }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { ports; Divider(); ContainersView(engines: now.engines, looked: looked); Divider(); space }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 40).padding(.vertical, 20)
         }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
             guard !watch.demo else { return }
@@ -98,7 +101,7 @@ struct WorkloadView: View {
     @ViewBuilder private var space: some View {
         let places = watch.demo ? DiskUse.sample : disk.places
         HStack { Text("Disk use").partHeading(); Spacer(); Button(disk.busy ? "Measuring…" : places.isEmpty ? "Measure" : "Measure again") { disk.measure(watch) }.buttonStyle(PillButton()).disabled(disk.busy || watch.demo) }
-        if places.isEmpty { quiet("Measures build output, caches, logs, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.") }
+        if places.isEmpty { quiet("Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.") }
         ForEach(places.prefix(12)) { d in
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) { Text(d.name).lineLimit(1).truncationMode(.middle); quiet("\(d.kind.rawValue). \(d.words(Int((disk.at ?? Date()).timeIntervalSince1970)))") }
@@ -115,7 +118,7 @@ struct WorkloadView: View {
     @Published private(set) var busy = false
     @Published private(set) var at: Date?
     private struct Saved: Codable { var at: Int, places: [DiskPlace] }
-    static let sample = [DiskPlace(name: "Xcode build output", kind: .build, mb: 38_400, was: 31_200, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "theguard · target", kind: .build, mb: 6100, was: 5900, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "fix-menu · worktree of theguard", kind: .tree, mb: 2300), DiskPlace(name: "npm cache", kind: .cache, mb: 1900)]
+    static let sample = [DiskPlace(name: "Docker images", kind: .container, mb: 145_000, was: 131_000, since: Int(Date().timeIntervalSince1970) - 90_000, note: "112 GB in images no container uses"), DiskPlace(name: "Xcode build output", kind: .build, mb: 38_400, was: 31_200, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "theguard · target", kind: .build, mb: 6100, was: 5900, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "fix-menu · worktree of theguard", kind: .tree, mb: 2300), DiskPlace(name: "npm cache", kind: .cache, mb: 1900)]
     private func file(_ f: URL) -> URL { f.appendingPathComponent("disk.json") }
     func recall(_ f: URL) { if places.isEmpty, let d = try? Data(contentsOf: file(f)), let s = try? JSONDecoder().decode(Saved.self, from: d) { places = s.places; at = Date(timeIntervalSince1970: Double(s.at)) } }
     func measure(_ w: Watch) {
@@ -123,7 +126,7 @@ struct WorkloadView: View {
         Task {
             let new = await Task.detached(priority: .utility) {
                 let table = Processes.snapshot(cpu: false), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map(\.pid)
-                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))), old, at: was)
+                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))) + ContainerEngine.space(), old, at: was)
             }.value
             places = new; at = Date(); busy = false
             if let d = try? JSONEncoder().encode(Saved(at: Int(Date().timeIntervalSince1970), places: new)) { try? d.write(to: to, options: .atomic); chmod(to.path, 0o600) }

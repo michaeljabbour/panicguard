@@ -6,7 +6,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI agents → Connections**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone. If it finds tools that aren't connected, TheGuard asks once whether to connect them. On every system, **Computer → AI tools** connects or disconnects each one.
+Choose **Setup** on Now, in the Large menu, or under **Settings → AI agents**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone. If it finds tools that aren't connected, TheGuard asks once whether to connect them. On every system, **Computer → AI tools** connects or disconnects each one.
 
 | Setting | What it does |
 | --- | --- |
@@ -17,13 +17,13 @@ Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI
 ### Mac setup in 0.6.1
 
 1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later for JSON profiles. Codex uses TOML and needs Python 3.11 or later.
-2. Keep **Connect my AI tools, with a rule for Antigravity** selected (**Register MCP and add an Antigravity rule if present** up to 0.6.2) and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
+2. Keep **Connect my AI tools, so they can ask for a turn** selected (**Register MCP and add an Antigravity rule if present** up to 0.6.2) and choose **Start**. It registers TheGuard's MCP command with the clients it finds, and adds a rule to Antigravity if you have it. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
 3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Refresh** checks existing profiles without editing them.
 4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
 
 **Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
 
-To confirm participation, open **Agents → Turns** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
+To confirm participation, open **Bids** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
 
 ### Check connections on Mac
 
@@ -37,7 +37,7 @@ Open **Console → Agents → Setup**. Agent apps on the left can request resour
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
 | Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. Registered alone means no session was observed. |
 
-Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Sessions** for context reports.
+Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Bids** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 

@@ -31,6 +31,7 @@ import TheGuardCore
     @Published private(set) var pos: Date?               // the moment being looked at; nil is now
     @Published private(set) var playing = false
     @Published var follow: String?                       // an app kept in view while moving through time
+    var keyed: String?                                   // the app the keyboard is on
     // Reports
     @Published var reports: [Diagnostic] = []
     @Published var picked: DiagnosticGroup.ID?
@@ -71,8 +72,8 @@ import TheGuardCore
     var routine: [DiagnosticGroup] { DiagnosticGroup.from(shown.filter { !$0.kind.matters }) }
     static let notes = "notes"
     var current: DiagnosticGroup? { picked == Self.notes && !routine.isEmpty ? nil : important.first { $0.id == picked } ?? important.first }
-    /// Days of the week with a crash, 0 for today, and whether the Mac itself crashed.
-    var broken: [Int: Bool] { reports.reduce(into: [:]) { o, d in if d.kind == .macCrash || d.kind == .appCrash { let n = Self.back(Self.time(d)); if (0..<7).contains(n) { o[n] = (o[n] ?? false) || d.kind == .macCrash } } } }
+    /// Days of the week with a crash, 0 for today, and what crashed.
+    var crashDays: [Int: CrashDay] { CrashDay.week(reports.filter { $0.kind.crashed }.map { ($0.kind, Self.back(Self.time($0))) }) }
     nonisolated static func back(_ d: Date) -> Int { let c = Calendar.current; return c.dateComponents([.day], from: c.startOfDay(for: d), to: c.startOfDay(for: Date())).day ?? 0 }
     nonisolated static func time(_ d: Diagnostic) -> Date { d.kind == .macCrash ? times.of(d) : d.date }
     /// The file is written after the restart, so the time is inside it. Read once.
@@ -146,13 +147,15 @@ private struct FeedbackButton: View {
 private struct ConsoleHeader: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
+    @ObservedObject var feed: Feed
+    init(model: ConsoleModel, watch: Watch) { self.model = model; self.watch = watch; feed = watch.feed }
     @Environment(\.palette) private var p
     var body: some View {
         let past = model.tab == .now ? model.pos : nil
         // The sides take the same width, so the tabs stay in the middle until one side needs more.
         HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
+                Text(past.map { Moment.clock($0) } ?? Words.headline(watch.level, paused: watch.paused.count, busy: watch.busyNow, needs: feed.needs.count).title).font(.system(size: 15, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.85).accessibilityAddTraits(.isHeader)
                 if past != nil { Button("Back to now") { model.toNow() }.buttonStyle(QuietButton(quiet: true)).keyboardShortcut(.cancelAction).accessibilityIdentifier("console.now") }
             }.padding(.leading, 94).frame(maxWidth: .infinity, alignment: .leading)
             HStack(spacing: 2) {

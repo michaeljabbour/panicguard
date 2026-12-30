@@ -38,13 +38,13 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 |---|---|
 | `flight.jsonl` and `flight.*` | About six weeks of readings, the ten biggest apps by name, and what TheGuard did |
 | `crashes` | Its own copy of Mac crash reports, because cleaning apps delete the originals |
-| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen today, are using them now, and have been seen before |
+| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen, and when, for the last seven days; which are using them now; and which have been seen before |
 | `events.json` | Earlier today, and a little before |
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
 | `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Beside them, how much of each subscription limit was used and when it starts again. Two weeks or more with five sessions at ten hours a day |
-| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
+| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches, logs, container engines and local models with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
@@ -71,6 +71,15 @@ An agent can name the files it is changing, to be warned when another agent is o
 ### Workload
 
 While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
+
+### Containers
+
+While **Agents → Workload** is open, when you press **Measure** there, when a container engine is the reason for a memory notice, or when you run `--containers`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
+
+- **Shown:** names of containers, projects and images, their state, memory, limits and processor use, and how much the engine keeps on the disk.
+- **Compared, then forgotten:** the folders a container was set up in or uses, to find the agent session in the same folder. They are never shown.
+- **Passed over:** the engine's answer also holds commands, labels, addresses and settings. TheGuard doesn't use them. It never asks for a container's environment, logs or files.
+- **Kept:** nothing, except the sizes in `disk.json` and what a notice said. An engine on another computer is never asked, even if `DOCKER_HOST` names one.
 
 ### This computer
 

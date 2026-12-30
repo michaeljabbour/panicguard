@@ -2,11 +2,11 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.6.2. [Check the roadmap](ROADMAP.md) to see what is included.
+This guide covers version 0.6.3. [Check the roadmap](ROADMAP.md) to see what is included.
 
 ## Connecting agents
 
-Open **Connections** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
+Open **Setup** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
 
 Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup. On Windows and Linux they are in **Settings → Subscriptions**, with the limit checks.
 
@@ -55,17 +55,19 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 
 Open it from the menu, or right-click the icon.
 
-- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Beside it: who needs you, how full each context is, what is left of the subscription, and who uses the microphone, camera or screen. Click or drag along the time record to go back up to a week. It shows context and sessions under processor, graphics and memory, with waits for approval in their own colour. Replay plays the whole period in ten seconds. Click an app to follow it through time.
+- **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Beside it: who needs you, how full each context is, what is left of the subscription, and who uses the microphone, camera or screen. Click or drag along the time record to go back up to a week. Its Mic, Camera and Screen rows show when an app used each. Point at one to see which app. It shows context and sessions under processor, graphics and memory, with waits for approval in their own colour. Replay plays the whole period in ten seconds. Click an app to follow it through time.
 - **Computer.** What about this computer can slow agents or stop them, such as low disk space, a proxy, a wrong clock or an agent made for Intel. Below that, your AI tools, each with a button to connect or disconnect it. Beside them, what the computer is made of and how it is doing. It looks by itself while the console is open, and a line on Now says when something needs a look. [What it leaves alone](PRIVACY.md#this-computer).
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
-  - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
   - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
-  - On Mac, **Setup** has connections and rules. On Windows and Linux, **Signals** and **Rubric** have their own pages.
-- **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. If the Mac crashed more than once, it says whether it was the same problem.
+  - On Mac, **Setup** has connections and rules. On Windows and Linux, **Issues** and **Rules** have their own pages.
+- **Bids.** Agents take turns with heavy work by bidding for memory, and here you can watch.
+  - **Table**: the memory is in the middle, to scale, with the part that is up for bids and the part the house always keeps free. Each agent has a seat, chips for the points it has left this hour, and a string to the memory it holds. A bid in front of a seat says what it counts for now, with what waiting has added. Click an agent to see why it waits, put it first, ask it to use less, or hold it. The chips move only when somebody bids or wins, and not at all with less motion.
+  - **Timeline**: the same turns by time: who claimed memory or a tool, and until when.
+- **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. The week's line breaks on a day the whole computer went down, and only dips on a day an app crashed. Each such day says what happened, and clicking it shows its reports. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
 ![An earlier moment](pictures/timeline.png)
@@ -74,11 +76,11 @@ Open it from the menu, or right-click the icon.
 
 ## Updates
 
-Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually on any system, in Settings → General. After an update, a note says which version you have now. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
 
 ## Feedback
 
-Choose **Report an issue or suggest an idea** to open the form beside the menu, or press Feedback in the console. The optional seven-day summary shows hardware and how often known apps appeared among the ten biggest memory users. Review the exact text before continuing to GitHub. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
+Choose **Send feedback** to open the form beside the menu, or press Feedback in the console. The optional seven-day summary shows hardware and how often known apps appeared among the ten biggest memory users. Review the exact text before continuing to GitHub. Choose problem, idea or question, and write. **See exactly what goes** shows the whole report, word for word. The version and system are included unless you switch them off. The last hour's readings are left out unless you switch them on, and never name an app.
 
 **Continue on GitHub** opens GitHub with it filled in. You send it there with your own account, and anyone can read it. If someone reported the same thing, press **Me too** to open theirs.
 
@@ -110,6 +112,7 @@ G=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 | `$G --feedback-status` | What came of your reports. Add `--json` for programs |
 | `$G --claim 12000 -- swift test` | Waits for 12 GB of room, runs the command, and gives the room back |
 | `$G --turns` | Which agents have claimed what |
+| `$G --containers` | What runs in Docker, and how much memory each container uses |
 | `$G --check` | What this Mac is made of, and what about it can slow agents |
 | `$G --console` | Opens the console |
 | `$G --demo all` | Every notice, made up |

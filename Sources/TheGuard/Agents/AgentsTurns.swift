@@ -129,7 +129,7 @@ struct AgentTurns: View {
         }.padding(.horizontal, 40).padding(.top, 36).padding(.bottom, 36)
     }
     private var empty: some View {
-        let copy = { AgentsCopy.told(); copied = true }
+        let copy = { AgentsCopy.told(); Copied.show($copied) }
         return VStack(alignment: .leading, spacing: 14) {
             Text("No agent has claimed anything yet. When one starts heavy work, its line appears here.").font(.system(size: 15)).lineSpacing(3).frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             Text("Agents connected to TheGuard already know how to ask. For any other, copy this and paste it into its instructions.").font(.system(size: 14)).foregroundStyle(p.quiet).lineSpacing(3).frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)

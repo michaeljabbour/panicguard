@@ -176,7 +176,7 @@ struct BidsTable: View {
         }
     }
     private func empty(_ z: CGSize) -> some View {
-        let copy = { AgentsCopy.told(); copied = true }
+        let copy = { AgentsCopy.told(); Copied.show($copied) }
         return VStack(spacing: 0) {
             Text(state.sharing ? "No agent has sat down yet. Each one takes a seat when it first asks for memory." : "With sharing on, an agent asks before heavy work and waits when there’s no room.").font(.system(size: 14)).multilineTextAlignment(.center).frame(maxWidth: 560).frame(height: Self.seatHeight)
             Spacer()

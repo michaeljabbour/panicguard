@@ -5,7 +5,7 @@ import TheGuardCore
 
 enum SettingsSection: String, CaseIterable { case general = "General", emergencies = "Emergencies", never = "Never pause", watching = "Watching", agents = "AI agents", sound = "Sound and movement" }
 
-/// The console's Settings tab. Six sections, each no longer than the smallest window.
+/// The console's Settings tab. Six sections. Whatever doesn't fit the window scrolls under the heading.
 struct SettingsView: View {
     @ObservedObject var model: ConsoleModel
     let total: UInt64
@@ -46,16 +46,15 @@ struct SettingsView: View {
             GeometryReader { g in page(min(674, g.size.width - 110)).padding(.leading, min(72, max(40, g.size.width - 674 - 110))) }
         }
         .background(Seen { seen = $0 })
+        .task(id: answer) { guard answer != nil, answer != "Checking…", (try? await Task.sleep(for: .seconds(60))) != nil else { return }; answer = nil }      // an answer is about the moment it was given
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if protected != Prefs.protected { protected = Prefs.protected }; if may != Prefs.agentsPause { may = Prefs.agentsPause } }     // the menu can change them too
     }
     func page(_ w: Double) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(model.section.rawValue).font(.system(size: 30, weight: .light)).tracking(-0.6).accessibilityAddTraits(.isHeader)
             sample(w).padding(.top, 6).padding(.bottom, 4)
-            if model.section == .agents {
-                ScrollView { VStack(alignment: .leading, spacing: 0) { options } }
-            } else { options }
-        }.frame(width: w, alignment: .topLeading).padding(.top, 22).fixedSize(horizontal: false, vertical: model.section != .agents)
+            ScrollView { VStack(alignment: .leading, spacing: 0) { options }.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 22) }.scrollBounceBehavior(.basedOnSize).id(model.section)      // a section starts at its top
+        }.frame(width: w, alignment: .topLeading).padding(.top, 22)
     }
 
     // MARK: the sections
@@ -63,7 +62,7 @@ struct SettingsView: View {
     @ViewBuilder private var options: some View {
         switch model.section {
         case .general:
-            row("Open at login", problem) { flip("Open at login", $login) }.onChange(of: login) { _, on in
+            row("Open when I log in", problem) { flip("Open when I log in", $login) }.onChange(of: login) { _, on in
                 guard on != (SMAppService.mainApp.status == .enabled) else { return }
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; problem = nil }
                 catch { problem = "macOS didn't allow that. Try System Settings > General > Login Items."; login = SMAppService.mainApp.status == .enabled }
@@ -82,21 +81,20 @@ struct SettingsView: View {
             row("Pause the biggest app", "When memory is almost gone. Its windows stay as they were, but calls and downloads may drop. If this is off, you're only told.") { flip("Pause the biggest app", $autoPause) }
             row("Tell me if screen recording gets stuck", "When macOS keeps recording for an app that has quit.") { flip("Tell me if screen recording gets stuck", $captureCheck) }
         case .never:
-            // Only the list scrolls, so the page never grows.
-            ScrollView { VStack(spacing: 0) { ForEach(protected, id: \.self) { n in row(n) { Button("Remove") { protected.removeAll { $0 == n }; Prefs.protected = protected }.buttonStyle(PillButton()).accessibilityLabel("Remove \(n)") } } } }.frame(height: min(240, Double(protected.count) * 60)).scrollIndicators(.visible)
-            row("Automatic protection", "macOS and recognized installations of terminals, calling apps and security tools. Add other copies below.") { EmptyView() }
+            VStack(spacing: 0) { ForEach(protected, id: \.self) { n in row(n) { Button("Remove") { protected.removeAll { $0 == n }; Prefs.protected = protected }.buttonStyle(PillButton()).accessibilityLabel("Remove \(n)") } } }
+            row("Always left alone", "macOS and recognized installations of terminals, calling apps and security tools. Add other copies below.") { EmptyView() }
             row("Add another app") { Menu("Choose…") { ForEach(running, id: \.self) { n in Button(n) { protected.append(n); Prefs.protected = protected } } }.menuStyle(.button).buttonStyle(PillButton()).menuIndicator(.hidden).fixedSize() }
         case .watching:
-            row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("never", "Never")]) }
+            row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("always", "Every time"), ("never", "Never")]) }
         case .agents:
             row("Let agents share this computer", "They see what's busy, claim room and bid for a turn.") { flip("Let agents share this computer", $share) }
             row("Agents and AI sources", "Connect individual clients, review permissions and manage usage reports.") {
-                Button("Connections") { model.showAgents(.connections) }.buttonStyle(PillButton())
+                Button("Setup") { model.showAgents(.connections) }.buttonStyle(PillButton())
             }
             row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
             row("Who goes first") { choose("Who goes first", $order, [("bid", "Highest bid"), ("asked", "First to ask")]) }
-            row("Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.") { Button(copied ? "Copied" : "Copy the prompt") { copyText(AgentPrompt.text); copied = true }.buttonStyle(PillButton()) }
+            row("Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.") { Button(copied ? "Copied" : "Copy the prompt") { copyText(AgentPrompt.text); Copied.show($copied) }.buttonStyle(PillButton()) }
         case .sound:
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)

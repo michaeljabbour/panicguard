@@ -18,7 +18,7 @@ Every surface keeps one order: **who needs you**, then **how much pressure there
 | Can I start a long job now? | Menu → Context and subscription | The bar shows what is used and the mark shows how much of the limit's time has gone. A bar past its mark runs out early. |
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. **Agents → Workload** traces programs to the session that started them. |
 | Who can see or hear me right now? | The icon's eye, then the last row of the menu | The count covers distinct apps with detected live access. Permission alone does not establish current use. |
-| Can I start another build? | Agents → Turns | Check memory reservations and the queue for a shared tool. |
+| Can I start another build? | Bids | The table shows how much memory is up for bids, who is next and what each bid counts for. **Timeline** adds when each turn ends. |
 | Which clients have connected to TheGuard? | Agents → Setup | Compare each profile with the sessions currently reporting that client name. |
 | What happened while I was away? | Console → History | Turns finished, time spent waiting for you, failures, and the session that changed most before a slowdown. |
 
@@ -89,6 +89,8 @@ See [Privacy](PRIVACY.md) for file locations, retention and network controls. A 
 | Twisted strands | Apps grouped by kind |
 | Amber triangle or ember dot | Strain or danger |
 
+The time record has two colors, and both also show without color. Sage marks when an app used the microphone, camera or screen, each in its own named row. Amber marks strain: a processor or graphics line at 90%, memory at 85% or under pressure, or a context at 75%. The line is higher and heavier there. Ember marks critical memory pressure or a context at 90%. A thin line follows the pointer, because the time and readings at the top are of that moment and not of the handle's.
+
 An expanded group keeps its apps on a lighter field under its name. On Mac, a right-click opens the facts first, followed by available actions. The four finishes are black, stone, navy and rust. Reserve a full ember menu for a memory emergency. With Reduce Motion, keep lines straight and use numbers to convey activity.
 
 ## Notices
@@ -96,6 +98,8 @@ An expanded group keeps its apps on a lighter field under its name. On Mac, a ri
 One is open and the rest wait as lines, three at most and then a count. Emergencies come first, then questions, then news, and nothing covers an emergency. When the same thing happens again its notice is updated, without a second sound. Only news leaves by itself, and its line shows how long it has left. Nothing slides in under a pointer that is about to click, except an emergency.
 
 A notice's line says what kind it is: held by felt, moving while something still goes on, broken by a crash, or with a bead when someone is watching.
+
+A line breaks, and its ends curl back, only when the whole computer went down: a system crash, or on Mac a restart nobody asked for. When an app crashes the line dips and holds.
 
 ## Feedback
 

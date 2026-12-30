@@ -13,7 +13,7 @@ const STEPS: [&str; 3] = ["write it down", "ask for less", "hold it"];
 
 impl Ui {
     pub fn agents_view(&mut self, ui: &mut Egui, r: Rect) {
-        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Workload", "Signals", "Rubric"]; let sub = self.agents.sub;
+        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Workload", "Issues", "Rules"]; let sub = self.agents.sub;
         let (title, note) = match sub {
             Sub::Health => (match crate::insight::needs(&self.feed.live).len() { 0 => "Agent sessions".into(), n => crate::insight::waiting(n) }, "What each session last reported, and what is left of the subscription.".into()),
             Sub::Work => ("What agents are running".into(), "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you.".into()),

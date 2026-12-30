@@ -9,24 +9,32 @@ struct ConsoleReports: View {
     @Environment(\.palette) private var p
 
     var body: some View {
-        let s = Words.summary(model.reports)
+        let s = Words.summary(model.reports), week = model.crashDays
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(model.loaded ? s.title + " this week" : "Reading reports…").font(.system(size: 30, weight: .light)).tracking(-0.6).accessibilityAddTraits(.isHeader)
                 Text(model.loaded ? s.body : " ").font(.system(size: 14)).foregroundStyle(p.quiet).lineLimit(1)
             }.padding(.horizontal, 40).padding(.top, 22)
-            WeekLine(broken: model.broken).padding(.vertical, -30).frame(height: 116).allowsHitTesting(false).accessibilityHidden(true)
-            HStack(spacing: 0) { ForEach((0..<7).reversed(), id: \.self) { day($0).frame(maxWidth: .infinity) } }
+            WeekLine(days: week).padding(.vertical, -30).frame(height: 116).overlay { HStack(spacing: 0) { ForEach((0..<7).reversed(), id: \.self) { n in Color.clear.contentShape(Rectangle()).onTapGesture { pick(n) }.help(says(n, week[n])) } } }.accessibilityHidden(true)
+            HStack(alignment: .top, spacing: 0) { ForEach((0..<7).reversed(), id: \.self) { day($0, week[$0]).frame(maxWidth: .infinity) } }
             HStack(alignment: .top, spacing: 44) {
                 ScrollView { list.padding(2) }.frame(width: 334)
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }.padding(.top, 24).padding(.leading, 26).padding(.trailing, 40)
+            }.padding(.top, 14).padding(.leading, 26).padding(.trailing, 40)
         }.frame(maxHeight: .infinity, alignment: .top)
     }
-    private func day(_ n: Int) -> some View {
-        let date = Calendar.current.date(byAdding: .day, value: -n, to: Date())!, mac = model.broken[n], on = model.day == n, words = mac == nil ? "no crashes" : mac! ? "your Mac crashed" : "an app crashed"
-        return Button { model.day = on ? nil : n } label: { HStack(spacing: 5) { if mac == true { Image(systemName: "octagon.fill").font(.system(size: 10)).foregroundStyle(p.veryHeavy) }; Text(n == 0 ? "Today" : date.formatted(.dateTime.weekday(.abbreviated))) } }.buttonStyle(QuietButton(on: on, quiet: !on && mac == nil, height: 30, side: 14))
-            .help(date.formatted(.dateTime.weekday(.wide)) + ": " + words).accessibilityLabel(date.formatted(.dateTime.weekday(.wide)) + ", " + words).accessibilityAddTraits(on ? .isSelected : [])
+    private func pick(_ n: Int) { model.day = model.day == n ? nil : n }
+    private func date(_ n: Int) -> Date { Calendar.current.date(byAdding: .day, value: -n, to: Date())! }
+    private func says(_ n: Int, _ d: CrashDay?) -> String { date(n).formatted(.dateTime.weekday(.wide)) + ": " + (d ?? CrashDay()).words }
+    /// The day, and under it what crashed, so every mark on the line is named.
+    private func day(_ n: Int, _ d: CrashDay?) -> some View {
+        let on = model.day == n
+        return VStack(spacing: 0) {
+            Button { pick(n) } label: { HStack(spacing: 5) { if d?.whole == true { Image(systemName: "octagon.fill").font(.system(size: 10)).foregroundStyle(p.veryHeavy) }; Text(n == 0 ? "Today" : date(n).formatted(.dateTime.weekday(.abbreviated))) } }.buttonStyle(QuietButton(on: on, quiet: !on && d == nil, height: 30, side: 14))
+                .help(says(n, d)).accessibilityLabel(says(n, d)).accessibilityAddTraits(on ? .isSelected : [])
+            VStack(spacing: 1) { if let m = d?.macWords { Text(m).foregroundStyle(p.ink) }; if let a = d?.appWords { Text(a).foregroundStyle(p.quiet) } }
+                .font(.system(size: 11.5)).lineLimit(1).minimumScaleFactor(0.85).frame(height: 30, alignment: .top).accessibilityHidden(true)
+        }
     }
 
     // MARK: the list
@@ -110,24 +118,36 @@ struct ReportStory: View {
     }
 }
 
-/// Seven days as one line. It snaps on a day with a crash, and the ends curl back.
+/// Seven days as one line. It breaks, and the ends curl back, only on a day the whole Mac went down. An app crash is a dip in a line that holds.
 struct WeekLine: View {
-    let broken: [Int: Bool]                      // days back from today, and whether the Mac itself crashed
+    let days: [Int: CrashDay]                    // days back from today
     @State private var began = Date()
     @State private var done = false
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: done || still || broken.isEmpty)) { t in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: done || still || days.isEmpty)) { t in
             Sketch { c, size in
-                let a = done || still ? 9 : t.date.timeIntervalSince(began), y = size.height * 0.5, cuts = broken.keys.sorted(by: >).map { ((Double(6 - $0) + 0.5) / 7 * size.width, broken[$0]!) }
-                let ends = [(0.0, nil as Bool?)] + cuts.map { ($0.0, $0.1) } + [(size.width, nil)]
-                for i in 0..<ends.count - 1 { let l = ends[i], r = ends[i + 1], mid = l.1 == nil ? l.0 : r.1 == nil ? r.0 : (l.0 + r.0) / 2
-                    for (from, end) in [(mid, r), (mid, l)] { guard let mac = end.1 else { if end.0 != from { c.stroke(Path { $0.move(to: CGPoint(x: from, y: y)); $0.addLine(to: CGPoint(x: end.0, y: y)) }, with: .color(p.strong), lineWidth: 2.4) }; continue }
-                        c.stroke(Self.curl(from: from, to: end.0, y: y, age: a), with: .color(mac ? p.veryHeavy : p.strong), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)) }
+                let a = done || still ? 9 : t.date.timeIntervalSince(began), y = size.height * 0.5, col = size.width / 7
+                var steady = Path(), on = false
+                for i in 0..<7 { let x = Double(i) * col, d = days[6 - i]
+                    if d?.whole == true {
+                        on = false
+                        for from in [x, x + col] { c.stroke(Self.curl(from: from, to: x + col / 2, y: y, age: a), with: .color(p.veryHeavy), style: StrokeStyle(lineWidth: 2.4, lineCap: .round, lineJoin: .round)) }
+                        continue
+                    }
+                    if !on { steady.move(to: CGPoint(x: x, y: y)); on = true }
+                    if let d, d.apps > 0 { for q in Self.dip(at: x + col / 2, y: y, age: a) { steady.addLine(to: q) } }
+                    steady.addLine(to: CGPoint(x: x + col, y: y))
                 }
+                c.stroke(steady, with: .color(p.strong), style: StrokeStyle(lineWidth: 2.4, lineJoin: .round))
             }
-        }.task(id: broken) { began = Date(); done = false; try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { done = true } }
+        }.task(id: days) { began = Date(); done = false; try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { done = true } }
+    }
+    /// Where an app crashed: the line gives a little, swings, and holds.
+    static func dip(at x: Double, y: Double, age a: Double) -> [CGPoint] {
+        let deep = 11 * (min(1, a * 5) + exp(-a * 1.9) * sin(a * 17) * 0.6)
+        return (-20...20).map { i in let u = Double(i) / 20; return CGPoint(x: x + u * 20, y: y + deep * pow(cos(u * .pi / 2), 2)) }
     }
     /// From a steady point to a broken end, `age` seconds after it broke.
     static func curl(from x0: Double, to x1: Double, y y0: Double, age a: Double) -> Path {
