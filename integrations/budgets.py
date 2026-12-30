@@ -242,6 +242,10 @@ def codex():
                 child.kill()
 
 
+class Scope(ValueError):
+    """The GitHub sign-in works but wasn't given the permission billing needs."""
+
+
 def fetch(source):
     if source == "Codex":
         return codex()
@@ -255,8 +259,14 @@ def fetch(source):
         if not re.fullmatch("[a-zA-Z0-9_-]{1,100}", login):
             raise ValueError("account")
         args[-1] = args[-1].replace("{owner}", login) + datetime.now(timezone.utc).strftime("?year=%Y&month=%m")
-    raw = subprocess.check_output(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, env=beside(args[0]))
+    done = subprocess.run(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, env=beside(args[0]))
+    if done.returncode:
+        # GitHub answers 404 when the permission is missing, and only gh's own words tell that apart.
+        if source == "Copilot" and b'needs the "user" scope' in done.stderr[:MAX]:
+            raise Scope
+        raise subprocess.CalledProcessError(done.returncode, "client")
+    raw = done.stdout
     return json.loads(raw) if len(raw) <= MAX else {}
 
 
@@ -275,6 +285,8 @@ def main():
         return 0 if count else 1
     except FileNotFoundError:
         print("CLI unavailable")
+    except Scope:
+        print("Needs permission. Run: gh auth refresh -h github.com -s user")
     except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("Unavailable. Check sign-in and permissions.")
     return 1

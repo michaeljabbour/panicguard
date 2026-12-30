@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- When GitHub refuses a Copilot check because a permission is missing, TheGuard says which command adds it.
+
 ## 0.6.2, December 30, 2026
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.
