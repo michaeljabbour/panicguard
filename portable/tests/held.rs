@@ -97,6 +97,12 @@ fn end(exe: &Path) {
     let more = App::new(&d, "more", 300); assert!(within(6, || more.still()), "it started this while on hold"); for x in [&first, &more] { let r = a.app("resume_app", &x.name); assert_eq!(r["ok"], false, "{r}"); assert!(x.still(), "it can't let itself go") }
     put(&d, "free", "9000"); assert!(within(40, || first.moves() && more.moves()), "there's room again");
 }
+/// Saying which files it is on starts no work, so what it starts between two renewals isn't taken for something older.
+#[test] fn renewing_a_claim_on_files_spares_nothing() {
+    let _one = alone(); let d = folder("files"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let r = a.call("claim", json!({"worktree": d.to_str().unwrap(), "paths": ["src"], "why": "Editing"})); assert_eq!(r["answer"], "go", "{r}");
+    let apps: Vec<App> = (0..3).map(|i| App::new(&d, &format!("small{i}"), 130)).collect(); ms(3_000); assert_eq!(a.call("renew", json!({"claim": r["claim"]}))["answer"], "go"); put(&d, "free", "300");
+    assert!(within(40, || apps.iter().all(App::still)), "together they're too much, and all of them are held");
+}
 #[test] fn the_biggest_app_is_paused_before_anything_is_written() {
     let _one = alone(); let d = folder("first"); let app = App::new(&d, "biggest", 0); let g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", &app.name)]); let mut a = Agent::new(&d); let id = a.claim(100); ms(1500);
     // The disk is as slow as it gets when memory is moved out to it. A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
