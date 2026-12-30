@@ -516,6 +516,7 @@ fn main() {
 mod health;
 mod budgets;
 mod check;
+mod tools;
 mod insight;
 mod run;
 mod sessions;

@@ -19,6 +19,8 @@ pub struct View {
     pub reports: Arc<Vec<Report>>,                       // this week's
     pub snoozed_until: u64,                              // 0 when not
     pub new_version: Option<String>,
+    pub computer: crate::check::Seen,                    // what this computer is like, and what about it is in the way
+    pub tools: crate::tools::Tools,                      // the AI tools here, and whether they are connected
     pub checks: Vec<Check>,                              // asking providers for their limits
     pub silent: bool,                                    // nothing here can play a sound
     pub notice: Option<String>,                          // one thing worth saying in the window, such as rules changed from outside
@@ -98,6 +100,8 @@ pub struct Settings {
     pub auto_pause: bool, pub privacy: String,           // tell me about the camera and microphone: always, first or never
     pub updates: bool, pub protected: Vec<String>,
     pub agents_share: bool, pub share_advice: bool, pub adjust_bids: bool,
+    pub check_computer: bool,                            // look at this computer by itself while a window is open
+    pub tools_offered: bool,                             // connecting the AI tools here has been offered and answered
     pub refresh: Vec<String>,                            // providers asked for their limits every half hour. Only ones the person allowed
     pub usage_reserve: u64, pub consider: Vec<String>,   // percent of a limit to go easy on, and providers agents may be told about instead
     pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen: asks before the first-run page has been seen, tells after
@@ -105,7 +109,7 @@ pub struct Settings {
     pub turn_order: String,                              // bid or asked
     pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: false, adjust_bids: false, refresh: vec![], usage_reserve: 10, consider: vec![], agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: true, adjust_bids: true, check_computer: true, tools_offered: false, refresh: vec![], usage_reserve: 10, consider: vec![], agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
 impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
@@ -143,6 +147,10 @@ pub trait Act: Send + Sync {
     fn reveal(&self, pid: u32, told: u64, folder: Option<&str>) -> bool { crate::door::open(pid, told, folder) }
     /// Asks a provider for its limits, through its own signed-in command. `keep`: and every half hour from then on, if it works.
     fn check_usage(&self, _provider: &str, _keep: bool) {}
+    /// Looks at this computer now, because a person asked.
+    fn look_at_computer(&self) {}
+    /// Connects AI tools, or takes TheGuard out of one.
+    fn tools(&self, _job: crate::tools::Job) {}
     /// Made-up work to show instead of this computer's own, for pictures and tests.
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> { None }
     /// The start of a report's own text.
