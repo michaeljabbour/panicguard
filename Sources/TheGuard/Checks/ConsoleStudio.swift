@@ -60,7 +60,7 @@ import TheGuardCore
         }
         for f in Finish.choices {
             shot(model(), watch(), f, "now"); let p = model(); p.go(p.date(0.5)); p.follow = "Claude"; shot(p, watch(), f, "past")
-            for (t, n) in [(ConsoleModel.Tab.computer, "computer"), (.agents, "agents"), (.history, "history")] { let m = model(.day); m.tab = t; shot(m, watch(), f, n) }
+            for (t, n) in [(ConsoleModel.Tab.computer, "computer"), (.agents, "agents"), (.bids, "bids"), (.history, "history")] { let m = model(.day); m.tab = t; shot(m, watch(), f, n) }
             for s in SettingsSection.allCases { let m = model(); m.tab = .settings; m.section = s; shot(m, watch(), f, "settings-" + s.rawValue.lowercased().replacingOccurrences(of: " ", with: "-")) }
         }
         for f in [Finish.black, .stone] {

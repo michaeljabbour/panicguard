@@ -23,7 +23,7 @@ Choose **Setup** on Now, in the Large menu, or under **Settings → AI agents**.
 
 **Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
 
-To confirm participation, open **Agents → Turns** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
+To confirm participation, open **Bids** during a request. An agent can include a bid from 0 to 100 with its memory claim. An idle connection has no active turn. The connection does not intercept every shell command or compel an agent to bid.
 
 ### Check connections on Mac
 
@@ -37,7 +37,7 @@ Open **Console → Agents → Setup**. Agent apps on the left can request resour
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
 | Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. Registered alone means no session was observed. |
 
-Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Sessions** for context reports.
+Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Bids** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 
@@ -216,7 +216,8 @@ From a terminal, use `--feedback "<text>" --kind problem` and `--feedback-status
 **What this can't do.** It isn't a wall around agents. An agent that can run commands as you can already freeze or quit your programs without TheGuard, or change its settings. These rules make well-behaved agents ask, and make asking honest. In particular:
 
 - An agent that never connects isn't known, so its work counts as memory in use and as an ordinary app, not as an agent's.
-- Memory is measured every few seconds. Something that starts and ends in between isn't seen, and a go-between that lives under a millisecond can hide whose helper it started. What an agent asks macOS or Docker to start isn't counted as its own.
+- Memory is measured every few seconds. Something that starts and ends in between isn't seen, and a go-between that lives under a millisecond can hide whose helper it started. What an agent asks macOS to start isn't counted as its own.
+- A container counts towards an agent's claim if it was made while the claim ran, and one of the agent's own `docker` commands was seen then, the claim lists Docker in `uses`, or the container was set up in a folder the agent works in. If two agents could have started it, it counts for neither. A quick `docker run` that has nothing to do with the folder can be missed. Containers never put an agent's work on hold.
 - The seal on the settings, rubric and record notices edits. A program running as you that studies how it is made could forge it.
 - Frozen work keeps the memory it has. Holding it stops it from growing.
 

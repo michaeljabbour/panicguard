@@ -31,6 +31,12 @@ final class ClaimTests: XCTestCase {
         let t = claim(aider, 60_000); XCTAssertEqual(t.answer, "too_big"); XCTAssertEqual(t.most_mb, 65_536 - 6_553); XCTAssertNil(t.claim)
         XCTAssertEqual(a.release(codex, g.claim!, now: now).answer, "released"); XCTAssertEqual(a.renew(claude, w.claim!, now: now).answer, "go"); fits()
     }
+    func testContainersFillTheClaimAndNothingElse() {
+        let at = Int(Date().timeIntervalSince1970); _ = claim(codex, 4_000); let spare = a.spareMB; used += 3_000; look(); XCTAssertEqual(a.spareMB, spare - 3_000, "set aside, and in use as well")
+        a.boxed = [1: [.init(made: at, mb: 3_000)]]; XCTAssertEqual(a.spareMB, spare); XCTAssertEqual(a.state().turns[0].because.hasSuffix("Containers it started hold \(Words.gb(3_000))."), true, a.state().turns[0].because)
+        a.boxed = [1: [.init(made: at - 60, mb: 3_000)], 2: [.init(made: at, mb: 3_000)]]; XCTAssertEqual(a.spareMB, spare - 3_000, "one from before the claim, and one nobody claimed for")
+        a.boxed = [1: [.init(made: at, mb: 9_000)]]; XCTAssertEqual(a.spareMB, spare + 1_000, "never more than was claimed"); pass(5); XCTAssertNil(held(codex)); XCTAssertTrue(a.state().signals.isEmpty, "and nobody is judged for it")
+    }
     func testAToolIsSharedByTakingTurns() {
         _ = claim(codex, 1_000, min: 5, uses: ["Simulator"], why: "Checking /Users/me/secret.swift in Login.swift for Node.js")
         let w = claim(claude, 1_000, uses: ["simulator"]); XCTAssertEqual(w.answer, "wait"); XCTAssertEqual(w.behind, "Codex"); XCTAssertEqual(w.behind_tool, "simulator"); XCTAssertEqual(w.about_seconds, 300)
@@ -134,6 +140,15 @@ final class ClaimTests: XCTestCase {
         _ = a.release(codex, z.claim!, now: now); now += 3_000; let w = claim(codex, 40_000, bid: 100); XCTAssertEqual(a.state().turns.first { $0.id == w.claim }?.bid, 100)
     }
     func testTwoBidsFromOneAgentShareOnePurse() { _ = claim(aider, 50_000); _ = claim(codex, 20_000, bid: 80); _ = claim(codex, 5_000, bid: 80); XCTAssertEqual(a.state().turns.filter { $0.agent == "Codex" }.map(\.bid).reduce(0, +), 100) }
+    /// What the Bids page shows is what the engine has written down.
+    func testTheTableShowsWhatTheEngineKnows() {
+        let busy = claim(aider, 45_000), x = claim(codex, 40_000, bid: 50), y = claim(claude, 39_000, bid: 30); var news = BidNews(); XCTAssertFalse(news.see(a.state().turns, at: Date())); XCTAssertTrue(news.came.isEmpty, "what was there before isn't news")
+        pass(40, renew: [(codex, x.claim!), (claude, y.claim!), (aider, busy.claim!)]); var s = a.state(); XCTAssertEqual(s.seats.map(\.agent), ["Codex", "Claude Code", "Aider"]); XCTAssertEqual(s.seats.map(\.points), [100, 100, 100]); XCTAssertEqual(BidTable.queue(s).map(\.agent), ["Codex", "Claude Code"]); XCTAssertEqual(BidTable.title(s), "Two agents are bidding for a turn")
+        let t = BidTable.queue(s)[0]; XCTAssertEqual(t.waited, 40); XCTAssertEqual(BidTable.counts(t, byBid: true), "54"); XCTAssertEqual(BidTable.madeOf(t, byBid: true), "50 + 4 for waiting"); XCTAssertEqual(BidTable.line(t, s.seats[0], byBid: true), "Bids 50 for 39 GB")
+        _ = a.release(aider, busy.claim!, now: now); _ = a.renew(codex, x.claim!, now: now); s = a.state(); XCTAssertTrue(news.see(s.turns, at: Date())); XCTAssertEqual(news.won.map(\.id), [x.claim!]); XCTAssertEqual(news.won[0].bid, 50); XCTAssertEqual(news.won[0].paid, 30); XCTAssertEqual(s.seats[0].points, 70); XCTAssertEqual(s.turns[0].paid, 30)
+        XCTAssertEqual(BidTable.line(s.turns[0], s.seats[0], byBid: true, won: 30), "Won, and paid 30"); XCTAssertFalse(news.see(s.turns, at: Date()), "told once"); a.act(.neverBid, on: y.claim!, now: now); XCTAssertFalse(a.state().seats[1].mayBid)
+        a.byBid = false; s = a.state(); XCTAssertTrue(BidTable.title(s).hasSuffix(" is waiting for 38 GB")); XCTAssertEqual(BidTable.counts(BidTable.queue(s)[0], byBid: false), "1 min"); s.turns = []; XCTAssertEqual(BidTable.title(s), "The table is open"); XCTAssertEqual(BidTable.seats(s, most: 2).more, 1); a.sharing = false; XCTAssertTrue(BidTable.seats(a.state(), most: 6).shown.isEmpty)
+    }
     func testNobodyWaitsForever() {
         // Someone keeps outbidding, and the low bidder still gets its turn.
         var big = claim(codex, 45_000, min: 1, bid: 100); let low = claim(claude, 40_000, min: 1, bid: 0); var waited = 0

@@ -2,6 +2,9 @@
 
 ## 0.6.3, unreleased
 
+- Watch agents bid. **Bids** is a new page in the console where each agent sits at a table with this computer's memory in the middle, drawn to scale. Chips are the points it has left. A bid is pushed forward and says what it counts for, with what waiting has added. A winner pays the house what the next best bid was and keeps the rest.
+- Beside the table: who is next, and what was settled at what price. Click an agent to see why it waits, put it first, ask for less or hold it. Everything shown is what TheGuard has written down, so when nobody bids the table is quiet and says so.
+- The old Turns page is now **Bids → Timeline**.
 - This computer has its own page, Computer, and a line on Now. It looks by itself while the console is open. You can turn that off.
 - It also finds an agent that runs through Intel translation, a wrong clock, a hosts file that sends an AI provider elsewhere, and a computer that hasn't restarted for two weeks.
 - It shows much more of the machine: model, system, processor and its cores, work in line, heat, graphics, memory, and how worn the battery is. Nothing is saved or sent, and nothing that identifies you or the computer is read.
@@ -19,11 +22,12 @@
 - While warnings are snoozed, the menu says until when.
 - Token counts are short, such as "48K of 272K". "Copied" changes back after a moment. The first-run choices say what they do for you.
 - The Windows program no longer needs Microsoft's C++ runtime to be installed.
-- See inside Docker. **Agents → Workload** lists each running container with its memory, how busy it is, its own limit, and the agent session whose folder it was set up in. It points out a container that keeps restarting, fails its health check or is close to its limit. OrbStack, Colima and Rancher Desktop work too on Mac.
-- Docker's virtual machine counts as Docker on Mac. Before, its memory was listed as a part of macOS, so Docker looked small. The Workload page says how much more the machine holds than its containers use.
+- See inside Docker. The **Computer** page lists each running container with its memory, how busy it is, its own limit, and the agent session whose folder it was set up in. It points out a container that keeps restarting, fails its health check or is close to its limit. OrbStack, Colima and Rancher Desktop work too on Mac.
+- Docker's virtual machine counts as Docker on Mac. Before, its memory was listed as a part of macOS, so Docker looked small. The Computer page says how much more the machine holds than its containers use.
+- Containers an agent starts count towards the memory it claimed. Before, that memory was set aside for the agent and counted as in use as well, so others waited longer than they had to.
 - When Docker is why memory runs low, the notice names the container that uses the most.
 - **Disk use** includes Docker images, build cache, volumes and stopped containers, Colima and Lima machines, and Ollama and LM Studio models. It says how much no container uses. TheGuard never deletes any of it.
-- `--containers` prints the same list, and `--json` with it does so for programs.
+- `--containers` prints the same list, and `--json` with it does so for programs. On Mac, `--check --json` printed the general status instead of the check. It now prints the check.
 - The time record shows when an app used your camera or screen, not only the microphone. Point at a mark to see which app. Linux doesn't report who records the screen, and the row says so.
 - Those marks stay for a week. Before, they were cleared at midnight, so yesterday always looked empty.
 - The time record has some color: sage where an app watched or listened, amber where the processor, graphics, memory or a context was nearly full.

@@ -41,7 +41,7 @@ private struct ToolOffer: View {
         let new = (watch.demo ? MCPProfile.sample : setup.profiles).filter(\.canAdd).map(\.name)
         if !offered, share, !setup.busy, !new.isEmpty {
             VStack(alignment: .leading, spacing: 7) {
-                Text("Connect \(new.joined(separator: ", ")) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                Text("Connect \(Words.list(new)) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
                 if !small { Text("They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
                     Button("Connect") { answer(true) }.buttonStyle(PillButton(prominent: true)).accessibilityIdentifier("console.offer.yes")
@@ -55,12 +55,12 @@ private struct ToolOffer: View {
 
 /// On the Now page: one line that leads to the page, and the offer while it is open.
 struct ComputerStrip: View {
-    let watch: Watch
+    let watch: Watch, asks: Bool      // the offer waits while an agent needs the person
     @ObservedObject private var look: ComputerLook
     @Environment(\.palette) private var p
-    init(watch: Watch) { self.watch = watch; look = watch.computer }
+    init(watch: Watch, asks: Bool) { self.watch = watch; self.asks = asks; look = watch.computer }
     var body: some View {
-        ToolOffer(watch: watch, small: true)
+        if asks { ToolOffer(watch: watch, small: true) }
         let n = look.matters, note = look.rows.isEmpty ? "" : n == 0 ? "Fine" : "\(n) to look at"
         Button { watch.openComputer() } label: {
             HStack(spacing: 5) {
@@ -80,8 +80,10 @@ struct ComputerView: View {
     @AppStorage("checkComputer") private var itself = true
     @AppStorage("agentsShare") private var share = true
     @State private var said = false
+    @State private var seen = false
+    @State private var engines: [ContainerEngine]?
     @Environment(\.palette) private var p
-    init(watch: Watch) { self.watch = watch; look = watch.computer }
+    init(watch: Watch) { self.watch = watch; look = watch.computer; if watch.demo { _engines = State(initialValue: [.sample]) } }
 
     private static let numbers = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"]
     private var title: String {
@@ -100,11 +102,17 @@ struct ComputerView: View {
             }.padding(.horizontal, 40).padding(.top, 20).padding(.bottom, 10)
             ScrollView {
                 HStack(alignment: .top, spacing: 36) {
-                    VStack(alignment: .leading, spacing: 18) { checks; Divider(); tools; Divider(); choice }.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 18) { checks; Divider(); tools; Divider(); choice; Divider(); ContainersView(engines: engines ?? [], looked: engines != nil) }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 18) { parts }.frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.horizontal, 40).padding(.vertical, 12)
             }
-        }.background(Seen { watch.liveOpen = $0 })
+        }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
+            guard !watch.demo else { return }
+            while !Task.isCancelled {
+                if seen { let roots = watch.feed.roots; engines = await Task.detached(priority: .utility) { Workload.engines(roots: roots) }.value }
+                try? await Task.sleep(for: .seconds(seen ? 8 : 1))
+            }
+        }
     }
     private func quiet(_ t: String) -> some View { Text(t).font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
     private func line(_ r: Conditions.Row) -> some View {

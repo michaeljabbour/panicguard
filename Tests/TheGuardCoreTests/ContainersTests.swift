@@ -36,11 +36,13 @@ final class ContainersTests: XCTestCase {
     func testAnswersWholeInPiecesAndBroken() {
         func b(_ s: String) -> String? { ContainerEngine.body(Array(s.utf8)).map { String(decoding: $0, as: UTF8.self) } }
         XCTAssertEqual(b("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]"), "[]"); XCTAssertEqual(b("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\n[1,\r\n2;x=y\r\n2]\r\n0\r\n\r\n"), "[1,2]")
-        for bad in ["HTTP/1.1 404 Not Found\r\n\r\n{}", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n[1", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\n[", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-5\r\n[", "nonsense", ""] { XCTAssertNil(b(bad), bad) }
+        for bad in ["HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\n[1", "HTTP/1.1 404 Not Found\r\n\r\n{}", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n9\r\n[1", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n7fffffffffffffff\r\n[", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n-5\r\n[", "nonsense", ""] { XCTAssertNil(b(bad), bad) }
     }
     func testWhatItKeepsOnTheDisk() throws {
         let g = 1 << 30, d: ContainerEngine.Disk = try decode("{\"LayersSize\":1,\"ImageUsage\":{\"TotalSize\":\(142 * g),\"Reclaimable\":\(112 * g)},\"VolumeUsage\":{\"TotalSize\":\(43 * g),\"Reclaimable\":\(42 * g)},\"BuildCacheUsage\":{}}"), v = d.places("Docker")
         XCTAssertEqual(v.map(\.name), ["Docker images", "Docker volumes"]); XCTAssertEqual(v[0].words(0), "First measurement. 112 GB in images no container uses"); XCTAssertTrue(v[1].words(0).hasSuffix("They can hold data"))
+        let old: ContainerEngine.Disk = try decode("{\"LayersSize\":\(5 * g),\"BuildCache\":[{\"Size\":\(g)},{\"Size\":\(g)}],\"Volumes\":[{\"UsageData\":{\"Size\":-1}},{\"UsageData\":{\"Size\":\(g)}},{\"UsageData\":null}],\"Containers\":[{\"SizeRw\":\(g)},{}]}")
+        XCTAssertEqual(old.places("Docker").map { $0.mb >> 10 }, [5, 2, 1, 1], "older engines list every piece")
     }
     func testEveryEngineIsAskedOnce() throws {
         let fm = FileManager.default, home = fm.temporaryDirectory.appendingPathComponent("tg-\(UUID().uuidString.prefix(8))").path; defer { try? fm.removeItem(atPath: home) }

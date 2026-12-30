@@ -67,7 +67,9 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
 
     struct Listed: Decodable {
         struct Mount: Decodable { var Kind, Source: String?; enum CodingKeys: String, CodingKey { case Kind = "Type", Source } }
-        var Id: String, Names: [String]?, Image, State, Status: String?, Labels: [String: String]?, Mounts: [Mount]?
+        var Id: String, Names: [String]?, Image, State, Status: String?, Labels: [String: String]?, Mounts: [Mount]?, Created: Int?
+        /// The folders on this Mac that it was set up in or may use.
+        var places: [String] { ["com.docker.compose.project.working_dir", "devcontainer.local_folder"].compactMap { Labels?[$0] } + (Mounts ?? []).filter { $0.Kind == "bind" }.compactMap(\.Source) }
     }
     struct Info: Decodable { var MemTotal: UInt64?, NCPU: Int? }
     struct Stats: Decodable {
@@ -96,7 +98,7 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
             let s = stats[c.Id]?.0, limit = s?.memory_stats?.limit.flatMap { $0 > 0 && (total == 0 || $0 < total / 100 * 99) ? $0 : nil }
             return Container(id: c.Id, name: !service.isEmpty ? service : own.isEmpty ? clean(c.Id, 12) : own, project: project, image: image.isEmpty || image.hasPrefix("sha256:") ? "an image without a name" : String(image.prefix { $0 != "@" }), state: state,
                              sick: c.Status?.contains("(unhealthy)") == true, bytes: state == .restarting ? nil : s?.bytes, limit: limit, share: share,
-                             places: [l["com.docker.compose.project.working_dir"], l["devcontainer.local_folder"]].compactMap { $0 } + (c.Mounts ?? []).filter { $0.Kind == "bind" }.compactMap(\.Source))
+                             places: c.places)
         }.sorted { ($0.matters ? 1 : 0, $0.bytes ?? 0, $1.name) > ($1.matters ? 1 : 0, $1.bytes ?? 0, $0.name) }
         return ContainerEngine(name: name, total: total, processors: info.NCPU ?? 0, all: all, more: max(0, list.count - most))
     }
@@ -111,11 +113,15 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
     struct Disk: Decodable {
         struct Usage: Decodable { var TotalSize, Reclaimable: UInt64? }
         var LayersSize: UInt64?, ImageUsage, BuildCacheUsage, VolumeUsage, ContainerUsage: Usage?
+        /// Older engines list every piece instead of a total. A size they don't know is -1.
+        struct Piece: Decodable { struct Used: Decodable { var Size: Int64? }; var Size, SizeRw: Int64?, UsageData: Used? }
+        var BuildCache, Volumes, Containers: [Lenient<Piece>]?
+        private func sum(_ all: [Lenient<Piece>]?, _ f: (Piece) -> Int64?) -> UInt64? { all.map { $0.compactMap { $0.it.flatMap(f) }.filter { $0 > 0 }.reduce(0) { $0 + UInt64($1) } } }
         /// What an engine keeps on the disk. Its volumes hold people's data, so they are never called spare.
         func places(_ name: String) -> [DiskPlace] {
             func one(_ n: String, _ b: UInt64?, _ spare: UInt64?, _ say: (String) -> String) -> DiskPlace? { b.map { DiskPlace(name: "\(name) \(n)", kind: .container, mb: Int($0 >> 20), note: (spare ?? 0) >= 1 << 30 ? say(Words.size(spare!)) : nil) } }
-            return [one("images", ImageUsage?.TotalSize ?? LayersSize, ImageUsage?.Reclaimable) { "\($0) in images no container uses" }, one("build cache", BuildCacheUsage?.TotalSize, nil) { $0 },
-                    one("volumes", VolumeUsage?.TotalSize, VolumeUsage?.Reclaimable) { "\($0) in volumes no container uses. They can hold data" }, one("containers", ContainerUsage?.TotalSize, ContainerUsage?.Reclaimable) { "\($0) in containers that have stopped" }].compactMap { $0 }
+            return [one("images", ImageUsage?.TotalSize ?? LayersSize, ImageUsage?.Reclaimable) { "\($0) in images no container uses" }, one("build cache", BuildCacheUsage?.TotalSize ?? sum(BuildCache) { $0.Size }, nil) { $0 },
+                    one("volumes", VolumeUsage?.TotalSize ?? sum(Volumes) { $0.UsageData?.Size }, VolumeUsage?.Reclaimable) { "\($0) in volumes no container uses. They can hold data" }, one("containers", ContainerUsage?.TotalSize ?? sum(Containers) { $0.SizeRw }, ContainerUsage?.Reclaimable) { "\($0) in containers that have stopped" }].compactMap { $0 }
         }
     }
 
@@ -124,7 +130,11 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
         guard let at = mark(raw, 0, [13, 10, 13, 10]) else { return nil }
         let head = String(decoding: raw[..<at], as: UTF8.self).lowercased(), words = head.split(separator: " "); guard words.count > 1, words[1] == "200" else { return nil }
         var i = at + 4
-        guard head.components(separatedBy: "\r\n").contains(where: { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }) else { return Data(raw[i...]) }
+        guard head.components(separatedBy: "\r\n").contains(where: { $0.hasPrefix("transfer-encoding:") && $0.contains("chunked") }) else {
+            // One that says how long it is must be all there.
+            let long = head.components(separatedBy: "\r\n").lazy.compactMap { $0.hasPrefix("content-length:") ? Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) : nil }.first
+            return raw.count - i < long ?? 0 ? nil : Data(raw[i...])
+        }
         var out = Data()
         while let e = mark(raw, i, [13, 10]) {
             guard let n = Int(String(decoding: raw[i..<e], as: UTF8.self).prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces), radix: 16), n >= 0 else { return nil }
@@ -182,12 +192,25 @@ public struct ContainerEngine: Equatable, Identifiable, Sendable {
         let until = clock() + UInt64(seconds * 1e9), before = kept.with { $0 }; var after: Before = [:], out: [ContainerEngine] = []
         for l in lines() {
             guard let rows = get(l.path, listed, until: until, as: [Lenient<Listed>].self)?.compactMap(\.it), let info = get(l.path, "/info", until: until, as: Info.self) else { continue }
-            let ids = rows.prefix(most).map(\.Id).filter { $0.utf8.count <= 80 && $0.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || (65...90).contains($0) } }
+            let ids = rows.prefix(most).map(\.Id).filter(plain)
             var stats: [String: (Stats, UInt64)] = [:]
             for id in ids { if let s = get(l.path, "/containers/\(id)/stats?stream=false&one-shot=true", until: until, as: Stats.self) { let at = clock(); stats[id] = (s, at); if let b = s.busy { after[id] = (b, at) } } }
             out.append(read(l.name, rows, info, stats, before: before))
         }
         kept.with { $0 = after }; return out
+    }
+    /// Safe to put in an address.
+    private static func plain(_ id: String) -> Bool { id.utf8.count <= 80 && id.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) || (65...90).contains($0) } }
+    /// Every container and when it was made, with what it holds for those that `wanted` picks. Nothing if an engine didn't answer in time.
+    public static func made(_ wanted: (_ id: String, _ made: Int, _ places: [String]) -> Bool) -> [Started.Listed] {
+        let until = clock() + 3_000_000_000; var out: [Started.Listed] = []
+        for l in lines() {
+            for c in get(l.path, listed, until: until, as: [Lenient<Listed>].self)?.compactMap(\.it) ?? [] {
+                guard let at = c.Created, plain(c.Id) else { continue }
+                out.append(.init(c.Id, made: at, mb: wanted(c.Id, at, c.places) ? get(l.path, "/containers/\(c.Id)/stats?stream=false&one-shot=true", until: until, as: Stats.self)?.bytes.map { Int($0 >> 20) } : nil))
+            }
+        }
+        return out
     }
     /// How much each engine keeps on the disk. It adds up every layer, so it can take a minute.
     public static func space() -> [DiskPlace] { lines().flatMap { l in get(l.path, "/system/df", until: clock() + 90_000_000_000, as: Disk.self)?.places(l.name) ?? [] } }

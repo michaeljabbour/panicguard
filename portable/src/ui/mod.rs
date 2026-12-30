@@ -1,6 +1,6 @@
 //! The windows on Windows and Linux: the panel by the clock, the console, and the first run. Each window is a program of its own,
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
-mod agents; mod computer; mod console; mod containers; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; mod work; pub mod window; pub mod wire;
+mod agents; mod computer; mod console; mod containers; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod table; mod welcome; mod work; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
 #[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
@@ -10,7 +10,7 @@ use finish::{Colors, Finish, Os};
 use lines::{Field, Line};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Computer, Agents, History, Settings }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Computer, Agents, Bids, History, Settings }
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Which { Panel, Console(Tab), Welcome, Notices }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Sense4 { Mic, Cam, Screen, Keys }
 impl Sense4 {
@@ -41,14 +41,14 @@ pub struct Ui {
     pub field: Field, lines: Vec<Line>, was: Option<Pos2>, pub now: f64,
     menu: Option<Menu>, tip: Option<Tip>, want: (u64, f64), shown: u64, hovering: bool, question: Option<(String, String, &'static str, Do)>, said: Option<(String, f64)>,
     pub next: Option<Which>, /** Feedback, asked for from a window that isn't the console. */ pub tell: Option<String>, pub close: bool, pub height: f32, pub limit: f32,       // how tall the panel wants to be, and may be
-    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, pub feed: feed::Feed, icons: icons::Icons,
+    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub table: table::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, pub feed: feed::Feed, icons: icons::Icons,
 }
 
 impl Ui {
     pub fn new(act: Arc<dyn Act>, os: Os) -> Ui {
         let set = act.settings(); let v = act.view();
         Ui { v, os, c: Finish::Black.colors(), finish: Finish::Black, still: false, dark: None, field: Field::new(320), lines: vec![], was: None, now: 0.0, menu: None, tip: None, want: (0, 0.0), shown: 0, hovering: false, question: None, said: None,
-            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), feed: Default::default(), icons: Default::default(), set, act }
+            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), table: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), feed: Default::default(), icons: Default::default(), set, act }
     }
     /// One frame of a window.
     pub fn frame(&mut self, ui: &mut Egui, which: Which) {

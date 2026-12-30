@@ -1,10 +1,10 @@
-//! Agents sharing the computer: whose turn it is, what looked wrong, and the rules for deciding that.
+//! Agents sharing the computer: their sessions and work, whose turn it is on a line of time, what looked wrong, and the rules for deciding that.
 use super::{work, finish::{clock, medium, regular, size}, lines::{self, Felt, Line}, *};
 use crate::rubric::{Rubric, Signal};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)] pub enum Sub { #[default] Health, Turns, Work, Signals, Rules }
+#[derive(Clone, Copy, Debug, Default, PartialEq)] pub enum Sub { #[default] Health, Work, Signals, Rules }
 #[derive(Default)] pub struct State { pub sub: Sub, pub why: Option<u32>, pub cell: (usize, usize), pub draft: Option<Rubric>, pub trial: Option<(Rubric, Result<(crate::rubric::Trial, crate::rubric::Trial), Vec<String>>)>, judged: usize, pub ended: bool, pub work: work::State }
-fn mins(s: u64) -> String { let m = s.div_ceil(60).max(1); if m == 1 { "about a minute".into() } else { format!("about {m} minutes") } }
+pub(super) fn mins(s: u64) -> String { let m = s.div_ceil(60).max(1); if m == 1 { "about a minute".into() } else { format!("about {m} minutes") } }
 fn limit(s: &Signal, k: usize) -> f64 { [s.note, s.less, s.hold][k] }
 fn set_limit(s: &mut Signal, k: usize, v: f64) { *[&mut s.note, &mut s.less, &mut s.hold][k] = v }
 pub fn shown(s: &Signal, x: f64) -> String { let n = |x: f64, d: usize| { let t = format!("{x:.d$}"); if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').to_string() } else { t } }; if s.measure == "used_over_claimed" { format!("{}\u{d7}", n(x, 2)) } else if s.measure.ends_with("_gb") { format!("{} GB", n(x, 1)) } else if s.measure.ends_with("_secs") { format!("{x:.0} s") } else { format!("{x:.0}") } }
@@ -13,19 +13,17 @@ const STEPS: [&str; 3] = ["write it down", "ask for less", "hold it"];
 
 impl Ui {
     pub fn agents_view(&mut self, ui: &mut Egui, r: Rect) {
-        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Turns", "Workload", "Issues", "Rules"]; let sub = self.agents.sub;
+        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Workload", "Issues", "Rules"]; let sub = self.agents.sub;
         let (title, note) = match sub {
             Sub::Health => (match crate::insight::needs(&self.feed.live).len() { 0 => "Agent sessions".into(), n => crate::insight::waiting(n) }, "What each session last reported, and what is left of the subscription.".into()),
             Sub::Work => ("What agents are running".into(), "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you.".into()),
-            Sub::Turns if !a.sharing => ("Agents aren\u{2019}t sharing".into(), "Turn it on in Settings, and they take turns instead of running out of memory.".into()),
-            Sub::Turns => (if a.room_mb < 1024 { "No room for more".into() } else { format!("Room for {} more", if a.room_mb >= 10_240 { format!("{} GB", a.room_mb / 1024) } else { size(a.room_mb) }) }, format!("{} is always kept free. No bid can touch it.", size(a.kept_free_mb))),
             Sub::Signals => (if a.signals.is_empty() { "Nothing to look at".into() } else { finish::count(a.signals.len(), "thing to look at", "things to look at") }, "TheGuard measured these itself. What an agent says never changes the result.".into()),
             Sub::Rules => ("What counts as trouble".into(), "Pick a limit and move it. TheGuard tries the change on your last seven days before using it.".to_string()) };
         self.heading(&p, r.min, &title, &note);
-        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Health, Sub::Turns, Sub::Work, Sub::Signals, Sub::Rules][i] }
-        let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Health => self.sessions_view(ui, body, &a), Sub::Work => self.work_view(ui, body, &a), Sub::Turns => self.turns(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
+        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Health, Sub::Work, Sub::Signals, Sub::Rules][i] }
+        let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Health => self.sessions_view(ui, body, &a), Sub::Work => self.work_view(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
     }
-    fn turns(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
+    pub(super) fn turns(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
         let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let n = a.turns.len(); if n == 0 { p.text(r.min + vec2(40.0, 40.0), Align2::LEFT_CENTER, if a.sharing { "No agent is doing heavy work right now." } else { "" }, regular(14.0), c.ink); }
         let bottom = 118.0; let fits = (((r.height() - bottom - 34.0) / 60.0) as usize).max(1); let each = ((r.height() - bottom - 34.0) / n.clamp(1, fits) as f32).min(72.0); let x0 = r.left() + 452.0; let far = r.right() - 128.0;
         let most = a.turns.iter().map(|t| t.starts_in + t.lasts).max().unwrap_or(0).clamp(600, 7200); let per = (far - x0) / (most as f32 * 1.08);

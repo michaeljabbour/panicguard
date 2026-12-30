@@ -18,8 +18,8 @@ impl Wire for &'static str { fn out(&self) -> Value { json!(self) } fn back(v: &
 choice!(Level { Fine, Strained, Critical }); choice!(Kind { Browser, Ai, Building, Talking, Media, Office, System, Other }); choice!(Turn { Running, Waiting, Held }); choice!(AgentAct { First, Less, Hold, NeverBid });
 shape!(Readings { total_mb, used_mb, free_mb, memory_percent, swap_mb, cpu_percent, gpu_percent, heat, pressure }); shape!(AppView { name, memory_mb, cpu_percent, gpu_percent, kind, paused, paused_by, can_pause, why_not, protected, exe });
 shape!(Using { app, uses, ai }); plain!(Stretch); shape!(Used { app, uses, ai, count, last }); shape!(Report { title, explanation, app, times, latest, system, file, each }); shape!(Seen { at, file }); shape!(Trial { caught, missed, false_alarms }); shape!(Done { ok, message });
-shape!(AgentTurn { id, agent, why, mb, state, starts_in, lasts, bid, behind, tools, first, may_bid, because }); shape!(SignalNote { id, agent, signal, title, outcome, step, t, measured, claimed_mb, used_mb, says, worth });
-shape!(AgentsState { families, overlaps, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, stretches, agents, history, reports, snoozed_until, new_version, version_said, computer, tools, checks, silent, notice }); shape!(Check { provider, busy, failed, said });
+shape!(AgentTurn { id, agent, why, mb, state, starts_in, lasts, bid, behind, tools, first, may_bid, because, paid, waited, seat }); shape!(Seat { id, agent, points, may_bid }); shape!(SignalNote { id, agent, signal, title, outcome, step, t, measured, claimed_mb, used_mb, says, worth });
+shape!(AgentsState { families, overlaps, sharing, room_mb, kept_free_mb, by_bid, seats, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, stretches, agents, history, reports, snoozed_until, new_version, version_said, computer, tools, checks, silent, notice }); shape!(Check { provider, busy, failed, said });
 
 // ---- the guard's end
 
@@ -33,8 +33,8 @@ static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Clicking the icon takes the focus from the panel, which closes it. Without this the same click would open it again.
 static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 fn kind(w: Which) -> &'static str { match w { Which::Panel => "panel", Which::Console(_) => "console", Which::Welcome => "welcome", Which::Notices => "notices" } }
-fn page(w: Which) -> &'static str { match w { Which::Console(Tab::Agents) => "agents", Which::Console(Tab::Computer) => "computer", Which::Console(Tab::History) => "history", Which::Console(Tab::Settings) => "settings", Which::Console(Tab::Now) => "now", _ => "" } }
-pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(match p { "agents" => Tab::Agents, "computer" => Tab::Computer, "history" | "reports" => Tab::History, "settings" => Tab::Settings, _ => Tab::Now }), "welcome" => Which::Welcome, "notices" => Which::Notices, _ => Which::Panel } }
+fn page(w: Which) -> &'static str { match w { Which::Console(Tab::Agents) => "agents", Which::Console(Tab::Bids) => "bids", Which::Console(Tab::Computer) => "computer", Which::Console(Tab::History) => "history", Which::Console(Tab::Settings) => "settings", Which::Console(Tab::Now) => "now", _ => "" } }
+pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(match p { "agents" => Tab::Agents, "bids" | "turns" => Tab::Bids, "computer" => Tab::Computer, "history" | "reports" => Tab::History, "settings" => Tab::Settings, _ => Tab::Now }), "welcome" => Which::Welcome, "notices" => Which::Notices, _ => Which::Panel } }
 
 /// The guard calls this once, when it can answer. On the very first run it opens the welcome.
 pub fn serve(act: Arc<dyn Act>) { let first = !act.settings().welcomed; if ACT.set(act).is_ok() && first && !crate::desk::quiet() { open(Which::Welcome, None); } }

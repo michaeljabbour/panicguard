@@ -27,7 +27,7 @@ import TheGuardCore
         let rounds = max(2, UserDefaults.standard.integer(forKey: "rounds"))
         for round in 1...rounds {
             for i in 1...3 { app.toggleMenu(); await wait(1.5); say("Menu open, time \(i)"); app.toggleMenu(); await wait(1) }
-            for t in [ConsoleModel.Tab.now, .computer, .agents, .history, .settings] { app.openConsole(t); await wait(1.5); say("Console, \(t)") }
+            for t in [ConsoleModel.Tab.now, .computer, .agents, .bids, .history, .settings] { app.openConsole(t); await wait(1.5); say("Console, \(t)") }
             app.console?.close(); await wait(8.5); say("At rest, round \(round)"); after.append(now())
         }
         let grew = after[rounds - 1] - after[rounds - 2]; print(String(format: "The last round left %.0f MB more than the one before.", grew))

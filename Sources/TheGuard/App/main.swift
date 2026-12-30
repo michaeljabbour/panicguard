@@ -74,10 +74,6 @@ MainActor.assumeIsolated {
         guard let k = FeedbackKind(rawValue: value("--kind") ?? "problem") else { print("The kind is problem, idea or question."); exit(2) }
         let r = direct.turn(.feedback(k, t)); print(args.contains("--json") ? AgentServer.json(r) : r.message); exit(r.ok ? 0 : 1)
     }
-    if args.contains("--json") {
-        print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
-    }
-    if args.contains("--resume-all") { let p = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); if p.unreadable { print(Words.recordLost.body) }; exit(p.unreadable ? 1 : 0) }      // for the uninstaller
     if args.contains("--check") {
         let r = Conditions.look().all; if args.contains("--json") { print(AgentServer.json(r, pretty: true)); exit(0) }
         print("This Mac, and what about it can slow agents. Nothing is saved or sent."); var group = ""
@@ -94,6 +90,10 @@ MainActor.assumeIsolated {
         for e in v { print("\(e.name)\n\(e.words)\n"); for c in e.all { print("\(c.matters ? "!" : " ") \(c.title)   \(c.bytes.map(Words.size) ?? "-")\n    \(c.words)") }; if e.more > 0 { print("  and \(e.more) more") } }
         exit(0)
     }
+    if args.contains("--json") {
+        print(args.contains("--reports") ? AgentServer.json(direct.reports(7), pretty: true) : AgentServer.json(direct.snapshot(12), pretty: true)); exit(0)
+    }
+    if args.contains("--resume-all") { let p = Pauser(file: DirectBackend.folder.appendingPathComponent("paused.json")); if p.unreadable { print(Words.recordLost.body) }; exit(p.unreadable ? 1 : 0) }      // for the uninstaller
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
         let folder = Place.folder

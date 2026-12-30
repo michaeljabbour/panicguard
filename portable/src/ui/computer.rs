@@ -16,11 +16,12 @@ impl Ui {
         ui.add_space(8.0); if x.clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Computer))) }
     }
     fn offer(&mut self, ui: &mut Egui, new: &[String], small: bool) {
-        self.words(ui, &format!("Connect {} to TheGuard?", new.join(", ")), finish::medium(13.0), self.c.ink); if !small { self.words(ui, "They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.", regular(12.5), self.c.quiet) }
+        self.words(ui, &format!("Connect {} to TheGuard?", insight::list(new)), finish::medium(13.0), self.c.ink); if !small { self.words(ui, "They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.", regular(12.5), self.c.quiet) }
         ui.add_space(6.0); let at = ui.cursor().min; let yes = self.sized(ui, at, false, 28.0, "Connect", Look::Full); let no = self.sized(ui, pos2(yes.rect.right() + 8.0, at.y), false, 28.0, "No thanks", Look::Edge); ui.add_space(38.0); if yes.clicked() { self.answered(true) } else if no.clicked() { self.answered(false) }
     }
 
     pub fn computer_view(&mut self, ui: &mut Egui, r: Rect) {
+        let a = self.v.agents.clone(); self.look_at_work(ui.ctx(), &a); let (engines, known) = self.engines();
         let (seen, c) = (self.v.computer.clone(), self.c); let n = self.matters().len(); let title = if seen.rows.is_empty() { "This computer".to_string() } else if n == 0 { "Nothing here slows your agents".into() } else { format!("{} your agents", finish::count(n, "thing can slow", "things can slow")) };
         let note = if seen.rows.is_empty() { "TheGuard hasn\u{2019}t looked yet.".into() } else { format!("Looked {} ago. It stays on this computer, and is forgotten when TheGuard closes.", insight::span(self.v.time.max(seen.at) - seen.at)) }; let p = ui.painter().clone();
         p.text(r.min + vec2(40.0, 44.0), Align2::LEFT_CENTER, title, light(29.0), c.ink); p.text(r.min + vec2(40.0, 75.0), Align2::LEFT_CENTER, note, regular(14.0), c.quiet); if self.sized(ui, pos2(r.right() - 40.0, r.top() + 35.0), true, 30.0, "Look again", Look::Edge).clicked() { self.act.look_at_computer() }
@@ -28,6 +29,7 @@ impl Ui {
             let mut l: Vec<&Row> = seen.rows.iter().filter(|r| r.group == CHECKS).collect(); l.sort_by_key(|r| !r.matters); s.titled(ui, CHECKS, ""); if l.is_empty() { s.words(ui, "What can slow agents or stop them: power, limits, disk space, a proxy, the clock, changed provider addresses, Intel translation and more.", regular(12.5), c.quiet) } for r in l { s.row(ui, r) }
             s.rule(ui); s.tools(ui); s.rule(ui); let on = s.set.check_computer; let (q, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover()); ui.painter().text(q.left_center(), Align2::LEFT_CENTER, "Look by itself", finish::medium(13.0), c.ink); if s.toggle(ui, Rect::from_min_size(pos2(q.right() - 44.0, q.top()), vec2(44.0, 26.0)), q, on, "Look by itself") { let mut x = s.act.settings(); x.check_computer = !on; let d = s.act.set(x); s.say(d) }
             s.words(ui, "While a window of TheGuard is open. Nothing is saved or sent, and nothing that tells this computer from another is read.", regular(12.0), c.quiet);
+            s.rule(ui); s.containers(ui, &engines, known);
         }, |s, ui| {
             let mut g = ""; for r in seen.rows.iter().filter(|r| r.group != CHECKS) { if r.group != g { if !g.is_empty() { s.rule(ui) } s.titled(ui, &r.group, ""); g = &r.group } s.row(ui, r) }
         });
