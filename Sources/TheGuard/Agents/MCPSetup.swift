@@ -8,6 +8,7 @@ import SwiftUI
     @Published private(set) var report = ""
     @Published private(set) var profiles: [MCPProfile] = []
     @Published private(set) var inventoryError = ""
+    private var waiting: [(Action, String?)] = []
     enum Action { case inspect, register, withRule, remove, inventory }
 
     static var available: Bool {
@@ -15,7 +16,9 @@ import SwiftUI
     }
 
     func run(_ action: Action, client: String? = nil) {
-        guard !busy, Self.available, let binary = Bundle.main.executableURL,
+        // What a person asked for waits for the look that is going on, instead of being forgotten.
+        if busy { if action != .inspect, action != .inventory { waiting.append((action, client)) }; return }
+        guard Self.available, let binary = Bundle.main.executableURL,
               let script = Bundle.main.url(forResource: "connect-agents", withExtension: "py") else { return }
         if let client, !profiles.contains(where: { $0.name == client }) { return }
         busy = true
@@ -39,6 +42,7 @@ import SwiftUI
                 report = "Reopen " + client + " and refresh its profile."
             }
             busy = false
+            if !waiting.isEmpty { let next = waiting.removeFirst(); run(next.0, client: next.1) }
         }
     }
 

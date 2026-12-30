@@ -20,18 +20,24 @@ pub struct Tools { pub known: bool, pub busy: bool, pub all: Vec<Tool>, pub said
 impl Tools { pub fn ready(&self) -> Vec<&str> { self.all.iter().filter(|t| t.ready()).map(|t| t.name.as_str()).collect() } }
 
 #[derive(Clone, Debug, PartialEq)] pub enum Job { Look, Connect(Option<String>), Remove(String) }
-static NOW: Mutex<(Tools, Option<Instant>)> = Mutex::new((Tools { known: false, busy: false, all: vec![], said: String::new() }, None));
-fn hold() -> std::sync::MutexGuard<'static, (Tools, Option<Instant>)> { NOW.lock().unwrap_or_else(|e| e.into_inner()) }
+/// What is known, when somebody last looked, and what the person asked for meanwhile.
+type State = (Tools, Option<Instant>, Vec<Job>);
+static NOW: Mutex<State> = Mutex::new((Tools { known: false, busy: false, all: vec![], said: String::new() }, None, vec![]));
+fn hold() -> std::sync::MutexGuard<'static, State> { NOW.lock().unwrap_or_else(|e| e.into_inner()) }
 pub fn now() -> Tools { hold().0.clone() }
 
-/// Looks at most every ten minutes. What a person asked for is done at once, on a thread of its own, and `then` is called at the end.
-pub fn run(job: Job, then: impl FnOnce() + Send + 'static) {
-    { let mut n = hold(); if n.0.busy || job == Job::Look && n.1.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) { return } n.0.busy = true; n.1 = Some(Instant::now()); }
+/// Looks at most every ten minutes. What a person asked for is done at once, on a thread of its own, or right after what is going on.
+pub fn run(job: Job) {
+    if !starts(&mut hold(), &job) { return }
     std::thread::spawn(move || {
         let (said, all) = match (python(), std::env::current_exe()) { (Some(py), Ok(exe)) => work(&py, &exe, &job, None), _ => (if job == Job::Look { String::new() } else { "Python 3.9 or later is needed for this. Codex needs 3.11.".into() }, None) };
         { let mut n = hold(); n.0 = Tools { known: all.is_some() || n.0.known, busy: false, all: all.unwrap_or_else(|| n.0.all.clone()), said }; }
-        then()
+        let next = { let mut n = hold(); if n.0.busy || n.2.is_empty() { None } else { Some(n.2.remove(0)) } }; if let Some(j) = next { run(j) }
     });
+}
+fn starts(n: &mut State, job: &Job) -> bool {
+    if n.0.busy { if *job != Job::Look && !n.2.contains(job) { n.2.push(job.clone()) } return false }
+    if *job == Job::Look && n.1.is_some_and(|t| t.elapsed() < Duration::from_secs(600)) { return false } n.0.busy = true; n.1 = Some(Instant::now()); true
 }
 fn work(py: &[OsString], exe: &Path, job: &Job, home: Option<&Path>) -> (String, Option<Vec<Tool>>) {
     let look = || serde_json::from_str::<Vec<Tool>>(call(py, exe, &["--inventory"], home).trim()).ok();
@@ -62,6 +68,10 @@ fn call(py: &[OsString], exe: &Path, more: &[&str], home: Option<&Path>) -> Stri
         let (said, t) = work(&py, &exe, &Job::Look, Some(&d)); assert!(said.is_empty()); assert_eq!(status(&t), ["Claude Code Ready", "Cursor Custom entry"]); assert_eq!(std::fs::read_to_string(d.join(".claude.json")).unwrap(), "{\n  \"theme\": \"dark\"\n}\n", "looking changes nothing");
         let (said, t) = work(&py, &exe, &Job::Connect(None), Some(&d)); assert_eq!(said, "Connected: Claude Code. Not changed: Cursor. Restart them, and allow the tools if they ask."); let t = t.unwrap(); assert!(t[0].managed && t[0].says() == "Connected" && !t[1].managed);
         let (said, t) = work(&py, &exe, &Job::Remove("Claude Code".into()), Some(&d)); assert!(said.contains("no longer")); assert_eq!(status(&t)[0], "Claude Code Ready"); assert!(std::fs::read_to_string(d.join(".claude.json")).unwrap().contains("\"theme\": \"dark\"")); std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test] fn what_a_person_asks_for_waits_for_a_look() {
+        let mut n: State = Default::default(); let all = Job::Connect(None); assert!(starts(&mut n, &Job::Look)); assert!(!starts(&mut n, &all) && !starts(&mut n, &all) && !starts(&mut n, &Job::Look)); assert_eq!(n.2, [all.clone()], "asked once, and not forgotten");
+        n.0.busy = false; assert!(!starts(&mut n, &Job::Look), "looked just now"); let j = n.2.remove(0); assert!(starts(&mut n, &j));
     }
     #[test] fn nothing_found_is_said() { assert_eq!(connected(""), "No AI tool with a settings file was found."); assert_eq!(connected("Codex \u{b7} Needs Python 3.11\n"), "Not changed: Codex.") }
 }

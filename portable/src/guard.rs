@@ -435,9 +435,9 @@ fn done(v: Value) -> Done { Done { ok: v["ok"] == true, message: v["message"].as
 fn did(ok: bool, m: impl Into<String>) -> Done { Done { ok, message: m.into() } }
 impl Act for Guard {
     fn view(&self) -> Arc<View> { self.view.lock().unwrap_or_else(|e| e.into_inner()).clone() }
-    fn look(&self) { let was = self.looked.swap(now(), SeqCst); if now().saturating_sub(was) > 3 { self.nudge() } if self.core().set.check_computer { crate::check::again(false, || {}) } crate::tools::run(crate::tools::Job::Look, || {}) }
+    fn look(&self) { let was = self.looked.swap(now(), SeqCst); if now().saturating_sub(was) > 3 { self.nudge() } if self.core().set.check_computer { crate::check::again(false, || {}) } crate::tools::run(crate::tools::Job::Look) }
     fn look_at_computer(&self) { crate::check::again(true, || {}) }
-    fn tools(&self, job: crate::tools::Job) { crate::tools::run(job, || {}); self.nudge() }
+    fn tools(&self, job: crate::tools::Job) { crate::tools::run(job); self.nudge() }
     fn pause(&self, app: &str) -> Done { let r = done(change(true, app, "")); if r.ok { sound::answered(Clip::Held) } self.retake(); r }
     fn resume(&self, app: &str) -> Done {
         // Letting an agent's held work go is a decision about the agent, or it would be held again at once.
