@@ -345,7 +345,7 @@ impl Guard {
             let how = if a.gone { "helpers after exit" } else { "measured work" };
             format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
         }).collect();
-        let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
+        let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, by_bid: c.book.by_bid, seats: c.book.seats(t), turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
         let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }

@@ -1,6 +1,6 @@
 //! The book of who holds what. It answers claims, keeps the points, judges what was measured, and says whose work must be held.
 //! It never looks at the computer itself: everything measured is handed to it, and what an agent writes is only ever shown.
-use crate::{clean, family::Key, files::WorkFile, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
+use crate::{clean, family::Key, files::WorkFile, rubric::{bid_after, shortlist, Finding, Measured, Rubric, Step}, state::{AgentAct, AgentDecision, AgentTurn, Seat, SignalNote, Turn}, turns::{decide, yield_order, Answer, Claim, Room, Running}};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -285,10 +285,12 @@ impl Book {
         let (list, more) = shortlist(self.notes.iter().map(|n| n.finding.clone()).collect(), most);
         (list.into_iter().filter_map(|f| self.notes.iter().find(|n| n.finding.agent == f.agent && n.finding.signal == f.signal)).map(|n| SignalNote { id: note_id(n), agent: n.name.clone(), signal: n.finding.signal.clone(), title: title(&n.name, &n.finding.signal), outcome: n.outcome.clone(), step: n.finding.step, t: n.t, measured: n.finding.is, claimed_mb: n.claimed, used_mb: n.used, says: (!n.says.is_empty()).then(|| n.says.clone()), worth: n.worth.map(|w| w.0) }).collect(), more)
     }
+    /// Everyone who could bid, in the order they came.
+    pub fn seats(&self, now: u64) -> Vec<Seat> { self.agents.iter().filter(|a| !a.1.gone).map(|(k, a)| Seat { agent: a.name.clone(), points: self.points(*k, now), may_bid: !a.never_bid }).collect() }
     pub fn turns(&self, now: u64) -> Vec<AgentTurn> {
         let plan = self.plan(now); let ends: Vec<(u64, Key)> = self.work.iter().filter(|w| w.granted.is_some()).map(|w| (w.ends.max(now + 10), w.claim.agent())).collect(); let spare = self.spare();
         let mut v: Vec<AgentTurn> = self.work.iter().map(|w| {
-            let k = w.claim.agent(); let a = &self.agents[&k]; let first = w.claim.first; let mut t = AgentTurn { id: w.claim.id, agent: a.name.clone(), why: w.why.clone(), mb: w.claim.mb, state: Turn::Running, starts_in: 0, lasts: w.ends.saturating_sub(now), bid: self.bid(k, w.claim.bid, now), behind: None, tools: w.claim.uses.clone(), first, may_bid: !a.never_bid, because: String::new() };
+            let k = w.claim.agent(); let a = &self.agents[&k]; let first = w.claim.first; let mut t = AgentTurn { id: w.claim.id, agent: a.name.clone(), why: w.why.clone(), mb: w.claim.mb, state: Turn::Running, starts_in: 0, lasts: w.ends.saturating_sub(now), bid: self.bid(k, w.claim.bid, now), behind: None, tools: w.claim.uses.clone(), first, may_bid: !a.never_bid, because: String::new(), paid: w.price, waited: if w.granted.is_some() { 0 } else { now.saturating_sub(w.claim.asked) } };
             if w.granted.is_some() {
                 if let Some(h) = a.holds.keys().next() { t.state = Turn::Held; t.because = match h { Why::Person => "You put it on hold.".into(), Why::Short => "Memory ran short, so it gave way. It carries on when there's room.".into(), Why::Signal(s) => format!("{}. It's on hold until that changes, or you let it go.", title(&a.name, s)) }; if a.cant { t.because += " Nothing it started could be held." } }
                 else { t.because = format!("It was given {}{}.", gb(w.claim.mb), if w.price > 0 { format!(" for {} points", w.price) } else { ", and nobody else was waiting".into() }); if let Some(l) = &w.less { t.because += &format!(" It has been asked to use {}.", gb(l.mb)) } }
