@@ -14,7 +14,7 @@ impl Finish {
     pub fn colors(self) -> Colors {
         let (h, wash, edge) = match self {
             Finish::Black => ([0x1B1C1E, 0x141516, 0x2D2F32, 0xEDEDEB, 0xA4A6A9, 0x6C6F73, 0xC9CBCD, 0xD9B270, 0xE0907A, 0x93B5A3], 0.08, 0.15),
-            Finish::Stone => ([0xEDEEEC, 0xE2E3E1, 0xFBFBFA, 0x1B1C1E, 0x585B5F, 0x9DA0A3, 0x44474B, 0x80590B, 0xA9432A, 0x5F8C78], 0.06, 0.17),
+            Finish::Stone => ([0xEDEEEC, 0xE2E3E1, 0xFBFBFA, 0x1B1C1E, 0x585B5F, 0x9DA0A3, 0x44474B, 0x80590B, 0xA9432A, 0x588470], 0.06, 0.17),
             Finish::Navy => ([0x222F4B, 0x1B263E, 0x33425F, 0xEEF0F4, 0xAAB5CA, 0x6E7E9E, 0xCDD5E3, 0xDDB877, 0xEA9C86, 0x9CC0AE], 0.09, 0.17),
             Finish::Rust => ([0x994826, 0x863D1F, 0x7C381C, 0xFFF6F1, 0xF6D8CA, 0xD08C6E, 0xFBE3D8, 0xFFD48A, 0xFFFFFF, 0xC4DDD0], 0.11, 0.24),
             Finish::Ember => ([0x3A231C, 0x2F1B15, 0x523529, 0xFBF0EB, 0xD6B6A9, 0x8F6A5C, 0xE6CFC6, 0xE9BE79, 0xF2A48C, 0x93B5A3], 0.09, 0.18),
@@ -116,7 +116,7 @@ pub fn dark() -> Option<bool> { if Os::HERE != Os::Linux { return None }
     #[test] fn text_can_be_read_in_every_finish() {
         for f in [Finish::Black, Finish::Stone, Finish::Navy, Finish::Rust, Finish::Ember] { let c = f.colors();
             for (n, t) in [("main", c.ink), ("quiet", c.quiet), ("heavy", c.heavy), ("very heavy", c.very)] { for (g, b) in [("ground", c.ground), ("deep", c.deep), ("card", c.card)] {
-                assert!(contrast(t, b) >= 4.5, "{} {n} on {g}: {:.2}", f.name(), contrast(t, b)) } } }
+                assert!(contrast(t, b) >= 4.5, "{} {n} on {g}: {:.2}", f.name(), contrast(t, b)) } } assert!(contrast(c.felt, c.deep) >= 3.0, "{} felt as a mark on the time record: {:.2}", f.name(), contrast(c.felt, c.deep)) }
     }
     #[test] fn finish_follows_the_system() { let mut s = Settings::default(); assert_eq!(Finish::pick(&s, true, false), Finish::Black); assert_eq!(Finish::pick(&s, false, false), Finish::Stone); s.finish = "navy".into(); assert_eq!(Finish::pick(&s, false, false), Finish::Navy); assert_eq!(Finish::pick(&s, false, true), Finish::Ember); s.finish = "ember".into(); assert_eq!(Finish::pick(&s, true, false), Finish::Black); }
     #[test] fn sizes_read_well() { assert_eq!((size(4300), size(696), size(26_624), size(0)), ("4.2 GB".into(), "696 MB".into(), "26 GB".into(), "1 MB".into())); assert_eq!((count(1, "app is", "apps are"), count(3, "app is", "apps are"), count(12, "", "apps are")), ("One app is".into(), "Three apps are".into(), "12 apps are".into())); }

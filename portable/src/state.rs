@@ -14,11 +14,13 @@ pub struct View {
     pub apps: Arc<Vec<AppView>>,                         // everything running, held first, then heaviest
     pub privacy: Option<Vec<Using>>,                     // None when it can't be known, which isn't the same as nobody
     pub today: Vec<Used>,
+    pub stretches: Arc<Vec<Stretch>>,                    // when each was in use, for a week
     pub agents: AgentsState,
     pub history: Arc<Vec<Sample>>,                       // the last hour every few seconds, before that every minute, for a day. Older: `Act::history`
     pub reports: Arc<Vec<Report>>,                       // this week's
     pub snoozed_until: u64,                              // 0 when not
     pub new_version: Option<String>,
+    pub version_said: String,                            // what looking for one just now said, for a minute
     pub computer: crate::check::Seen,                    // what this computer is like, and what about it is in the way
     pub tools: crate::tools::Tools,                      // the AI tools here, and whether they are connected
     pub checks: Vec<Check>,                              // asking providers for their limits
@@ -43,8 +45,14 @@ pub struct AppView {
     pub exe: Option<String>,                             // for finding an icon. Never shown to agents
 }
 #[derive(Clone, Debug, PartialEq)] pub struct Using { pub app: String, pub uses: String, pub ai: bool }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct Stretch { pub app: String, pub uses: String, pub from: u64, pub to: u64 }
 #[derive(Clone, Debug, PartialEq)] pub struct Used { pub app: String, pub uses: String, pub ai: bool, pub count: u64, pub last: u64 }
-#[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String }
+#[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String, /** Each time it happened, newest first, with its own report. */ pub each: Vec<Seen> }
+#[derive(Clone, Debug, PartialEq)] pub struct Seen { pub at: u64, pub file: String }
+impl Report {
+    /// Only the times that fit, as a report of its own. None when it never did.
+    pub fn only(&self, fits: impl Fn(u64) -> bool) -> Option<Report> { let each: Vec<Seen> = self.each.iter().filter(|s| fits(s.at)).cloned().collect(); let s = each.first()?.clone(); Some(Report { times: each.len() as u64, latest: s.at, file: s.file, each, ..self.clone() }) }
+}
 /// Asking one provider for its limits. `said` is how the last time went, empty when it hasn't been asked since TheGuard started.
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Check { pub provider: String, pub busy: bool, pub failed: bool, pub said: String }
 /// One line of the record, with the same short keys as on the Mac.
@@ -161,6 +169,8 @@ pub trait Act: Send + Sync {
     fn helpers(&self) -> Vec<&'static str>;
     fn ask_helper(&self, name: &str);
     fn open_new_version(&self);
+    /// Looks for a new version now. The answer comes in `View::version_said` or `View::new_version`.
+    fn check_version(&self) {}
     /// After `View::notice` said the rules were changed from outside: keep that change, or put things back.
     fn outside(&self, _keep: bool) -> Done { Done { ok: true, message: String::new() } }
     /// What TheGuard has to say, in no order. `answer` takes the button's id, or "gone" when news left by itself. `seq` says which words were answered.

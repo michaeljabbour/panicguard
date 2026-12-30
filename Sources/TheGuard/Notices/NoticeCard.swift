@@ -117,6 +117,9 @@ struct AlertCard: View {
         } else if case .capture = item.kind {
             Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).keyboardShortcut(.cancelAction)
             Button("Reset") { watch.resetCapture(item.id) }.buttonStyle(PlainButton(prominent: true))
+        } else if case .updated = item.kind {
+            Button("See what\u{2019}s new") { NSWorkspace.shared.open(Updates.page); watch.dismiss(item.id) }.buttonStyle(PlainButton())
+            ok
         } else if case .update = item.kind {
             Button("Not now") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).keyboardShortcut(.cancelAction)
             Button("Install and restart") { watch.installUpdate(); watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true))
@@ -164,7 +167,7 @@ private struct CardLine: View {
         case .crash: return [line(1.6, 0.3, p.strong, to: CGPoint(x: 236, y: 21)), line(1.6, 0.3, p.strong, id: "b", from: CGPoint(x: 270, y: 29), to: CGPoint(x: 370, y: 21))]
         case .report: return [line(1.6, 1.6, p.strong)]
         case .reply: return [line(1.6, 0.8, p.strong)]
-        case .update: return [line(1.2, 0.8, p.strong)]
+        case .update, .updated: return [line(1.2, 0.8, p.strong)]
         }
     }
 }

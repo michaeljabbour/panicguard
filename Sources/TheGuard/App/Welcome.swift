@@ -98,12 +98,12 @@ struct WelcomeView: View {
                 Toggle("Pause the biggest app if memory runs out", isOn: $model.choices.autoPause)
                 Toggle(model.choices.agents, isOn: $model.choices.share)
                 if MCPSetup.available {
-                    Toggle("Connect my AI tools, with a rule for Antigravity", isOn: Binding(
+                    Toggle("Connect my AI tools, so they can ask for a turn", isOn: Binding(
                         get: { model.choices.share && model.registerMCP }, set: { model.registerMCP = $0 }
                     )).disabled(!model.choices.share)
                 }
                 if SessionSetup.available {
-                    Toggle("Add local activity hooks to Claude Code and Codex", isOn: $model.connect)
+                    Toggle("Show what Claude Code and Codex are doing", isOn: $model.connect)
                 }
             }.toggleStyle(Knob()).disabled(model.started)
             if let e = model.problem { Text(e).font(.system(size: 13)).foregroundStyle(p.heavy).fixedSize(horizontal: false, vertical: true).padding(.top, 4) }

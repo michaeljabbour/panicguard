@@ -109,7 +109,7 @@ struct TakingTurns: View {
             }.padding(.horizontal, 40).padding(.vertical, wide ? 28 : 18)
         }
     }
-    private func copy() { AgentsCopy.told(); copied = true }
+    private func copy() { AgentsCopy.told(); Copied.show($copied) }
     private func heading(_ t: String) -> some View { Text(t).font(.system(size: 17, weight: .medium)).accessibilityAddTraits(.isHeader) }
     private func list(_ t: String, _ all: [String]) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -121,4 +121,6 @@ struct TakingTurns: View {
     }
     static func marked(_ s: String) -> AttributedString { (try? AttributedString(markdown: s.replacingOccurrences(of: " GB", with: "\u{00A0}GB"))) ?? AttributedString(s) }
 }
+/// "Copied" says what just happened, so it goes back to the button's own words after a moment.
+@MainActor enum Copied { static func show(_ on: Binding<Bool>) { on.wrappedValue = true; DispatchQueue.main.asyncAfter(deadline: .now() + 3) { on.wrappedValue = false } } }
 @MainActor enum AgentsCopy { static func told() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(AgentPrompt.text, forType: .string) } }

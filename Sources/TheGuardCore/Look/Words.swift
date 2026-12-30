@@ -23,10 +23,12 @@ public enum Words {
         s < 20 ? "a few seconds" : s < 50 ? "about \(Int((Double(s) / 10).rounded()) * 10) seconds" : s < 90 ? "about a minute" : "about \(Int((Double(s) / 60).rounded())) minutes"
     }
 
-    public static func headline(_ level: Level, paused: Int, busy: Bool = false) -> Message {
+    public static func headline(_ level: Level, paused: Int, busy: Bool = false, needs: Int = 0) -> Message {
         if level == .critical { return Message("Your Mac needs help now", paused > 0 ? "Pausing wasn't enough. Save your work and quit something." : "Save your work and quit the app at the top of the list.") }
         if paused > 0 { return Message(paused == 1 ? "One app is paused" : "\(paused) apps are paused", "Resume or quit below when you're ready.") }
         switch level {
+        // Nothing is wrong with the computer, but someone is still waiting. "Fine" on its own would hide that.
+        case .calm where needs > 0: return Message(AgentNeed.title(needs), "Your Mac is \(busy ? "busy" : "fine"), but work is waiting for you.")
         case .calm where busy: return Message("Your Mac is busy", "It may feel slow, but it isn't in danger.")
         case .calm: return Message("Your Mac is fine", "Nothing needs your attention.")
         case .warning: return Message("Your Mac is under strain", "It should keep working. See what's using it below.")
@@ -48,15 +50,15 @@ public enum Words {
         return Message("Your Mac is almost out of memory",
             who + (automatic ? "I couldn't safely pause anything, so save your work and quit something now." : "Save your work and quit something now."))
     }
-    public static func blame(_ n: String) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. Save your work, then quit it or what it's running.") }
+    public static func blame(_ n: String, inside: String? = nil) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. \(inside.map { $0 + " " } ?? "")Save your work, then quit it or what it's running.") }
     public static let recordLost = Message("Something may still be paused", "TheGuard's record of paused apps was damaged. If an app isn't responding, force quit it and open it again.")
-    public static func low(_ top: Usage?) -> Message {
+    public static func low(_ top: Usage?, inside: String? = nil) -> Message {
         guard let t = top else { return Message("Memory is getting low", "Quit an app you aren't using.") }
-        return Message("\(t.name) is using a lot of memory", "It has \(size(t.memory)), and your Mac is running low. Quit it if you don't need it.")
+        return Message("\(t.name) is using a lot of memory", "It has \(size(t.memory)), and your Mac is running low. \(inside.map { $0 + " " } ?? "")Quit it if you don't need it.")
     }
-    public static func runningOut(_ grower: Usage?, seconds: Int) -> Message {
+    public static func runningOut(_ grower: Usage?, seconds: Int, inside: String? = nil) -> Message {
         guard let g = grower else { return Message("Memory is filling up fast", "At this rate it runs out in \(duration(seconds)). Save your work.") }
-        return Message("\(g.name) is filling up memory fast", "At this rate it runs out in \(duration(seconds)). Save your work, then stop what \(g.name) is doing.")
+        return Message("\(g.name) is filling up memory fast", "At this rate it runs out in \(duration(seconds)). \(inside.map { $0 + " " } ?? "")Save your work, then stop what \(g.name) is doing.")
     }
     /// Text from another program, made safe to show: one line, short, and unable to close its own quotation marks or reverse the text around it.
     public static func clean(_ s: String, _ limit: Int = 140) -> String {

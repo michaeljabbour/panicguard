@@ -17,7 +17,7 @@ struct NowSide: View {
             HStack(spacing: 4) {
                 Button("Open Agents") { watch.openAgents(.health) }.accessibilityIdentifier("console.activity").tabbed { watch.openAgents(.health) }
                 Spacer(minLength: 0)
-                Button("Connections") { watch.openAgents(.connections) }.accessibilityIdentifier("console.connections").tabbed { watch.openAgents(.connections) }
+                Button("Setup") { watch.openAgents(.connections) }.accessibilityIdentifier("console.connections").tabbed { watch.openAgents(.connections) }
             }.buttonStyle(QuietButton(quiet: true, height: 24, side: 0)).padding(.vertical, 6)
             Divider()
             ConsoleSenses(watch: watch, at: at).padding(.vertical, 12)

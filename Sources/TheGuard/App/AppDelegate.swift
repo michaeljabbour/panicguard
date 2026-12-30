@@ -24,7 +24,8 @@ import SwiftUI
         i.button?.imagePosition = .imageOnly; i.button?.target = self; i.button?.action = #selector(clicked); i.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         menu.behavior = .transient; menu.delegate = self; menu.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let w = Self.watch
-        saying = Publishers.CombineLatest3(w.$level, w.$paused, w.$access).map { Words.mark($0, paused: $1, $2) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
+        let waiting = w.feed.objectWillChange.map { _ in }.prepend(()).receive(on: DispatchQueue.main).map { [weak w] _ in MainActor.assumeIsolated { w?.feed.needs.count ?? 0 } }.removeDuplicates()
+        saying = Publishers.CombineLatest4(w.$level, w.$paused, w.$access, waiting).map { Words.mark($0, paused: $1, $2, needs: $3) }.removeDuplicates().sink { [weak self] t in DispatchQueue.main.async { self?.item?.button?.toolTip = t } }
         let p = MarkPainter(i.button)
         // Who waits for you and who is watching you are told apart by their own signs. See `BarSigns`.
         let changes: [AnyPublisher<Void, Never>] = [w.$level.map { _ in }.eraseToAnyPublisher(), w.$access.map { _ in }.eraseToAnyPublisher(), w.$privacyWorks.map { _ in }.eraseToAnyPublisher(), w.feed.objectWillChange.map { _ in }.eraseToAnyPublisher()]
@@ -182,7 +183,7 @@ import SwiftUI
         let e = NSAppleEventManager.shared().currentAppleEvent, atLogin = e?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) || CommandLine.arguments.contains("--as-login")
         upgrading = u
         switch FirstRun.when(welcomed: Prefs.welcomed, seen: Prefs.d.bool(forKey: "welcomeSeen"), atLogin: atLogin) { case .now: welcome(); case .whenAsked: welcomeWaits = true; case .never: break }
-        let n = Newer(Self.watch, Prefs.d); newer = n
+        let n = Newer(Self.watch, Prefs.d); newer = n; if !Self.watch.demo { n.arrived(known: u) }
         telling = Self.watch.$newer.receive(on: DispatchQueue.main).sink { v in if v != nil { n.look() } }
     }
     func welcome() {

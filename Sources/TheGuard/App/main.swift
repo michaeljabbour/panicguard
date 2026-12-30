@@ -87,6 +87,13 @@ MainActor.assumeIsolated {
         }
         exit(0)
     }
+    if args.contains("--containers") {
+        _ = ContainerEngine.look(); Thread.sleep(forTimeInterval: 1); let v = ContainerEngine.held(ContainerEngine.look(), Processes.usage(Processes.snapshot(cpu: false)))
+        if args.contains("--json") { print(AgentServer.json(v.map(\.told), pretty: true)); exit(0) }
+        if v.isEmpty { print("No container engine answered. Docker isn\u{2019}t running, or this account may not ask it.") }
+        for e in v { print("\(e.name)\n\(e.words)\n"); for c in e.all { print("\(c.matters ? "!" : " ") \(c.title)   \(c.bytes.map(Words.size) ?? "-")\n    \(c.words)") }; if e.more > 0 { print("  and \(e.more) more") } }
+        exit(0)
+    }
     if args.contains("--status") { status(); exit(0) }
     if args.contains("--report") || args.contains("--export") {
         let folder = Place.folder

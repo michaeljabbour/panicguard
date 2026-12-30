@@ -120,8 +120,38 @@ fn version(v: &serde_json::Value) -> Option<&str> {
         && newer(t, env!("CARGO_PKG_VERSION")))
     .then_some(t)
 }
-pub fn check() -> Option<String> {
-    Some(version(&latest()?)?.to_owned())
+/// What looking for a new version found. Not reaching GitHub isn't the same as having the latest.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Answer {
+    Newer(String),
+    Current,
+    Unknown,
+}
+fn answer(v: Option<serde_json::Value>) -> Answer {
+    match v {
+        Some(v) if v["tag_name"].is_string() => {
+            version(&v).map_or(Answer::Current, |n| Answer::Newer(n.into()))
+        }
+        _ => Answer::Unknown,
+    }
+}
+pub fn ask() -> Answer {
+    answer(latest())
+}
+fn check() -> Option<String> {
+    match ask() {
+        Answer::Newer(v) => Some(v),
+        _ => None,
+    }
+}
+/// Whether this is the first start of a newer version, and from now on it isn't. `known`: TheGuard ran here before. Versions before 0.6.3 didn't write theirs down.
+pub fn arrived(path: &std::path::Path, known: bool) -> bool {
+    let mine = env!("CARGO_PKG_VERSION");
+    let ran = fs::read_to_string(path).ok();
+    if ran.as_deref() != Some(mine) {
+        let _ = fs::write(path, mine);
+    }
+    ran.map_or(known, |r| newer(mine, r.trim()))
 }
 
 /// Where the agent scripts are, if this program sits in an unpacked download. A copy of the repository looks after its own.
@@ -429,6 +459,26 @@ pub fn scheduled(path: PathBuf, now: u64) -> Option<String> {
     fresh
 }
 
+#[test]
+fn an_answer_says_what_it_knows() {
+    let v = |t: &str| Some(serde_json::json!({"tag_name": t, "draft": false, "prerelease": false}));
+    assert_eq!(answer(v("v99.0.0")), Answer::Newer("99.0.0".into()));
+    assert_eq!(answer(v("v0.0.1")), Answer::Current);
+    assert_eq!(answer(None), Answer::Unknown);
+    assert_eq!(answer(Some(serde_json::json!({"message": "rate limited"}))), Answer::Unknown);
+}
+#[test]
+fn a_new_version_says_so_once() {
+    let p = std::env::temp_dir().join(format!("theguard-ran-{}", std::process::id()));
+    let _ = fs::remove_file(&p);
+    assert!(!arrived(&p, false), "someone new has updated nothing");
+    assert!(!arrived(&p, true), "and it is written down");
+    fs::write(&p, "0.0.1").unwrap();
+    assert!(arrived(&p, true) && !arrived(&p, true));
+    fs::write(&p, "99.0.0").unwrap();
+    assert!(!arrived(&p, true), "going back isn't an update");
+    fs::remove_file(&p).unwrap();
+}
 #[test]
 fn daily_cache_survives_restart() {
     let path = std::env::temp_dir().join(format!("theguard-check-{}.json",std::process::id()));

@@ -59,7 +59,7 @@ import TheGuardCore
     // MARK: writing
 
     var empty: Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var systemLine: String { demo ? "TheGuard 0.6.2, macOS 15.2, 16 GB" : Feedback.system(version: Watch.version) }
+    var systemLine: String { demo ? "TheGuard 0.6.3, macOS 15.2, 16 GB" : Feedback.system(version: Watch.version) }
     /// Exactly what goes, as it fits. The page is made from this and so is the preview.
     var note: FeedbackNote {
         let details = [system ? systemLine : nil, weekly].compactMap { $0 }.joined(separator: "\n\n")

@@ -36,7 +36,7 @@ import TheGuardCore
         if let newer { return "Install " + newer + " and restart" }
         if checkingVersion { return "Checking…" }
         if checkedVersion == .unknown { return "Retry update check" }
-        if checkedVersion == .current { return "Up to date" }
+        if checkedVersion == .current { return "Up to date (\(Self.version))" }
         return "Check for updates"
     }
     func updateFromMenu() {
@@ -123,6 +123,7 @@ import TheGuardCore
     private var past: [(Date, [String: UInt64])] = []
     private var lastUsage = Date.distantPast
     private var busy = false
+    private var behind: (app: String, says: String, at: Date)?        // the last container named, for an emergency that has no time to ask
 
     /// A test copy that may skip the first ten minutes of asking. See `Place.knowsUse`.
     var knowsUse = Place.knowsUse()
@@ -183,7 +184,7 @@ import TheGuardCore
         if had?.day != today.day {       // first start today: ask macOS what happened before we arrived
             DispatchQueue.global(qos: .background).async { [weak self] in
                 let h = Calendar.current.component(.hour, from: Date()) + 1, d = DayLog.replay(Processes.run("/usr/bin/log", ["show", "--last", "\(h)h", "--style", "compact", "--predicate", Privacy.activity])) { Self.appName($0).0 }
-                Task { @MainActor in if let self, self.today.items.isEmpty { self.today = d; self.saveToday() } }
+                Task { @MainActor in if let self, self.today.items.isEmpty { self.today.take(d); self.saveToday() } }
             }
         }
         privacy = PrivacyWatch(changed: { [weak self] a, pid in
@@ -205,13 +206,16 @@ import TheGuardCore
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
         _ = await checkForUpdates(showResult: false)
     }
+    private var checks = 0
     func checkForUpdates(showResult: Bool = true) async -> Updates.Answer {
         guard !demo, !checkingVersion else { return checkedVersion ?? .unknown }
         checkingVersion = true
         defer { checkingVersion = false }
         Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastVersionCheck")
         let answer = await Updates.check(Self.version)
-        checkedVersion = showResult ? answer : nil
+        checkedVersion = showResult ? answer : nil; checks += 1; let mine = checks
+        // An answer is about the moment it was given, so it doesn't stay on the menu.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in if let self, self.checks == mine { self.checkedVersion = nil } }
         if case .newer(let v) = answer { newer = v } else if answer == .current { newer = nil }
         Prefs.d.set(newer, forKey: "availableVersion")
         return answer
@@ -273,10 +277,10 @@ import TheGuardCore
             turns?.pass = 0
             alerts.removeAll { switch $0.kind { case .critical, .paused: return true; default: return false } }        // no longer true, and it would stand in front of the good news
             show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: paused.isEmpty ? .clear : .resume)
-        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t, about: AlertItem.memory) }
+        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.inside(t?.name) { self.warn(Words.low(t, inside: $0), t, about: AlertItem.memory) } }
         case .memoryRunningOut(let sec): withUsage(cpu: false) { u in
             let g = self.grower(u), can = g.map { self.choice($0.name, Processes.snapshot(cpu: false)) != nil } ?? false
-            self.warn(Words.runningOut(g, seconds: sec), g, kind: .filling(can ? g?.name : nil)) }
+            self.inside(g?.name) { self.warn(Words.runningOut(g, seconds: sec, inside: $0), g, kind: .filling(can ? g?.name : nil)) } }
         case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t, about: "processor") }
         case .hot(let c): withUsage(cpu: true) { u in
             let t = u.max { $0.cpu < $1.cpu }, m = Words.hot(critical: c, t)
@@ -311,7 +315,7 @@ import TheGuardCore
                     self.show(.paused(a), Words.paused(a), icon: a.bundlePath, saying: .appPaused)
                 } else if !self.alerts.contains(where: { if case .critical = $0.kind { return true }; return false }) {
                     let why: Speaker.Cause = self.paused.contains { self.turns?.desk.isWork($0) != true } ? .stillShort : .short
-                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil, saying: why) }
+                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n, inside: self.behind.flatMap { $0.app == n && Date().timeIntervalSince($0.at) < 120 ? $0.says : nil }), icon: top?.name == n ? top?.bundlePath : nil, saying: why) }
                     else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath, saying: why) }
                 }
             }
@@ -410,7 +414,8 @@ import TheGuardCore
     private func tell(_ x: Access) {
         let first = !met.contains(x.id), mode = Prefs.privacy
         met.insert(x.id); keep(try? JSONEncoder().encode(met), "met.json")
-        guard always(x.uses) || mode != "never", first || always(x.uses) && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 || (mode == "ai" && x.ai && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600) else { return }
+        let every = always(x.uses) || mode == "always" || mode == "ai" && x.ai
+        guard every || mode != "never", first || every && Date().timeIntervalSince(told[x.id] ?? .distantPast) > 600 else { return }
         if let s = snoozedUntil, s > Date(), !first { return }
         told[x.id] = Date()
         show(.privacy(x), Words.access(x, first: first), icon: Self.bundle(named: x.app))
@@ -532,6 +537,11 @@ import TheGuardCore
     }
     private func withUsage(cpu: Bool, _ then: @escaping @MainActor ([Usage]) -> Void) {
         work.async { let u = Processes.usage(Processes.snapshot(cpu: cpu)); Task { @MainActor in then(u) } }
+    }
+    /// Which container is behind it, when the app is an engine that runs them. It is asked to the side and only then, and gives up after a second and a half.
+    private func inside(_ app: String?, _ then: @escaping @MainActor (String?) -> Void) {
+        guard let app, ContainerEngine.isEngine(app) else { then(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async { let s = ContainerEngine.blame(app); Task { @MainActor in self.behind = s.map { (app, $0, Date()) }; then(s) } }
     }
     private func refreshUsage() {
         guard !busy, !demo, Date().timeIntervalSince(lastUsage) > 3.5 else { return }

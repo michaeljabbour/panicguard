@@ -15,7 +15,9 @@ import TheGuardCore
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 2 << 30)] }
         w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); w.agents = StudioAgents.sample()
         w.privacyWorks = true; w.access = [Access(app: "ChatGPT", uses: .microphone, ai: true, since: 0)]
-        for (n, u, ago, long) in [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: true, since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
+        // Oldest first, as it happened: a call yesterday, one this morning, and an agent that looks at the screen now and then.
+        let hour = 3600.0, before = [("Zoom", Sense.microphone, 70 * hour, 1900.0), ("Zoom", .camera, 70 * hour, 1900), ("Claude", .screen, 52 * hour, 600), ("Zoom", .microphone, 21 * hour, 3100), ("Zoom", .camera, 20.9 * hour, 2700), ("Claude", .screen, 17 * hour, 40), ("Claude", .screen, 16.4 * hour, 900), ("Zoom", .microphone, 5 * hour, 1500), ("Zoom", .camera, 5 * hour, 1500), ("Claude", .screen, 3 * hour, 20), ("Claude", .screen, 2.3 * hour, 400), ("Zoom", .camera, 2400, 420)]
+        for (n, u, ago, long) in before + [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: n != "Zoom", since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
         return w
     }
     /// A week in which two apps crashed, or the Mac did, and a record with a night's sleep in it.
@@ -23,7 +25,7 @@ import TheGuardCore
         let m = ConsoleModel(folder: nil), now = Date(); m.period = period
         func d(_ k: Diagnostic.Kind, _ n: String, _ hours: Double, _ a: String? = nil) -> Diagnostic { Diagnostic(file: "/example/\(n)-\(hours)", date: now.addingTimeInterval(-hours * 3600), kind: k, name: n, program: n, amount: a, span: 3400) }
         m.reports = [d(.appCrash, "Preview", 17.4), d(.appCrash, "Preview", 17.6), d(.appCrash, "Notes", 17.5), d(.heavyDisk, "Spotlight search", 2, "2.1 GB"), d(.heavyProcessor, "Photos", 5, "90 seconds"), d(.hiccup, "Mail", 30)]
-        if mac { m.reports += [d(.macCrash, "macOS", 17.8), d(.macCrash, "macOS", 90)]; m.same = PanicReport.compare(["a", "a"]) }
+        if mac { m.reports += [d(.macCrash, "macOS", 17.8), d(.macCrash, "macOS", 90)] + (0..<26).map { d(.appCrash, "Preview", 41 + Double($0) / 60) }; m.same = PanicReport.compare(["a", "a"]) }
         m.reports.sort { $0.date > $1.date }
         let long = period.seconds, from = now.addingTimeInterval(-long), n = 720; var v: [Sample] = []
         for i in 0...n {

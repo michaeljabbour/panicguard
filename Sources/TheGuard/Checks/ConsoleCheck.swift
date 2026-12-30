@@ -51,12 +51,11 @@ import TheGuardCore
         await press("Music"); say("bundle: click follows it", m.follow == "Music"); await press("Music"); say("bundle: click again lets go", m.follow == nil)
         func key(_ c: Int, _ s: String) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: UInt16(c)) { w.sendEvent(e) } }
         // A made-up Tab only starts the keyboard off in a window that isn't really in front. After that, this is what Tab does.
+        // Return is only pressed on an app: the buttons on the way there open other things.
         var stops = 0; key(48, "\t"); await wait(0.2)
-        while m.follow == nil, m.tab == .now, stops < 28 {
-            stops += 1; if !((w.firstResponder as? NSView).map { $0.convert($0.bounds, to: v).maxY < ConsoleView.header } ?? true) { key(36, "\r"); await wait(0.15) }        // the header's own buttons are tried below
-            if m.follow == nil { w.selectNextKeyView(nil); await wait(0.1) }
-        }
-        say("bundle: Tab reaches it and Return follows it", m.follow != nil && m.tab == .now, "\(String(describing: m.follow)) \(m.tab) after \(stops)"); m.follow = nil; m.tab = .now
+        while m.keyed == nil, stops < 40 { stops += 1; w.selectNextKeyView(nil); await wait(0.1) }
+        let on = m.keyed; if on != nil { key(36, "\r"); await wait(0.2) }
+        say("bundle: Tab reaches it and Return follows it", on != nil && m.follow == on && m.tab == .now, "on \(on ?? "nothing") after \(stops), following \(m.follow ?? "nothing"), \(m.tab)"); m.follow = nil
         let rec = 56 + (v.bounds.height - 56 - 256) + 120, left = 96.0, wide = v.bounds.width - 120
         mouse(.leftMouseDown, left + wide * 0.8, rec); mouse(.leftMouseUp, left + wide * 0.8, rec); await wait(0.4); say("record: click goes there", m.pos.map { abs(m.fraction($0) - 0.8) < 0.01 } ?? false, "\(String(describing: m.pos))")
         let one = part("Xcode")?.value; mouse(.leftMouseDown, left + wide * 0.8, rec); for i in 1...10 { mouse(.leftMouseDragged, left + wide * (0.8 - Double(i) * 0.06), rec) }; mouse(.leftMouseUp, left + wide * 0.2, rec); await wait(0.4)
@@ -73,7 +72,13 @@ import TheGuardCore
         func menu(_ x: Double, _ y: Double) -> [String] { guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: NSPoint(x: x, y: v.bounds.height - y), modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) else { return [] }
             var h = v.hitTest(v.convert(e.locationInWindow, from: nil)); while let x = h { if let n = x.menu(for: e), !n.items.isEmpty { n.update(); return n.items.map(\.title) }; h = x.superview }; return [] }
         let got = menu(left + wide * 0.5, rec); say("record: right-click offers the same", got.contains("Replay from here") && got.contains("Copy this moment"), "\(got)")
-        let g2 = menu(120, 56 + (v.bounds.height - 56 - 256) - 35); say("bundle: right-click offers the same", g2.first == "Pause" && g2.last == "Quit it…", "\(g2)")
+        // Where its name is, asked of the window itself, so a new arrangement doesn't move it out from under the click.
+        func place(_ s: String) -> CGPoint? {
+            guard let e = part(s)?.e, let a = get(e, kAXPositionAttribute), let b = get(e, kAXSizeAttribute), let top = NSScreen.screens.first?.frame.maxY else { return nil }
+            var o = CGPoint.zero, z = CGSize.zero; AXValueGetValue(a as! AXValue, .cgPoint, &o); AXValueGetValue(b as! AXValue, .cgSize, &z)
+            return CGPoint(x: o.x - w.frame.minX + min(20, z.width / 2), y: o.y + z.height / 2 - (top - w.frame.maxY))
+        }
+        let at = place("Music"), g2 = at.map { menu($0.x, $0.y) } ?? []; say("bundle: right-click offers the same", g2.first == "Pause" && g2.last == "Quit it…", "\(g2) at \(String(describing: at))")
         mouse(.leftMouseDown, left + wide * 0.5, rec); mouse(.leftMouseUp, left + wide * 0.5, rec); await wait(0.4); let k0 = m.pos; key(123, "\u{F702}"); await wait(0.3); let k1 = m.pos; key(124, "\u{F703}"); key(124, "\u{F703}"); await wait(0.3)
         say("record: Left goes back and Right goes on", k0 != nil && k1 != nil && k1! < k0! && m.pos! > k0!, "\(String(describing: k0)) \(String(describing: k1)) \(String(describing: m.pos))"); m.toNow(); await wait(0.3)
         // C3, a crash mark and a report
@@ -84,7 +89,12 @@ import TheGuardCore
         let rows = parts().filter { $0.id == "console.report" }; if let x = rows.last { AXUIElementPerformAction(x.e, kAXPressAction as CFString) }; await wait(0.4); say("report: click shows what happened", m.picked == ConsoleModel.notes)
         // C4
         m.tab = .settings; w.setContentSize(ConsoleView.least); await wait(0.4)
-        for s in SettingsSection.allCases { let q = ConsoleModel(folder: nil); q.section = s; let h = NSHostingView(rootView: SettingsView(model: q, total: 64 << 30).page(562)).fittingSize.height; await press("console.section." + s.rawValue); say("settings: \(s.rawValue) is one screen (\(Int(h)) of \(Int(ConsoleView.least.height - ConsoleView.header)))", m.section == s && h <= ConsoleView.least.height - ConsoleView.header) }
+        // Whatever doesn't fit the smallest window has to be within reach of scrolling, so the part that scrolls must end inside the window.
+        func scrolling(_ x: NSView) -> [NSScrollView] { ((x as? NSScrollView).map { [$0] } ?? []) + x.subviews.flatMap(scrolling) }
+        for s in SettingsSection.allCases {
+            await press("console.section." + s.rawValue); let a = scrolling(v).map { ($0.convert($0.bounds, to: nil), $0.documentView?.frame.height ?? 0) }.filter { $0.0.minX > 200 }
+            say("settings: all of \(s.rawValue) can be reached in the smallest window", m.section == s && !a.isEmpty && a.allSatisfy { $0.0.minY >= -1 && $0.0.height > 60 }, "\(a)")
+        }
         func ground() -> String { let b = v.bitmapImageRepForCachingDisplay(in: v.bounds)!; v.cacheDisplay(in: v.bounds, to: b); let c = b.colorAt(x: 20, y: b.pixelsHigh - 20)!; return "\(Int(c.redComponent * 255)),\(Int(c.greenComponent * 255)),\(Int(c.blueComponent * 255))" }
         let dark = ground(); Prefs.d.setVolatileDomain(["finish": "navy", "movement": true, "protected": [String](), "agentsPause": "ask"], forName: UserDefaults.argumentDomain); NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: Prefs.d); await wait(0.8); say("settings: a new finish shows at once", ground() != dark, "\(dark) then \(ground())")
         // The bar at the top is under the window's own title bar. It has to get the clicks.

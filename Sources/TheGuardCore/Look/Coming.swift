@@ -85,6 +85,8 @@ public enum Leave: Equatable, Sendable {
 public enum NewVersion {
     /// One card for each version, when nothing else is going on, and never just after starting.
     public static func tell(_ v: String, told: String?, upFor s: TimeInterval, quiet: Bool) -> Bool { v != told && s >= 600 && quiet }
+    /// Whether this is the first start of a newer version. `ran` is the one that ran last, which versions before 0.6.3 didn't write down. Someone new has updated nothing.
+    public static func updated(ran: String?, mine: String, known: Bool) -> Bool { ran.map { Updates.isNewer(mine, than: $0) } ?? known }
 }
 
 extension Words {
@@ -93,4 +95,5 @@ extension Words {
         Message("\(list(held)) \(held.count == 1 ? "is" : "are") running again", "TheGuard closed unexpectedly while it was holding \(held.count == 1 ? held[0] : "them"). It let go as soon as it opened again.")
     }
     public static func newer(_ v: String, mine: String) -> Message { Message("Version \(v) is available", "You have \(mine). TheGuard never installs anything by itself.") }
+    public static func updated(_ mine: String) -> Message { Message("TheGuard is now version \(mine)", "The update is in, and it's watching again.") }
 }

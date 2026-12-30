@@ -89,6 +89,8 @@ See [Privacy](PRIVACY.md) for file locations, retention and network controls. A 
 | Twisted strands | Apps grouped by kind |
 | Amber triangle or ember dot | Strain or danger |
 
+The time record has two colors, and both also show without color. Sage marks when an app used the microphone, camera or screen, each in its own named row. Amber marks strain: a processor or graphics line at 90%, memory at 85% or under pressure, or a context at 75%. The line is higher and heavier there. Ember marks critical memory pressure or a context at 90%. A thin line follows the pointer, because the time and readings at the top are of that moment and not of the handle's.
+
 An expanded group keeps its apps on a lighter field under its name. On Mac, a right-click opens the facts first, followed by available actions. The four finishes are black, stone, navy and rust. Reserve a full ember menu for a memory emergency. With Reduce Motion, keep lines straight and use numbers to convey activity.
 
 ## Notices
@@ -96,6 +98,8 @@ An expanded group keeps its apps on a lighter field under its name. On Mac, a ri
 One is open and the rest wait as lines, three at most and then a count. Emergencies come first, then questions, then news, and nothing covers an emergency. When the same thing happens again its notice is updated, without a second sound. Only news leaves by itself, and its line shows how long it has left. Nothing slides in under a pointer that is about to click, except an emergency.
 
 A notice's line says what kind it is: held by felt, moving while something still goes on, broken by a crash, or with a bead when someone is watching.
+
+A line breaks, and its ends curl back, only when the whole computer went down: a system crash, or on Mac a restart nobody asked for. When an app crashes the line dips and holds.
 
 ## Feedback
 

@@ -88,8 +88,8 @@ extension Watch {
 
 extension Words {
     /// What pointing at the mark says.
-    static func mark(_ l: Level, paused: [PausedApp], _ a: [Access]) -> String {
-        let h = headline(l, paused: paused.count), who = a.first { [.screen, .microphone, .camera].contains($0.uses) }
+    static func mark(_ l: Level, paused: [PausedApp], _ a: [Access], needs: Int = 0) -> String {
+        let h = headline(l, paused: paused.count, needs: needs), who = a.first { [.screen, .microphone, .camera].contains($0.uses) }
         return h.title + ". " + (paused.count == 1 && l != .critical ? "\(paused[0].name) is held until you resume it." : h.body) + (who.map { " \($0.app) is \(doing($0.uses))." } ?? "")
     }
     static func quit(_ n: String) -> Message { Message("Quit \(n)?", "It gets a chance to save your work first.") }
