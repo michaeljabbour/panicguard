@@ -122,6 +122,7 @@ import TheGuardCore
     private var past: [(Date, [String: UInt64])] = []
     private var lastUsage = Date.distantPast
     private var busy = false
+    private var behind: (app: String, says: String, at: Date)?        // the last container named, for an emergency that has no time to ask
 
     /// A test copy that may skip the first ten minutes of asking. See `Place.knowsUse`.
     var knowsUse = Place.knowsUse()
@@ -275,10 +276,10 @@ import TheGuardCore
             turns?.pass = 0
             alerts.removeAll { switch $0.kind { case .critical, .paused: return true; default: return false } }        // no longer true, and it would stand in front of the good news
             show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: paused.isEmpty ? .clear : .resume)
-        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t, about: AlertItem.memory) }
+        case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.inside(t?.name) { self.warn(Words.low(t, inside: $0), t, about: AlertItem.memory) } }
         case .memoryRunningOut(let sec): withUsage(cpu: false) { u in
             let g = self.grower(u), can = g.map { self.choice($0.name, Processes.snapshot(cpu: false)) != nil } ?? false
-            self.warn(Words.runningOut(g, seconds: sec), g, kind: .filling(can ? g?.name : nil)) }
+            self.inside(g?.name) { self.warn(Words.runningOut(g, seconds: sec, inside: $0), g, kind: .filling(can ? g?.name : nil)) } }
         case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t, about: "processor") }
         case .hot(let c): withUsage(cpu: true) { u in
             let t = u.max { $0.cpu < $1.cpu }, m = Words.hot(critical: c, t)
@@ -313,7 +314,7 @@ import TheGuardCore
                     self.show(.paused(a), Words.paused(a), icon: a.bundlePath, saying: .appPaused)
                 } else if !self.alerts.contains(where: { if case .critical = $0.kind { return true }; return false }) {
                     let why: Speaker.Cause = self.paused.contains { self.turns?.desk.isWork($0) != true } ? .stillShort : .short
-                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil, saying: why) }
+                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n, inside: self.behind.flatMap { $0.app == n && Date().timeIntervalSince($0.at) < 120 ? $0.says : nil }), icon: top?.name == n ? top?.bundlePath : nil, saying: why) }
                     else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath, saying: why) }
                 }
             }
@@ -535,6 +536,11 @@ import TheGuardCore
     }
     private func withUsage(cpu: Bool, _ then: @escaping @MainActor ([Usage]) -> Void) {
         work.async { let u = Processes.usage(Processes.snapshot(cpu: cpu)); Task { @MainActor in then(u) } }
+    }
+    /// Which container is behind it, when the app is an engine that runs them. It is asked to the side and only then, and gives up after a second and a half.
+    private func inside(_ app: String?, _ then: @escaping @MainActor (String?) -> Void) {
+        guard let app, ContainerEngine.isEngine(app) else { then(nil); return }
+        DispatchQueue.global(qos: .userInitiated).async { let s = ContainerEngine.blame(app); Task { @MainActor in self.behind = s.map { (app, $0, Date()) }; then(s) } }
     }
     private func refreshUsage() {
         guard !busy, !demo, Date().timeIntervalSince(lastUsage) > 3.5 else { return }

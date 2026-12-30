@@ -365,15 +365,16 @@ public struct SharedTool: Equatable, Identifiable, Sendable {
 
 /// A folder that tends to fill the disk.
 public struct DiskPlace: Codable, Equatable, Identifiable, Sendable {
-    public enum Kind: String, Codable, Sendable, CaseIterable { case build = "Build output", cache = "Caches", log = "Logs", tree = "Worktrees", agent = "Agent records" }
+    public enum Kind: String, Codable, Sendable, CaseIterable { case build = "Build output", cache = "Caches", log = "Logs", tree = "Worktrees", agent = "Agent records", container = "Containers", model = "Local models" }
     public var id: String { name }
-    public var name: String, kind: Kind, mb: Int, was: Int?, since: Int?
-    public init(name: String, kind: Kind, mb: Int, was: Int? = nil, since: Int? = nil) { self.name = name; self.kind = kind; self.mb = mb; self.was = was; self.since = since }
+    public var name: String, kind: Kind, mb: Int, was: Int?, since: Int?, note: String?
+    public init(name: String, kind: Kind, mb: Int, was: Int? = nil, since: Int? = nil, note: String? = nil) { self.name = name; self.kind = kind; self.mb = mb; self.was = was; self.since = since; self.note = note }
     /// Compared with the last time it was measured.
     public static func compare(_ new: [DiskPlace], _ old: [DiskPlace], at: Int) -> [DiskPlace] {
         new.filter { $0.mb > 0 }.map { n in var n = n; if let o = old.first(where: { $0.id == n.id }) { n.was = o.mb; n.since = at }; return n }.sorted { ($0.mb, $1.name) > ($1.mb, $0.name) }
     }
-    public func words(_ now: Int) -> String {
+    public func words(_ now: Int) -> String { change(now) + (note.map { ". " + $0 } ?? "") }
+    private func change(_ now: Int) -> String {
         guard let was, let since else { return "First measurement" }
         let d = mb - was; return abs(d) < 10 ? "Unchanged in \(Insight.span(now - since))" : "\(d > 0 ? "Up" : "Down") \(Words.size(UInt64(abs(d)) << 20)) in \(Insight.span(now - since))"
     }
@@ -426,6 +427,7 @@ public enum DiskPlaces {
         }
         add("Xcode build output", .build, home + "/Library/Developer/Xcode/DerivedData"); add("Simulators", .build, home + "/Library/Developer/CoreSimulator")
         add("App caches", .cache, home + "/Library/Caches"); add("Tool caches", .cache, home + "/.cache"); add("npm cache", .cache, home + "/.npm"); add("Cargo downloads", .cache, home + "/.cargo/registry"); add("Gradle cache", .cache, home + "/.gradle/caches")
+        add("Colima machines", .container, home + "/.colima"); add("Lima machines", .container, home + "/.lima"); add("Ollama models", .model, home + "/.ollama/models"); add("LM Studio models", .model, home + "/.lmstudio/models")
         add("App logs", .log, home + "/Library/Logs"); add("Claude Code records", .agent, home + "/.claude/projects"); add("Codex records", .agent, home + "/.codex/sessions")
         for f in Set(folders).sorted() {
             guard let root = root(f, home: home, fm) else { continue }; let name = (root as NSString).lastPathComponent

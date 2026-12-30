@@ -127,7 +127,9 @@ impl Guard {
         if let Some((n, by, exe, can)) = past.and_then(|x| crate::growing(&x.1)) { let secs = m.free * now().saturating_sub(past.map_or(0, |x| x.0)).max(1) / (by >> 20).max(1);
             if secs < 1800 { let at = Notice::new(Sort::Fast, "memory", format!("{n} is filling up memory fast"), format!("At this rate it runs out in {}. Save your work, then stop what {n} is doing.", lasting(secs))).app(&n, exe); let at = if can { at.buttons(&[("pause", "Pause it"), ("ok", "OK")], "ok", "ok") } else { at };
                 return notices::show(at, move |a| if a == "pause" { let r = g.pause(&n); if !r.ok { desk::tell(&format!("{n} wasn't paused"), &r.message) } }) } }
-        let a = self.core().apps.iter().find(|a| !a.paused).map(|a| a.name.clone()); notices::show(Notice::new(Sort::Low, "memory", "Memory is getting low", format!("{} is using the most. Quit it if you don't need it.", a.as_deref().unwrap_or("Something"))).buttons(&[("snooze", "Snooze for an hour"), ("ok", "OK")], "ok", "ok"), move |a| if a == "snooze" { g.snooze(60) });
+        let a = self.core().apps.iter().find(|a| !a.paused).map(|a| a.name.clone()); let say = move |inside: Option<String>, a: Option<String>| { notices::show(Notice::new(Sort::Low, "memory", "Memory is getting low", format!("{} is using the most. Quit it if you don't need it.{}", a.as_deref().unwrap_or("Something"), inside.map_or(String::new(), |s| format!(" {s}")))).buttons(&[("snooze", "Snooze for an hour"), ("ok", "OK")], "ok", "ok"), move |a| if a == "snooze" { g.snooze(60) }); };
+        // Naming the machine that containers run in helps nobody. Asking what is in it can take a moment, and the watching must not wait.
+        if a.as_deref().is_some_and(crate::containers::is_engine) { let _ = thread::Builder::new().spawn(move || say(crate::containers::blame(), a)); } else { say(None, a) }
     }
     /// The emergency is over. What it paused is the person's to resume.
     fn better(self: &Arc<Self>) {

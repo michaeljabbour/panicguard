@@ -28,7 +28,10 @@ A limit turns amber at 75%, or earlier when it is being used well ahead of time.
 - **Shared tools** compares who is using the simulator (on Mac) or an emulator, and the graphics processor, with who reserved it through TheGuard.
 - **MCP servers** are recognized by the package or script in their command. The memory in extra copies is what running each only once would save. That is an estimate, because sessions can't always share a server.
 - **Open ports** lists programs of yours that listen. A port held twice means which program answers depends on the address.
-- **Disk use** is measured only when you press the button. It covers build output, caches, logs, agent records and the worktrees of your open sessions, and compares with the last time. TheGuard never deletes any of it.
+- **Containers** lists what runs in Docker. Memory is counted as `docker stats` does, without files it only keeps at hand. Processor use needs two looks, so it appears after a few seconds. "Same folder as" means the container was set up in, or uses, the folder of that session. It doesn't prove the session started it. TheGuard never starts, stops or changes a container.
+  - On Mac it asks Docker Desktop, OrbStack, Colima and Rancher Desktop, on Windows Docker Desktop, and on Linux Docker while it runs. Podman and engines on other computers aren't read.
+  - On Mac and Windows containers run in a virtual machine, which can hold far more memory than they use. On Windows it is shared with WSL. On Linux there is no such machine, except with Docker Desktop, whose machine isn't measured.
+- **Disk use** is measured only when you press the button. It covers build output, caches, logs, containers, local models, agent records and the worktrees of your open sessions, and compares with the last time. TheGuard never deletes any of it.
 - **This computer** is checked only when you press the button, or run `--check`. It shows what can slow agents or stop them: battery power and power saving, limits on processors and, on Linux, on memory, low disk space, a virtual machine, and whether a proxy is set. Anything the system doesn't say is shown as unknown. [What it leaves alone](PRIVACY.md#this-computer).
 
 ## Looking back at a slowdown
