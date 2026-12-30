@@ -1,4 +1,4 @@
-"""Opt-in local telemetry. No transcript reads, command arguments, paths or response text."""
+"""Opt-in local telemetry. No transcript reads, command arguments, full paths or response text."""
 import hashlib
 import http.client
 import json
@@ -28,12 +28,36 @@ EVENTS = {
     "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
 }
 SOURCES = ("Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp")
-METRICS = ("window", "used", "percent", "quota", "tokens", "output", "cached", "cost", "vram",
+METRICS = ("window", "used", "percent", "quota", "quota_resets", "week", "week_resets", "tokens", "output", "cached", "cost", "vram",
            "bytes", "expiry", "tps", "first_ms", "queue", "requests", "kv", "load_ms")
 
 
 def number(x):
     return type(x) in (int, float) and 0 <= x <= 10**16 and math.isfinite(x)
+
+
+def folder(data):
+    """The name of the folder a session works in, never where that folder is. None when it isn't given."""
+    space = data.get("workspace")
+    path = (space.get("project_dir") if isinstance(space, dict) else None) or data.get("cwd")
+    if not isinstance(path, str) or not path.strip("/\\ "):
+        return None
+    path = path.rstrip("/\\")
+    # The home folder is named after the person, so it is never written down.
+    if os.path.normcase(path) == os.path.normcase(str(Path.home())):
+        return "Home folder"
+    name = re.split(r"[/\\]", path)[-1]
+    return "".join(c for c in name if c.isprintable())[:48].strip() or None
+
+
+def limits(data):
+    """How much of a Claude plan is used, and when it starts again. Only subscribers' clients report it."""
+    given, out = data.get("rate_limits"), {}
+    for k, name in (("five_hour", "quota"), ("seven_day", "week")):
+        x = given.get(k) if isinstance(given, dict) else None
+        if isinstance(x, dict):
+            out[name], out[name + "_resets"] = x.get("used_percentage"), x.get("resets_at")
+    return out
 
 
 def parent(pid):
@@ -96,12 +120,15 @@ def decode(source, data, pid=None):
             event = "usage"
             usage = c.get("current_usage") or {}
             metrics = dict(window=c.get("context_window_size"), percent=c.get("used_percentage"),
-                           quota=((data.get("rate_limits") or {}).get("five_hour") or {}).get("used_percentage"),
                            tokens=c.get("total_input_tokens"), cached=usage.get("cache_read_input_tokens"),
                            cost=(data.get("cost") or {}).get("total_cost_usd"))
             if usage:
                 metrics["used"] = sum(usage.get(k) or 0 for k in
                                       ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        plan = limits(data)
+        if plan:
+            event = event or "usage"
+            metrics.update(plan)
     elif source == "Codex":
         p, method = data.get("params") or {}, data.get("method", "")
         sid, event = p.get("threadId"), EVENTS.get(method)
@@ -129,7 +156,7 @@ def decode(source, data, pid=None):
             event = data.get("event")
             pid = data.get("pid")
     if isinstance(sid, str) and sid and event in set(EVENTS.values()) | {"heartbeat"}:
-        record(source, sid, event, metrics, pid=pid)
+        record(source, sid, event, metrics, pid=pid, place=folder(data))
 
 
 def reduce_event(row, event, metrics, now):
@@ -161,6 +188,8 @@ def reduce_event(row, event, metrics, now):
         row["context_seen"] = now
         if not number(metrics.get("percent")):
             row.pop("percent", None)
+    if number(metrics.get("quota")) or number(metrics.get("week")):
+        row["quota_seen"] = now
     if number(metrics.get("used")):
         elapsed = now - row.get("sample", now)
         if elapsed > 0 and "used" in row:
@@ -197,7 +226,7 @@ def merge(row, event, metrics, add, now):
     return row
 
 
-def record(source, sid, event, metrics, model=None, pid=None, add=None):
+def record(source, sid, event, metrics, model=None, pid=None, add=None, place=None):
     assert source in SOURCES
     ROOT.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256((source + ":" + sid).encode()).hexdigest()[:16]
@@ -209,7 +238,9 @@ def record(source, sid, event, metrics, model=None, pid=None, add=None):
         db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, seen INTEGER, data TEXT)")
         db.execute("DELETE FROM sessions WHERE seen < ? OR seen > ?", (now - 86400, now + 60))
         old = db.execute("SELECT data FROM sessions WHERE id=?", (key,)).fetchone()
-        row = merge(json.loads(old[0]) if old else {}, event, metrics, add, now)
+        was = json.loads(old[0]) if old else {}
+        place = place or was.get("folder")
+        row = merge(was, event, metrics, add, now)
         if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
             row["reloads"] = row.get("reloads", 0) + 1
         row.update(source=source, id=key)
@@ -217,6 +248,8 @@ def record(source, sid, event, metrics, model=None, pid=None, add=None):
         row.pop("pid", None)
         if type(pid) is int and 1 < pid < 2**31:
             row["pid"] = pid
+        if place:
+            row["folder"] = place
         if model:
             row["model"] = re.sub("[^a-zA-Z0-9_.:/-]", "", model)[:64]
         db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?)", (key, now, json.dumps(row)))

@@ -2,13 +2,13 @@ import Foundation
 
 /// The latest state of one session, as the adapters in `integrations/` wrote it. Any program of this person's can write that file, so nothing in it is taken on trust.
 public struct SessionRow: Decodable, Sendable {
-    var id, source, state: String, seen: Double, model: String?, pid, tokens, used, window, percent, bytes: Double?
-    enum CodingKeys: String, CodingKey { case id, source, state, seen, model, pid, tokens, used, window, percent, bytes }
+    var id, source, state: String, seen: Double, model, folder: String?, pid, tokens, used, window, percent, bytes: Double?
+    enum CodingKeys: String, CodingKey { case id, source, state, seen, model, folder, pid, tokens, used, window, percent, bytes }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         func n(_ k: CodingKeys) -> Double? { (try? c.decode(Double.self, forKey: k)).flatMap { (0...1e16).contains($0) ? $0 : nil } }
         id = (try? c.decode(String.self, forKey: .id)) ?? ""; source = (try? c.decode(String.self, forKey: .source)) ?? ""; state = (try? c.decode(String.self, forKey: .state)) ?? ""; seen = n(.seen) ?? -1
-        model = try? c.decode(String.self, forKey: .model); pid = n(.pid); tokens = n(.tokens); used = n(.used); window = n(.window); percent = n(.percent); bytes = n(.bytes)
+        model = try? c.decode(String.self, forKey: .model); folder = Insight.folder(try? c.decode(String.self, forKey: .folder)); pid = n(.pid); tokens = n(.tokens); used = n(.used); window = n(.window); percent = n(.percent); bytes = n(.bytes)
     }
     public static func read(_ file: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".theguard-health/health.json")) -> [SessionRow] {
         guard let v = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey]), v.isRegularFile == true, v.isSymbolicLink == false, (v.fileSize ?? .max) <= 262_144,
@@ -24,10 +24,11 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
     public var s: String, e: String        // which client, and what it last reported
     public var q = 0                       // seconds since that report
     public var n: String?                  // the model, for a local runtime
+    public var f: String?                  // the name of the folder it works in, never where that is
     public var k: Int?, u: Int?, w: Int?, c: Int?      // tokens so far, tokens in the context, the size of the context, and how full it is in percent
     public var mb: Int?                    // memory of its program and everything that started, in MB. Missing when it can't be told
     public var o: Int?                     // how many other sessions run in that same program, and so share that memory
-    public init(i: String, s: String, e: String, q: Int = 0, n: String? = nil, k: Int? = nil, u: Int? = nil, w: Int? = nil, c: Int? = nil, mb: Int? = nil, o: Int? = nil) { self.i = i; self.s = s; self.e = e; self.q = q; self.n = n; self.k = k; self.u = u; self.w = w; self.c = c; self.mb = mb; self.o = o }
+    public init(i: String, s: String, e: String, q: Int = 0, n: String? = nil, k: Int? = nil, u: Int? = nil, w: Int? = nil, c: Int? = nil, mb: Int? = nil, o: Int? = nil, f: String? = nil) { self.i = i; self.s = s; self.e = e; self.q = q; self.n = n; self.k = k; self.u = u; self.w = w; self.c = c; self.mb = mb; self.o = o; self.f = f }
 
     public static let most = 40            // more than anyone runs at once. The most recent are kept
     static let runtimes: Set<String> = ["Ollama", "llama.cpp"], sources: Set<String> = ["Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp"], over: Set<String> = ["closed", "online", "empty", "unavailable", "unloaded"]
@@ -46,7 +47,7 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
             let used = r.used.map { Int($0) }, window = r.window.flatMap { $0 >= 1 ? Int($0) : nil }
             var full = r.percent; if full == nil, let u = r.used, let w = window { full = u / Double(w) * 100 }
             let kept = (r.model ?? "").unicodeScalars.filter { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "_.:/-".unicodeScalars.contains($0)) }.prefix(64), model = String(String.UnicodeScalarView(kept))
-            live.append((seen, pid, SessionNote(i: r.id, s: r.source, e: r.state, q: quiet, n: model.isEmpty ? nil : model, k: r.tokens.map { Int($0) }, u: used, w: window, c: full.map { Int(min(100, $0)) }, mb: local ? r.bytes.map { Int($0) >> 20 } : nil)))
+            live.append((seen, pid, SessionNote(i: r.id, s: r.source, e: r.state, q: quiet, n: model.isEmpty ? nil : model, k: r.tokens.map { Int($0) }, u: used, w: window, c: full.map { Int(min(100, $0)) }, mb: local ? r.bytes.map { Int($0) >> 20 } : nil, f: r.folder)))
         }
         live = Array(live.sorted { ($0.seen, $1.note.i) > ($1.seen, $0.note.i) }.prefix(most))
         let pids = live.compactMap(\.pid), with = Dictionary(pids.map { ($0, 1) }, uniquingKeysWith: +), sizes = measure(Set(pids), table)
@@ -68,7 +69,7 @@ public struct SessionNote: Codable, Equatable, Identifiable, Sendable {
 
     // MARK: in words
 
-    public var name: String { "\(s) · \(n ?? String(i.prefix(6)))" }
+    public var name: String { f.map { "\($0) · \(s)" } ?? "\(s) · \(n ?? String(i.prefix(6)))" }
     public var state: String {
         let known = ["tool": "Running a tool", "approval": "Waiting for approval", "denied": "Approval denied", "limited": "Rate limited", "failure": "Something failed", "retry": "Retrying", "done": "Finished its turn", "loaded": "Model in memory", "unknown": "Usage reported", "working": "Working", "ready": "Ready", "serving": "Serving"], w = known[e] ?? e
         return q < 120 || Self.runtimes.contains(s) ? w : q < 7200 ? "\(w), last heard \(q / 60) min before" : "\(w), last heard \(q / 3600) h before"
@@ -98,7 +99,7 @@ public struct SessionMoment: Codable, Equatable, Sendable {
     }
 }
 
-/// What each agent session was doing, written beside the flight record, so a slowdown can be matched to it days later. No prompts, paths or arguments.
+/// What each agent session was doing, written beside the flight record, so a slowdown can be matched to it days later. No prompts, full paths or arguments.
 public final class SessionRecord: @unchecked Sendable {      // safe from any thread
     private let ledger: Ledger, lock = NSLock()
     private var had = true                 // some were reporting at the last look

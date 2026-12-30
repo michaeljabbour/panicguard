@@ -26,6 +26,33 @@ class HealthTests(unittest.TestCase):
         for file in h.ROOT.iterdir():
             self.assertNotIn(b"secret-filter", file.read_bytes())
 
+    def test_a_plan_and_when_it_starts_again(self):
+        now = int(h.time.time())
+        line = dict(session_id="p", context_window={"used_percentage": 20}, rate_limits={
+            "five_hour": {"used_percentage": 64.5, "resets_at": now + 900}, "seven_day": {"used_percentage": 31, "resets_at": now + 90000}})
+        h.decode("Claude", line)
+        row = self.rows()[0]
+        self.assertEqual([row[k] for k in ("quota", "quota_resets", "week", "week_resets")], [64.5, now + 900, 31, now + 90000])
+        self.assertAlmostEqual(row["quota_seen"], now, delta=2)
+        for odd in (None, [], "x", {"five_hour": 5}, {"seven_day": {"used_percentage": "secret-filter"}}):
+            h.decode("Claude", dict(session_id="odd", context_window={}, rate_limits=odd))
+        self.assertNotIn("secret-filter", json.dumps(self.rows()))
+        self.assertFalse([r for r in self.rows() if "quota_seen" in r and r["id"] != row["id"]])
+
+    def test_only_the_name_of_a_folder_is_kept(self):
+        for place, name in (("/home/secret-filter/work/theguard/", "theguard"), ("C:\\secret-filter\\site", "site"),
+                            (str(Path.home()), "Home folder")):
+            h.decode("Claude", dict(session_id="f", hook_event_name="PreToolUse", cwd=place))
+            self.assertEqual(self.rows()[0]["folder"], name)
+        h.decode("Claude", dict(session_id="f", hook_event_name="SessionStart"))
+        self.assertEqual(self.rows()[0]["folder"], "Home folder", "a new start in the same session still works there")
+        h.decode("Claude", dict(session_id="f", hook_event_name="Stop", cwd="/secret-filter/x/cd-elsewhere", workspace={"project_dir": "/a/site"}))
+        self.assertEqual(self.rows()[0]["folder"], "site", "the project, not where a command moved to")
+        for file in h.ROOT.iterdir():
+            self.assertNotIn(b"secret-filter", file.read_bytes())
+        self.assertIsNone(h.folder(dict(cwd=5)))
+        self.assertIsNone(h.folder(dict(cwd="/")))
+
     def test_the_client_is_found_above_its_shells(self):
         tree = {50: (40, ("sh", "bin", "sh")), 40: (30, ("node", "bin", "node")), 30: (20, ("2.1.0", "claude", "versions", "2.1.0")),
                 20: (1, ("zsh", "bin", "zsh"))}
