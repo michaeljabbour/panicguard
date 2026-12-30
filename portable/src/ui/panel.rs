@@ -111,7 +111,7 @@ impl Ui {
     /// Agents that can't go on without you, before anything else.
     fn needing(&mut self, ui: &mut Egui, y: f32, ctx: &egui::Context) -> f32 {
         let all = crate::insight::needs(&self.feed.live); if all.is_empty() { return y } let o = ui.max_rect().min; let most = if self.limit < 640.0 { 1 } else { 2 }; let more = all.len() > most && self.limit >= 560.0; let h = all.len().min(most) as f32 * 42.0 + if more { 28.0 } else { 0.0 } + 8.0; let r = Rect::from_min_size(o + vec2(8.0, y), vec2(W - 16.0, h)); ui.painter().rect_filled(r, 10.0, self.c.wash);
-        for (i, n) in all.iter().take(most).enumerate() { let b = Rect::from_min_size(r.min + vec2(4.0, 4.0 + i as f32 * 42.0), vec2(r.width() - 8.0, 42.0)); if self.need_row(ui, b, n).clicked() { self.run(ctx, Do::Open(Which::Console(Tab::Agents))) } }
+        for (i, n) in all.iter().take(most).enumerate() { let b = Rect::from_min_size(r.min + vec2(4.0, 4.0 + i as f32 * 42.0), vec2(r.width() - 8.0, 42.0)); if self.need_row(ui, b, n).clicked() && self.show_session(ctx, &n.id) { self.close = true } }
         if more && self.sized(ui, pos2(r.left() + 4.0, r.bottom() - 30.0), false, 26.0, &format!("{} more", all.len() - most), Look::Plain).clicked() { self.run(ctx, Do::Open(Which::Console(Tab::Agents))) }
         y + h + 8.0
     }

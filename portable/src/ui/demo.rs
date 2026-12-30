@@ -103,7 +103,8 @@ impl Act for Demo {
     fn reported(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); vec![
         serde_json::json!({"id": "317ef1", "source": "Claude", "folder": "theguard", "state": "approval", "progress": t - 340, "since": t - 340, "seen": t - 8, "percent": 81, "used": 130_000, "window": 200_000}),
         serde_json::json!({"id": "523c1c", "source": "Codex", "folder": "site", "used": 48_000, "window": 272_000, "state": "tool", "progress": t - 40, "seen": t - 30, "started": t - 660}),
-        serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4})] }
+        serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4, "pid": 523})] }
+    fn reveal(&self, pid: u32, _: u64, folder: Option<&str>) -> bool { self.note(format!("reveal {pid} {}", folder.unwrap_or("-"))); pid == 523 }
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> {
         use crate::insight::{Disk, Place, Port, Server, Shared, Tree, Work}; let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>(); let place = |n: &str, k: &str, mb, was: Option<u64>| Place { name: n.into(), kind: k.into(), mb, was, since: was.map(|_| when() - 90_000) };
         Some((Work { trees: vec![Tree { pid: 812, name: "theguard \u{b7} Claude".into(), own: 640, kinds: vec![("rustc".into(), 8, 3900), ("node".into(), 3, 420)], grew: Some(1800) }, Tree { pid: 990, name: "site \u{b7} Codex".into(), own: 380, kinds: vec![("node".into(), 5, 1200)], grew: Some(40) }],

@@ -134,6 +134,8 @@ pub trait Act: Send + Sync {
     /// What each agent session last reported, as its adapter wrote it.
     fn allowances(&self) -> Vec<serde_json::Value> { crate::budgets::rows().unwrap_or_default() }
     fn reported(&self) -> Vec<serde_json::Value> { crate::health::rows().unwrap_or_default() }
+    /// Brings the window a session runs in to the front. False when there is none, or the desktop doesn't let anyone ask. The window that was clicked does it itself, because only the front one may on Windows.
+    fn reveal(&self, pid: u32, told: u64, folder: Option<&str>) -> bool { crate::door::open(pid, told, folder) }
     /// Made-up work to show instead of this computer's own, for pictures and tests.
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> { None }
     /// The start of a report's own text.

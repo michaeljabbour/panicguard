@@ -177,6 +177,9 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 #[test] fn who_waits_comes_first_in_the_panel_and_in_the_console() {
     for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents)] { let mut w = W::new(which, Scene::Calm, N); let n = w.names().into_iter().find(|n| n.starts_with("theguard") && n.contains("for approval")).unwrap_or_else(|| panic!("{which:?}: {:?}", w.names())); if which == Which::Panel { assert!(w.rect(&n).bottom() < w.rect("Memory").top()); assert!(w.names().iter().any(|n| n.starts_with("Claude 5-hour, 64%")), "{:?}", w.names()); w.click(&n); assert_eq!(w.u().next, Some(Which::Console(Tab::Agents))) } }
 }
+#[test] fn a_click_opens_the_window_of_the_session_that_waits() {
+    for which in [Which::Panel, Which::Console(Tab::Now)] { let mut w = W::new(which, Scene::Calm, N); let n = w.names().into_iter().find(|n| n.starts_with("notes") && n.contains("failing")).unwrap_or_else(|| panic!("{which:?}: {:?}", w.names())); w.click(&n); assert_eq!(w.did(), ["reveal 523 notes"]); assert!(w.u().next.is_none()); assert_eq!(w.u().close, which == Which::Panel, "the panel makes room for it") }
+}
 #[test] fn work_and_history_say_what_was_found() {
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Work); let all = w.names().join("\n"); for n in ["Workers by session", "@playwright/mcp", "Open ports, 1 held twice", "Disk use", "Nobody reserved it"] { assert!(all.contains(n), "{n} is missing from {all}") }
     let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); let all = w.names().join("\n"); for n in ["theguard", "Subscription limits", "Claude \u{b7} 5-hour limit, ", "Used up by ", "Highest recorded use was"] { assert!(all.contains(n), "{n} is missing from {all}") } w.click("History: Crash reports"); assert!(w.u().console.crashes);

@@ -16,7 +16,7 @@ Click the icon in the menu bar, or press Control Option Command G.
 
 The icon carries two signs. A speech bubble with a number counts agents that wait for you: an approval, repeated failures, or no progress for ten minutes. An eye with a number counts apps using your microphone, camera, screen or location now. When nobody waits and a limit or a context passes 90%, that shows instead. In an emergency the icon stands alone. On Windows and Linux the icon gets a full dot for agents and a ring for apps, and pointing at it says both in words.
 
-- **Who needs you** comes first. Each agent that waits for you has a row. On Mac, a click brings its terminal or app forward if it can be found, and opens Agents if not. On Windows and Linux it opens Agents.
+- **Who needs you** comes first. Each agent that waits for you has a row. A click brings its terminal, editor or app forward if it can be found, and opens Agents if not. GNOME and KDE on Wayland don't let programs do that, so there it always opens Agents.
 - **Memory, CPU, GPU.** Click one to rank the apps by it.
 - **Context and subscription.** The session with the fullest context, and the limit that runs out first with the time it resets. The small mark on a limit shows how much of its time has passed, so a bar beyond the mark is being used faster than it lasts. [Session reporting](HEALTH.md) says which clients report them.
 - **Small and Large**, on Mac. Large puts context, every limit and the sessions beside the app list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens the menu stays small.

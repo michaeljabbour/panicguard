@@ -72,6 +72,8 @@ pub fn live(rows: &[Value], now: u64) -> Vec<Live> {
     Live { id: id.into(), source: source.into(), name, state: state.into(), status, seen, progress, since: i("since"), pid: i("pid").and_then(|p| u32::try_from(p).ok()).filter(|p| *p > 1), told: i("pid_seen").unwrap_or(seen).min(seen), context, detail: d.join(", ") }
 }
 impl Live {
+    /// The folder it works in, when it said.
+    pub fn folder(&self) -> Option<&str> { self.name.strip_suffix(&format!(" \u{b7} {}", self.source)) }
     pub fn over(&self) -> bool { self.status == "Finished" || self.status == "Quiet" }
     pub fn need(&self) -> Option<Need> {
         if RUNTIMES.contains(&self.source.as_str()) { return None } let kind = match self.status.as_str() { "Needs approval" => Why::Approval, "Possible stall" => Why::Stall, "Repeated failures or retries" => Why::Failures, _ => return None };

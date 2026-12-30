@@ -94,8 +94,9 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 
 Mac, Windows and Linux have all of these unless noted. Windows builds from source while signing is pending.
 
-- [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
+- [x] Put who needs you first in the menu, in the console and on the icon.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
+- [x] Open the waiting session's window with a click on Mac, Windows and Linux, where the desktop allows it.
 - [x] Keep subscription limits in the history, and say when one was used up and which sessions it held up.
 - [x] Warn when agents edit the same files, without collecting file contents.
 - [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
@@ -129,7 +130,6 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 | Question | What works already | What remains |
 | --- | --- | --- |
 | Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
-| Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
 
 ## Longer-term milestones
 

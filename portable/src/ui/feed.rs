@@ -41,11 +41,15 @@ impl Ui {
         let (c, p) = (self.c, ui.painter()); let words = n.words(self.feed.now); let x = self.hit(ui, r, ("need", &n.id), &format!("{}, {words}", n.name), Role::Button, None, true); mark(p, pos2(r.left() + 13.0, r.center().y), false, c.heavy);
         fit(p, r.left() + 28.0, r.top() + 12.0, &n.name, medium(13.0), c.ink, r.width() - 46.0); fit(p, r.left() + 28.0, r.top() + 29.0, &words, regular(12.0), c.quiet, r.width() - 46.0); chevron(p, pos2(r.right() - 11.0, r.center().y), 0.0, c.quiet); x
     }
-    /// At the top of a page. A click shows every session.
+    /// Brings the session's own window to the front, or shows every session when that can't be done.
+    pub fn show_session(&mut self, ctx: &egui::Context, id: &str) -> bool {
+        if self.feed.live.iter().find(|l| l.id == id).is_some_and(|l| l.pid.is_some_and(|p| self.act.reveal(p, l.told, l.folder()))) { return true } self.agents.sub = agents::Sub::Health; self.run(ctx, Do::Open(Which::Console(Tab::Agents))); false
+    }
+    /// At the top of a page. A click opens the window it runs in.
     pub fn needs_strip(&mut self, ui: &mut Egui, most: usize) {
-        let all = insight::needs(&self.feed.live); if all.is_empty() { return } let more = all.len() > most; let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), all.len().min(most) as f32 * 42.0 + if more { 28.0 } else { 0.0 } + 8.0), Sense::hover()); ui.painter().rect_filled(r, 10.0, self.c.wash); let mut go = false;
-        for (i, n) in all.iter().take(most).enumerate() { go |= self.need_row(ui, Rect::from_min_size(r.min + vec2(4.0, 4.0 + i as f32 * 42.0), vec2(r.width() - 8.0, 42.0)), n).clicked() } if more { go |= self.sized(ui, pos2(r.left() + 4.0, r.bottom() - 30.0), false, 26.0, &format!("{} more", all.len() - most), Look::Plain).clicked() }
-        if go { let ctx = ui.ctx().clone(); self.agents.sub = agents::Sub::Health; self.run(&ctx, Do::Open(Which::Console(Tab::Agents))) } ui.add_space(12.0)
+        let all = insight::needs(&self.feed.live); if all.is_empty() { return } let more = all.len() > most; let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), all.len().min(most) as f32 * 42.0 + if more { 28.0 } else { 0.0 } + 8.0), Sense::hover()); ui.painter().rect_filled(r, 10.0, self.c.wash); let (mut go, mut show) = (false, None);
+        for (i, n) in all.iter().take(most).enumerate() { if self.need_row(ui, Rect::from_min_size(r.min + vec2(4.0, 4.0 + i as f32 * 42.0), vec2(r.width() - 8.0, 42.0)), n).clicked() { show = Some(n.id.clone()) } } if more { go |= self.sized(ui, pos2(r.left() + 4.0, r.bottom() - 30.0), false, 26.0, &format!("{} more", all.len() - most), Look::Plain).clicked() }
+        if let Some(id) = show { let ctx = ui.ctx().clone(); self.show_session(&ctx, &id); } if go { let ctx = ui.ctx().clone(); self.agents.sub = agents::Sub::Health; self.run(&ctx, Do::Open(Which::Console(Tab::Agents))) } ui.add_space(12.0)
     }
     /// One line for each session, so that the subscription still shows below them.
     pub fn contexts(&mut self, ui: &mut Egui, most: usize) {

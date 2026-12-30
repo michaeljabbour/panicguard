@@ -14,7 +14,7 @@ Every surface keeps one order: **who needs you**, then **how much pressure there
 
 | Question | Start here | What to look for |
 | --- | --- | --- |
-| Is an agent waiting for me? | The icon, then the first rows of the menu | A speech bubble counts agents that wait. Each has a row with the reason and how long. On Mac a click brings its window forward. |
+| Is an agent waiting for me? | The icon, then the first rows of the menu | A speech bubble counts agents that wait. Each has a row with the reason and how long. A click brings its window forward where the desktop allows it. |
 | Can I start a long job now? | Menu → Context and subscription | The bar shows what is used and the mark shows how much of the limit's time has gone. A bar past its mark runs out early. |
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. **Agents → Workload** traces programs to the session that started them. |
 | Who can see or hear me right now? | The icon's eye, then the last row of the menu | The count covers distinct apps with detected live access. Permission alone does not establish current use. |

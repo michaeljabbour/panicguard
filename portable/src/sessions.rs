@@ -88,7 +88,7 @@ pub fn look(now: u64, had: bool) -> Option<Moment> {
     let rows = crate::health::rows().unwrap_or_default(); let table = if rows.iter().any(|v| v["pid"].is_u64()) { table() } else { Table::new() };
     let x = notes(&rows, &table, now); (had || !x.is_empty()).then_some(Moment { t: now, x, l: vec![] })
 }
-fn table() -> Table {
+pub fn table() -> Table {
     use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System}; let mut s = System::new(); s.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().without_tasks());
     s.processes().iter().map(|(i, p)| (i.as_u32(), Proc { up: p.parent().map_or(0, |u| u.as_u32()), start: p.start_time(), bytes: p.memory() })).collect()
 }
