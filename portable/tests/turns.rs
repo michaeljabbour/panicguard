@@ -82,7 +82,8 @@ fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"
     let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());
     std::fs::write(&f, "2200").unwrap(); ms(2500); let (_, r) = a.call("claim", json!({"mb": 10, "why": "Another"})); assert_eq!(r["answer"], "wait", "nothing new starts: {r}"); assert!(r["message"].as_str().unwrap().contains("Memory is short")); let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!((&r["answer"], &r["mb"]), (&json!("use_less"), &json!(200)), "{r}"); assert!(app.moves(), "asked before it's held");
-    std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
+    // A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
+    std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); std::fs::read_to_string(d.join("paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
     std::fs::write(&f, "9000").unwrap(); assert!((0..40).any(|_| { ms(500); app.moves() }), "it carries on when there's room"); drop(g);
 }
 #[test] fn a_guard_that_was_killed_leaves_nothing_stuck() {
