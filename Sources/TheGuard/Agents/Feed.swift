@@ -101,9 +101,8 @@ struct Meter: View {
 }
 struct LimitMeter: View {
     let limit: PlanLimit, now: Int
-    var short = false
     var body: some View {
-        Meter(title: short ? limit.title : "\(limit.source) · \(limit.title)", value: limit.used, caption: "\(Int(limit.used))% used", note: limit.words(now), tick: limit.elapsed(now), ahead: limit.ahead(now))
+        Meter(title: "\(limit.source) · \(limit.title)", value: limit.used, caption: "\(Int(limit.used))% used", note: limit.words(now), tick: limit.elapsed(now), ahead: limit.ahead(now))
             .help("The mark shows how much of this limit\u{2019}s time has gone.")
     }
 }

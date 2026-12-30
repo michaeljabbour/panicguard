@@ -5,6 +5,7 @@ import TheGuardCore
 struct PressureMenu: View {
     @ObservedObject var watch: Watch
     @ObservedObject var feed: Feed
+    @ObservedObject private var setup = MCPSetup.shared
     @Environment(\.palette) private var p
     static let most = 4
 
@@ -105,6 +106,7 @@ struct PressureMenu: View {
                 connections(feed.live)
             }.padding(.vertical, 12)
         }.font(.system(size: 13)).scrollBounceBehavior(.basedOnSize)
+            .task { if !watch.demo, setup.profiles.isEmpty { setup.run(.inventory) } }
     }
 }
 

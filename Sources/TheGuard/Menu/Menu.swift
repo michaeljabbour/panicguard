@@ -94,7 +94,7 @@ struct MenuBody: View {
         Button { state.click(l) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 if let f = feed.fullest { Meter(title: "Context · \(f.row.name)", value: f.value, caption: "\(Int(f.value))% used") }
-                if let t = PlanLimit.tightest(feed.limits, now: feed.now) { LimitMeter(limit: t, now: feed.now, short: true) }
+                if let t = PlanLimit.tightest(feed.limits, now: feed.now) { LimitMeter(limit: t, now: feed.now) }
                 if feed.fullest == nil && feed.limits.isEmpty {
                     HStack { Text(l == .agents ? "Agents are running. Context isn\u{2019}t reported" : "Connect agents to see context and limits").foregroundStyle(p.quiet).lineLimit(1).minimumScaleFactor(0.85); Spacer(minLength: 4); Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(p.quiet) }.font(.system(size: 12.5))
                 }
