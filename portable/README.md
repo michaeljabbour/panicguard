@@ -43,16 +43,18 @@ src/
   sound.rs      The recordings, and playing them
   privacy.rs    Who is using the camera, microphone or screen; today.rs keeps the day's list
   claims.rs     Who holds what; turns.rs decides who is next, family.rs who belongs to whom
+  run.rs        --claim, --renew and --release: a command run under a claim
+  check.rs      What about this computer can slow agents, when a person asks
   rubric.rs     What counts as trouble, read from rubric.json
   drill.rs      Every known way round the rules, tried with real programs
   line.rs       The private line agents and the command line use
   keep.rs       What is kept on disk; record.rs is the minute-by-minute record
   sessions.rs   What each agent session was doing, once a minute beside that record
   insight.rs    Who waits, limits, slowdowns, and what the sessions have running
-  reports.rs    Crash reports; updates.rs asks for the newest version
+  reports.rs    Crash reports; updates.rs finds the newest version and installs it, with the scripts beside it on Linux
   state.rs      What a window shows, and what a person can do there
   ui/           The windows. Each is a program of its own, started by the guard
-tests/          The real program against real processes, desktop.py, a stand-in Linux desktop, and download.py, the Linux download by itself
+tests/          The real program against real processes, desktop.py, a stand-in Linux desktop, download.py, the Linux download by itself, and update.rs, a whole update and restart
 DOWNLOAD.md     The README inside the Linux download, packed by ../scripts/package-linux.sh
 ```
 

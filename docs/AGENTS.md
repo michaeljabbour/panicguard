@@ -41,6 +41,18 @@ Only TheGuard connections are listed. Client names come from the handshake and c
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 
+### What was checked with real clients
+
+On December 30, 2026, six clients ran together on Linux: Claude Code 2.1.358, Codex 0.180.0, Gemini CLI 0.74.1, Qwen Code 0.35.0, OpenCode 1.19.6 and Copilot CLI 1.0.129. Each found TheGuard after registration and a restart, waited for its turn on the same tool, was told who had it, released, and let go of TheGuard once it was removed. A script stood in for the model, so this shows what the clients do and not how often a model chooses to ask.
+
+Without permission from you, Claude Code, Gemini CLI, Qwen Code and Copilot CLI did not claim in their non-interactive modes. Codex and OpenCode allowed the claim by default. Cursor, Antigravity and Amplifier were not checked.
+
+To repeat it with the clients you have, from the repository. It uses a temporary home, no account, and none of your keys:
+
+```sh
+python3 scripts/check-clients.py /path/to/theguard
+```
+
 ### Registration script for all platforms
 
 From the repository or the unpacked Linux download, with Python 3.11 or later, run the first command to preview. Run the second to apply.
@@ -49,6 +61,8 @@ From the repository or the unpacked Linux download, with Python 3.11 or later, r
 python3 scripts/connect-agents.py
 python3 scripts/connect-agents.py --apply --client "Antigravity" --rule
 ```
+
+On Linux, if you set `XDG_STATE_HOME`, Codex does not pass it to the servers it starts, so its claims say TheGuard isn't running. Add `env_vars = ["XDG_STATE_HOME"]` under `[mcp_servers.theguard]` in Codex's `config.toml`.
 
 Omit the client selector to apply to all supported profiles. The helper checks existing user profiles for Claude Code, Codex, Amplifier, Antigravity, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
 
@@ -121,11 +135,13 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 | `too_big` | It could never fit. `most_mb` is the most anyone can have |
 | `released`, `off` | Given back; or the person has turned sharing off, so TheGuard tells agents nothing. Keep your work small |
 
-An agent that is waiting for a long command can't renew. On a Mac, let TheGuard do it. This waits for a turn, runs the command, renews, gives the memory back, and returns the command's own exit code:
+An agent that is waiting for a long command can't renew. Let TheGuard do it. This waits for a turn, runs the command, renews, gives the memory back, and returns the command's own exit code:
 
 ```sh
 TheGuard --claim 12000 --minutes 20 --uses simulator --reason "Running the tests" -- swift test
 ```
+
+On Windows and Linux the program is `theguard`, with the same options. If TheGuard isn't running, the command starts anyway. If its turn is refused, nothing starts and the exit code is 75.
 
 `--claim`, `--renew`, `--release` and `--turns` also work one at a time. Typed by hand in a terminal, a claim needs the command after it, because it ends with the program that made it.
 
@@ -137,7 +153,7 @@ TheGuard --claim 12000 --minutes 20 --uses simulator --reason "Running the tests
 
 ### Working on the same files
 
-Name the files you will change when you claim, and TheGuard warns you if another agent has claimed any of them.
+Name the files you will change when you claim, and TheGuard warns you if another agent, or another session of yours, has claimed any of them.
 
 ```json
 { "mb": 2000, "why": "Reworking sign-in", "worktree": "/Users/you/app", "paths": ["src/login", "docs/LOGIN.md"] }
@@ -145,6 +161,7 @@ Name the files you will change when you claim, and TheGuard warns you if another
 
 - `worktree` is the full path of the git worktree. By itself it means all of it. `paths` are up to 32 files or folders, inside `worktree` or as full paths. A folder covers everything in it.
 - **It is a warning, never a wait.** `answer` stays what it was. `warning` says who else is there, and `overlaps` lists each agent with those of your own `paths` that it touches. The agent that was there first gets the same at its next `renew`.
+- **No heavy work? Leave out `mb`.** The answer is `go` at once, and no memory is set aside. Renew and release it like any other claim. One that isn't renewed for 90 seconds ends quietly.
 - Split up the files, or use a separate worktree. Agents in separate worktrees aren't warned, even when one worktree is inside the other.
 - Other agents see your name, never your paths. The person sees that two of you are on the same files, once, under recent decisions.
 
@@ -153,7 +170,9 @@ Name the files you will change when you claim, and TheGuard warns you if another
   "overlaps": [{ "agent": "Codex", "paths": ["src/login"] }] }
 ```
 
-On a Mac, `--claim` takes `--worktree` and `--paths a,b` too, from the folder you are in. TheGuard goes by what agents claim. It doesn't watch who edits what, and sessions that [count as one agent](#taking-turns) aren't warned about each other.
+`--claim` takes `--worktree` and `--paths a,b` too, from the folder you are in. `--claim 0` with paths names files only.
+
+TheGuard goes by what agents claim. It doesn't watch who edits what. Two sessions of [one agent](#taking-turns) share its points and its turns, and are told apart here by their MCP connections. The other one is shown as, for example, *Claude Code (another session)*. Claims from the command line, and sessions or sub-agents that share one connection, can't be told apart, so they aren't warned about each other.
 
 ## What is measured
 

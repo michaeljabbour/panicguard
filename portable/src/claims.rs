@@ -10,7 +10,12 @@ pub const LAPSE: u64 = 90; const HOUR: u64 = 3600; const POINTS: u32 = 100; cons
 /// What was measured about one agent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Size { pub work_mb: Option<u64>, pub loose_mb: Option<u64> }
 
-pub struct Work { pub claim: Claim, granted: Option<u64>, ends: u64, renewed: u64, pub why: String, price: u32, less: Option<Less>, gave: Option<u64>, files: Vec<WorkFile>, met: Vec<Key> }      // gave: when it did use less, so it isn't asked over and over. met: whose overlap is written down
+pub struct Work { pub claim: Claim, granted: Option<u64>, ends: u64, renewed: u64, pub why: String, price: u32, less: Option<Less>, gave: Option<u64>, at: At }      // gave: when it did use less, so it isn't asked over and over
+/// Where a claim is working. session: which of an agent's connections asked, or 0 when that isn't known. met: whose overlap is written down
+#[derive(Default)] struct At { session: u32, files: Vec<WorkFile>, met: Vec<(Key, u32)> }
+/// A claim on files alone. It holds no memory, waits for nobody and is never judged.
+struct Mark { id: u32, by: Key, renewed: u64, at: At }
+const MARKS: usize = 20;
 #[derive(Clone, Copy)] struct Less { mb: u64, at: u64, told: Option<u64>, short: bool }
 pub struct Agent {
     pub name: String, pub program: String, pub size: Size, pub gone: bool, pub never_bid: bool, says: String,
@@ -20,10 +25,10 @@ pub struct Agent {
 }
 struct Note { finding: Finding, t: u64, claimed: Option<u64>, used: Option<u64>, says: String, outcome: String, worth: Option<(bool, u64)>, seen: Measured, name: String }
 #[derive(Clone, Copy, Debug, Default)] pub struct Memory { pub total: u64, pub used: u64, pub short: bool }
-#[derive(Clone, Debug, Default)] pub struct Asked { pub mb: u64, pub least_mb: u64, pub minutes: u64, pub uses: Vec<String>, pub bid: u32, pub why: String, pub files: Vec<WorkFile> }
+#[derive(Clone, Debug, Default)] pub struct Asked { pub mb: u64, pub least_mb: u64, pub minutes: u64, pub uses: Vec<String>, pub bid: u32, pub why: String, pub files: Vec<WorkFile>, pub session: u32 }
 
 pub struct Book {
-    pub agents: BTreeMap<Key, Agent>, pub work: Vec<Work>, next: u32, next_agent: Key, notes: Vec<Note>, pub said: Vec<AgentDecision>, fresh: usize, pub settled: (i64, usize),
+    pub agents: BTreeMap<Key, Agent>, pub work: Vec<Work>, marks: Vec<Mark>, next: u32, next_agent: Key, notes: Vec<Note>, pub said: Vec<AgentDecision>, fresh: usize, pub settled: (i64, usize),
     pub sharing: bool, pub by_bid: bool, pub floor: u64, pub outside: bool, pub mem: Memory,
 }
 fn gb(mb: u64) -> String { if mb < 1000 { return format!("{mb} MB") } let g = mb as f64 / 1024.0; if g >= 9.95 || (g - g.round()).abs() < 0.05 { format!("{g:.0} GB") } else { format!("{g:.1} GB") } }
@@ -37,7 +42,7 @@ pub fn reason(s: &str) -> String {
 }
 
 impl Book {
-    pub fn new(floor: u64) -> Book { Book { agents: BTreeMap::new(), work: vec![], next: 1, next_agent: 1, notes: vec![], said: vec![], fresh: 0, settled: (0, 0), sharing: true, by_bid: true, floor, outside: false, mem: Memory::default() } }
+    pub fn new(floor: u64) -> Book { Book { agents: BTreeMap::new(), work: vec![], marks: vec![], next: 1, next_agent: 1, notes: vec![], said: vec![], fresh: 0, settled: (0, 0), sharing: true, by_bid: true, floor, outside: false, mem: Memory::default() } }
     fn say(&mut self, t: u64, s: String) { self.said.push(AgentDecision { t, text: s }); self.fresh += 1; if self.said.len() > 400 { self.said.drain(..200); } }
     pub fn note(&mut self, t: u64, s: String) { self.say(t, s) }
     /// What was decided since this was last asked.
@@ -60,11 +65,11 @@ impl Book {
     pub fn sizes(&mut self, s: &BTreeMap<Key, Size>) { for (k, s) in s { if let Some(a) = self.agents.get_mut(k) { a.size = *s } } }
     /// The person turned sharing off. Nobody is judged any more, so what was held for a rule goes on. What they held themselves stays, and so does what an emergency held, until there's room.
     pub fn stop_sharing(&mut self, now: u64) {
-        self.sharing = false; self.work.clear(); for a in self.agents.values_mut() { a.holds.retain(|w, _| !matches!(w, Why::Signal(_))); a.found.clear(); a.pardon.clear(); a.late = None; a.owed = (0, None); a.quiet = false } self.say(now, "You turned off sharing with agents.".into());
+        self.sharing = false; self.work.clear(); self.marks.clear(); for a in self.agents.values_mut() { a.holds.retain(|w, _| !matches!(w, Why::Signal(_))); a.found.clear(); a.pardon.clear(); a.late = None; a.owed = (0, None); a.quiet = false } self.say(now, "You turned off sharing with agents.".into());
     }
     /// It has closed. Its claims end; what it left running still counts, and is dropped once `empty`.
     pub fn left(&mut self, k: Key, empty: bool, now: u64) {
-        let Some(a) = self.agents.get_mut(&k) else { return }; let first = !a.gone; a.gone = true; a.late = None; let name = a.name.clone(); let had = self.work.iter().any(|w| w.claim.owner(k)); self.work.retain(|w| !w.claim.owner(k)); if first && had { self.say(now, format!("{name} closed, so its claims ended.")) }
+        let Some(a) = self.agents.get_mut(&k) else { return }; let first = !a.gone; a.gone = true; a.late = None; let name = a.name.clone(); let had = self.work.iter().any(|w| w.claim.owner(k)); self.work.retain(|w| !w.claim.owner(k)); self.marks.retain(|m| m.by != k); if first && had { self.say(now, format!("{name} closed, so its claims ended.")) }
         // The ledger is kept for the hour its points last.
         if empty { let a = self.agents.get_mut(&k).unwrap(); a.holds.clear(); a.found.clear(); a.size = Size { work_mb: Some(0), loose_mb: Some(0) }; if a.spent.iter().all(|s| now.saturating_sub(s.0) >= HOUR) && a.jobs.iter().all(|j| now.saturating_sub(*j) >= TEN) && now.saturating_sub(a.no.1) >= TEN { self.agents.remove(&k); } }
     }
@@ -92,35 +97,52 @@ impl Book {
     pub fn claim(&mut self, k: Key, q: &Asked, now: u64) -> Value {
         let off = |s: &str, m: &str| json!({"answer": "none", "status": s, "message": m});
         if !self.sharing { return off("off", "The person has turned off sharing, so there are no turns. Keep your work small.") }
-        if q.mb == 0 { return off("invalid", "Say how much memory you need, in MB, as `mb`.") } self.spoke(k);
+        if q.mb == 0 && q.uses.is_empty() && !q.files.is_empty() { return self.mark(k, q, now) }
+        if q.mb == 0 { return off("invalid", "Say how much memory you need, in MB, as `mb`. Only a claim on files alone can leave it out.") } self.spoke(k);
         let (mb, least) = (q.mb.min(1 << 24), if q.least_mb == 0 { q.mb } else { q.least_mb.min(q.mb) }.min(1 << 24)); let secs = (if q.minutes == 0 { 10 } else { q.minutes }).clamp(1, 240) * 60; let mut uses: Vec<String> = q.uses.iter().map(|u| tool(u)).filter(|u| !u.is_empty()).take(4).collect(); uses.sort(); uses.dedup();
         let near = |a: u64, b: u64| a.abs_diff(b) * 4 <= a.max(b); let why = reason(&q.why); let waiting: Vec<usize> = (0..self.work.len()).filter(|i| self.work[*i].granted.is_none() && self.work[*i].claim.owner(k)).collect();
-        let same = waiting.iter().copied().find(|i| { let c = &self.work[*i].claim; c.uses == uses && near(c.mb, mb) }).or_else(|| if waiting.len() >= 4 { waiting.last().copied() } else { None });
-        let Some(a) = self.agents.get_mut(&k) else { return off("failed", "TheGuard doesn't know who is asking.") }; a.says = why.clone(); a.no.0 = if now.saturating_sub(a.no.1) >= TEN { 0 } else { a.no.0 }; if same.is_some() || a.refused { a.no = (a.no.0 + 1, now) }
+        let alike: Vec<usize> = waiting.iter().copied().filter(|i| { let c = &self.work[*i].claim; c.uses == uses && near(c.mb, mb) }).collect(); let mine = |i: &usize| self.work[*i].at.session == q.session;
+        // Two sessions on files of their own keep a claim each, so each can be warned about the other.
+        let same = alike.iter().copied().find(mine).or_else(|| alike.iter().copied().find(|i| q.files.is_empty() && self.work[*i].at.files.is_empty())).or_else(|| if waiting.len() >= 4 { waiting.iter().rev().copied().find(mine).or(waiting.last().copied()) } else { None });
+        let Some(a) = self.agents.get_mut(&k) else { return off("failed", "TheGuard doesn't know who is asking.") }; a.says = why.clone(); a.no.0 = if now.saturating_sub(a.no.1) >= TEN { 0 } else { a.no.0 }; if same.is_some() || !alike.is_empty() || a.refused { a.no = (a.no.0 + 1, now) }
         let id = match same { Some(i) => { let w = &mut self.work[i]; w.renewed = now; w.why = why; w.claim.mb = mb; w.claim.least_mb = least; w.claim.secs = secs; w.claim.bid = q.bid.min(POINTS); w.claim.uses = uses; w.claim.id } None => {
             a.jobs.retain(|j| now.saturating_sub(*j) < TEN); a.jobs.push(now); let id = self.next; self.next += 1;
-            self.work.push(Work { claim: Claim { id, mb, least_mb: least, secs, bid: q.bid.min(POINTS), asked: now, first: false, uses, by: k }, granted: None, ends: 0, renewed: now, why, price: 0, less: None, gave: None, files: vec![], met: vec![] }); id } };
-        let r = self.settle(k, id, now); self.works(k, id, &q.files, now); let r = self.warn(k, id, r); let a = self.agents.get_mut(&k).unwrap(); a.refused = r["answer"] == "too_big"; if r["answer"] == "go" { a.no = (0, now) } r
+            self.work.push(Work { claim: Claim { id, mb, least_mb: least, secs, bid: q.bid.min(POINTS), asked: now, first: false, uses, by: k }, granted: None, ends: 0, renewed: now, why, price: 0, less: None, gave: None, at: At { session: q.session, ..Default::default() } }); id } };
+        let r = self.settle(k, id, now); self.works(id, q, now); let r = self.warn(id, r); let a = self.agents.get_mut(&k).unwrap(); a.refused = r["answer"] == "too_big"; if r["answer"] == "go" { a.no = (0, now) } r
     }
+    /// Files alone need no turn, so the answer is always go.
+    fn mark(&mut self, k: Key, q: &Asked, now: u64) -> Value {
+        if !self.agents.contains_key(&k) { return json!({"answer": "none", "status": "failed", "message": "TheGuard doesn't know who is asking."}) } self.spoke(k);
+        let id = match self.marks.iter_mut().find(|m| m.by == k && m.at.session == q.session && m.at.files == q.files) { Some(m) => { m.renewed = now; m.id } None => {
+            if self.marks.iter().filter(|m| m.by == k).count() >= MARKS { let i = self.marks.iter().position(|m| m.by == k).unwrap(); self.marks.remove(i); }      // the oldest makes room
+            let id = self.next; self.next += 1; self.marks.push(Mark { id, by: k, renewed: now, at: At { session: q.session, ..Default::default() } }); id } };
+        self.works(id, q, now); self.warn(id, marked(id))
+    }
+    /// Every claim, whoever made it and whether or not it holds memory.
+    fn places(&self) -> impl Iterator<Item = (u32, Key, &At)> { self.work.iter().map(|w| (w.claim.id, w.claim.agent(), &w.at)).chain(self.marks.iter().map(|m| (m.id, m.by, &m.at))) }
     /// Everyone else whose claims, waiting or running, name a file this one does, with this one's own words for it.
-    fn shared(&self, k: Key, id: u32) -> Vec<(Key, Vec<&str>)> {
-        let Some(w) = self.work.iter().find(|w| w.claim.id == id && w.claim.owner(k)).filter(|w| !w.files.is_empty()) else { return vec![] };
-        self.agents.keys().filter(|o| **o != k).filter_map(|o| { let theirs: Vec<&WorkFile> = self.work.iter().filter(|x| x.claim.owner(*o)).flat_map(|x| &x.files).collect(); let mine: Vec<&str> = w.files.iter().filter(|f| theirs.iter().any(|t| f.meets(t))).map(|f| f.shown()).collect(); (!mine.is_empty()).then_some((*o, mine)) }).collect()
+    /// Another session of the same agent counts too, when it's known that both are sessions.
+    fn shared(&self, id: u32) -> Vec<((Key, u32), String, Vec<&str>)> {
+        let Some((_, k, at)) = self.places().find(|p| p.0 == id) else { return vec![] }; let mut by: BTreeMap<(Key, u32), Vec<&WorkFile>> = BTreeMap::new();
+        for (_, o, x) in self.places() { if o != k { by.entry((o, 0)).or_default().extend(&x.files) } else if at.session != 0 && x.session != 0 && x.session != at.session { by.entry((o, x.session)).or_default().extend(&x.files) } }
+        by.into_iter().filter_map(|(o, theirs)| { let mine: Vec<&str> = at.files.iter().filter(|f| theirs.iter().any(|t| f.meets(t))).map(|f| f.shown()).collect(); let n = self.name(o.0); (!mine.is_empty()).then(|| (o, if o.0 == k { format!("{n} (another session)") } else { n }, mine)) }).collect()
     }
     /// Every pair on the same files now, once each.
     pub fn overlaps(&self) -> Vec<crate::state::Overlap> {
-        let mut by: std::collections::BTreeMap<Vec<String>, std::collections::BTreeSet<String>> = Default::default(); let all: Vec<(Key, u32)> = self.agents.keys().flat_map(|k| self.work.iter().filter(|w| w.claim.owner(*k)).map(|w| (*k, w.claim.id))).collect();
-        for (k, id) in all { for (o, paths) in self.shared(k, id) { let mut who = vec![self.name(k).to_string(), self.name(o).to_string()]; who.sort(); by.entry(who).or_default().extend(paths.into_iter().map(String::from)) } }
+        let mut by: BTreeMap<Vec<String>, std::collections::BTreeSet<String>> = Default::default();
+        for (id, k, _) in self.places() { for (_, o, paths) in self.shared(id) { let mut who = vec![self.name(k), o]; who.sort(); by.entry(who).or_default().extend(paths.into_iter().map(String::from)) } }
         by.into_iter().map(|(agents, p)| crate::state::Overlap { agents, paths: p.into_iter().collect() }).collect()
     }
-    fn works(&mut self, k: Key, id: u32, files: &[WorkFile], now: u64) {
-        let Some(i) = self.work.iter().position(|w| w.claim.id == id) else { return }; self.work[i].files = files.to_vec();
-        let with: Vec<Key> = self.shared(k, id).into_iter().map(|s| s.0).filter(|o| !self.work[i].met.contains(o)).collect(); for o in with { self.work[i].met.push(o); self.say(now, format!("{} and {} are working on the same files.", self.name(k), self.name(o))) }
+    fn at(&mut self, id: u32) -> Option<&mut At> { self.work.iter_mut().find(|w| w.claim.id == id).map(|w| &mut w.at).or(self.marks.iter_mut().find(|m| m.id == id).map(|m| &mut m.at)) }
+    fn works(&mut self, id: u32, q: &Asked, now: u64) {
+        let Some(at) = self.at(id) else { return }; if at.session == q.session { at.files = q.files.clone() } else { at.files.extend(q.files.iter().cloned()) } let met = at.met.clone(); let Some(k) = self.places().find(|p| p.0 == id).map(|p| p.1) else { return };
+        let new: Vec<((Key, u32), String)> = self.shared(id).into_iter().filter(|s| !met.contains(&s.0)).map(|s| (s.0, s.1)).collect();
+        for (o, n) in new { self.at(id).unwrap().met.push(o); let me = self.name(k); self.say(now, if o.0 == k { format!("Two sessions of {me} are working on the same files.") } else { format!("{me} and {n} are working on the same files.") }) }
     }
     /// Adds who else is on the same files. The answer itself stays as it was.
-    fn warn(&self, k: Key, id: u32, mut r: Value) -> Value {
-        let s = self.shared(k, id); if s.is_empty() || !r["claim"].is_number() { return r } let names: Vec<String> = s.iter().map(|s| self.name(s.0)).collect();
-        r["overlaps"] = s.iter().zip(&names).map(|(s, n)| json!({"agent": n, "paths": s.1})).collect();
+    fn warn(&self, id: u32, mut r: Value) -> Value {
+        let s = self.shared(id); if s.is_empty() || !r["claim"].is_number() { return r } let mut names: Vec<&str> = s.iter().map(|s| s.1.as_str()).collect(); names.dedup();
+        r["overlaps"] = s.iter().map(|s| json!({"agent": s.1, "paths": s.2})).collect();
         r["warning"] = json!(format!("You are working on the same files as {}. Nothing is blocked, but your changes could collide. Split up the files, or use a separate worktree.", names.join(" and "))); r
     }
     fn settle(&mut self, k: Key, id: u32, now: u64) -> Value {
@@ -142,9 +164,10 @@ impl Book {
     }
     /// It called, so it's there.
     pub fn spoke(&mut self, k: Key) { if let Some(a) = self.agents.get_mut(&k) { a.late = None; if a.owed.1.is_none() { a.owed.0 = 0 } a.quiet = false; } }
-    pub fn renew(&mut self, k: Key, id: u32, now: u64) -> Value { let r = self.carry_on(k, id, now); self.warn(k, id, r) }
+    pub fn renew(&mut self, k: Key, id: u32, now: u64) -> Value { let r = self.carry_on(k, id, now); if r["answer"] == "stop" && !self.places().any(|p| p.0 == id && p.1 == k) { return r } self.warn(id, r) }
     fn carry_on(&mut self, k: Key, id: u32, now: u64) -> Value {
         if !self.sharing { return json!({"answer": "none", "status": "off", "message": "The person has turned off sharing, so there are no turns. Keep your work small."}) } self.spoke(k);
+        if let Some(m) = self.marks.iter_mut().find(|m| m.id == id && m.by == k) { m.renewed = now; return marked(id) }
         let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "stop", "claim": id, "message": "That claim has ended, or was never yours. Stop that work, then claim again."}) };
         self.work[i].renewed = now; if self.work[i].granted.is_none() { return self.settle(k, id, now) }
         if let Some(w) = self.agents[&k].holds.keys().next() { return json!({"answer": "stop", "claim": id, "message": match w { Why::Person => "The person has put this work on hold.", Why::Short => "Memory ran short, so this work is on hold until there's room.", Why::Signal(_) => "This work went past a limit, so it's on hold. Stop it and release the claim." }}) }
@@ -157,7 +180,8 @@ impl Book {
     pub fn release(&mut self, k: Key, id: u32, now: u64) -> Value { self.finish(k, id, now, None) }
     pub fn finish(&mut self, k: Key, id: u32, now: u64, outcome: Option<&str>) -> Value {
         let label = match outcome { Some("failed") => "reported failure", Some("cancelled") => "reported cancellation", Some("succeeded") => "reported success", _ => "released its claim" };
-        self.spoke(k); let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "none", "status": "invalid", "message": "That claim has already ended, or was never yours."}) };
+        self.spoke(k); if let Some(i) = self.marks.iter().position(|m| m.id == id && m.by == k) { self.marks.remove(i); return json!({"answer": "released", "claim": id}) }
+        let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "none", "status": "invalid", "message": "That claim has already ended, or was never yours."}) };
         let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} {label}.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); a.holds.remove(&Why::Signal("over".into())); } json!({"answer": "released", "claim": id})
     }
     pub fn runs(&self, k: Key) -> bool { self.work.iter().any(|w| w.granted.is_some() && w.claim.owner(k)) }
@@ -174,7 +198,7 @@ impl Book {
     /// One reading of everyone. Ends claims that weren't renewed, judges, and updates what must be held. Returns what is new enough to tell the person.
     pub fn measure(&mut self, r: &Rubric, sizes: &BTreeMap<Key, Size>, mem: Memory, outside: bool, now: u64) -> Vec<String> {
         self.mem = mem; self.outside = outside; let mut tell = vec![]; if !self.sharing { self.sizes(sizes); return tell }
-        let lapsed: Vec<(Key, u64, bool, u64)> = self.work.iter().filter(|w| now.saturating_sub(w.renewed) >= LAPSE).map(|w| (w.claim.agent(), w.renewed, w.granted.is_some(), w.claim.mb)).collect(); self.work.retain(|w| now.saturating_sub(w.renewed) < LAPSE);
+        let lapsed: Vec<(Key, u64, bool, u64)> = self.work.iter().filter(|w| now.saturating_sub(w.renewed) >= LAPSE).map(|w| (w.claim.agent(), w.renewed, w.granted.is_some(), w.claim.mb)).collect(); self.work.retain(|w| now.saturating_sub(w.renewed) < LAPSE); self.marks.retain(|m| now.saturating_sub(m.renewed) < LAPSE);      // files alone hold nothing back, so they end quietly
         for (k, t, ran, mb) in lapsed { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k).filter(|_| ran) { a.late = Some(a.late.map_or(t, |l| l.min(t))); a.owed = (a.owed.0.max(mb), None) } self.say(now, format!("{n} {}, so its claim ended.", if ran { "stopped answering" } else { "stopped waiting" })) }
         let keys: Vec<Key> = self.agents.keys().copied().collect(); let day = crate::today::day(now); if self.settled.0 != day { self.settled = (day, 0) }
         for k in keys {
@@ -284,6 +308,7 @@ impl Book {
         self.agents.iter().filter(|(k, a)| !a.gone && (self.runs(**k) || a.size.work_mb.unwrap_or(0) > 256 || !a.found.is_empty())).map(|(_, a)| (a.name.clone(), a.seen.clone())).collect()
     }
 }
+fn marked(id: u32) -> Value { json!({"answer": "go", "claim": id, "renew_within_seconds": LAPSE, "message": "Your files are noted, and no memory is set aside. Claim memory before heavy work."}) }
 fn note_id(n: &Note) -> String { format!("{}|{}", n.name, n.finding.signal) }
 pub fn title(name: &str, signal: &str) -> String { let s = match signal { "over" => "used more than it claimed", "unclaimed" => "did heavy work it never claimed", "loose" => "left a helper running on its own", "late" => "stopped answering", "retries" => "keeps asking after a no", "pieces" => "split one job into many small ones", "undone" => "paused again what you resumed", "rules" => "was held because TheGuard's rules were changed from outside", s => return format!("{name} set off {s}") }; format!("{name} {s}") }
 impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> bool { self.by == k } }
@@ -320,6 +345,24 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         let r2 = b.renew(x, id(&r), 2); assert_eq!((a(&r2), &r2["overlaps"]), ("go", &json!([{"agent": "Aider", "paths": ["src"]}])), "the first one hears at its next renewal, in its own words"); assert!(!r2.to_string().contains("secret") && !b.public(2).to_string().contains("secret"));
         assert_eq!(b.said.iter().filter(|d| d.text == "Aider and Codex are working on the same files.").count(), 1); assert!(b.claim(z, &on("/app", &["src2", "docs/b.md"]), 3)["warning"].is_null());
         assert!(b.claim(x, &on("/app", &["src/secret.rs"]), 4)["overlaps"].as_array().is_some_and(|o| o.len() == 1), "its own claims are no surprise"); b.release(y, id(&w), 5); assert!(b.renew(x, id(&r), 6)["warning"].is_null());
+    }
+    #[test] fn files_alone_need_no_memory_and_no_turn() {
+        let on = |paths: &[&str]| Asked { files: paths.iter().map(|p| WorkFile::new("/app", p).unwrap()).collect(), ..Default::default() }; let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let spare = b.spare();
+        b.mem.short = true; let r = b.claim(x, &on(&["src"]), 0); assert_eq!((a(&r), &r["mb"], &r["warning"]), ("go", &Value::Null, &Value::Null), "even while memory is short"); b.mem.short = false;
+        assert!(b.spare() == spare && !b.runs(x) && b.turns(0).is_empty() && b.points(x, 0) == 100); assert_eq!(id(&b.claim(x, &on(&["src"]), 1)), id(&r), "asked twice, noted once");
+        let w = b.claim(y, &Asked { files: on(&["src/a.rs"]).files, ..q(100, 0) }, 2); assert_eq!(w["overlaps"], json!([{"agent": "Codex", "paths": ["src/a.rs"]}])); let r2 = b.renew(x, id(&r), 3); assert_eq!((a(&r2), &r2["overlaps"]), ("go", &json!([{"agent": "Aider", "paths": ["src"]}]))); assert_eq!(b.overlaps().len(), 1);
+        assert_eq!(a(&b.renew(y, id(&r), 3)), "stop", "not its claim"); assert_eq!(a(&b.release(x, id(&r), 4)), "released"); assert!(b.renew(y, id(&w), 5)["warning"].is_null());
+        let n = b.said.len(); let r = b.claim(x, &on(&["docs"]), 5); tick(&mut b, 94, |_| (0, 0)); assert_eq!(a(&b.renew(x, id(&r), 94)), "go"); tick(&mut b, 184, |_| (0, 0)); assert_eq!(a(&b.renew(x, id(&r), 184)), "stop"); assert!(b.agents[&x].found.is_empty() && !b.said[n..].iter().any(|d| d.text.starts_with("Codex")), "it ends without a word");
+        for i in 0..50 { b.claim(x, &on(&[&format!("f{i}")]), 200); } assert_eq!(b.marks.len(), MARKS); assert_eq!(a(&b.claim(x, &Asked { uses: vec!["simulator".into()], ..on(&["src"]) }, 201)), "none", "a tool needs a turn"); assert_eq!(a(&b.claim(x, &Asked::default(), 201)), "none"); b.left(x, false, 202); assert!(b.marks.is_empty());
+    }
+    #[test] fn two_sessions_of_one_agent_are_warned() {
+        let on = |session: u32, mb: u64, path: &str| Asked { session, files: vec![WorkFile::new("/app", path).unwrap()], ..q(mb, 0) }; let mut b = book(); let x = b.meet("Claude Code", "/c", false);
+        let r = b.claim(x, &on(11, 100, "src"), 0); assert!(b.claim(x, &on(11, 100, "src/a.rs"), 1)["warning"].is_null(), "one session is no surprise to itself"); assert!(b.claim(x, &on(0, 100, "src/a.rs"), 1)["warning"].is_null(), "and nobody guesses");
+        let w = b.claim(x, &Asked { mb: 0, ..on(12, 0, "src/b.rs") }, 2); assert_eq!(w["overlaps"], json!([{"agent": "Claude Code (another session)", "paths": ["src/b.rs"]}])); assert!(b.renew(x, id(&r), 3)["warning"].as_str().unwrap().contains("Claude Code (another session)."));
+        assert_eq!(b.said.iter().filter(|d| d.text == "Two sessions of Claude Code are working on the same files.").count(), 1); assert_eq!(b.overlaps()[0].agents, ["Claude Code", "Claude Code (another session)"]);
+        // Waiting for the same thing, each still has a claim of its own. Without files there's nothing to keep apart.
+        let mut b = book(); let (x, y) = (b.meet("Claude Code", "/c", false), b.meet("Aider", "/a", false)); b.claim(y, &q(8_000, 0), 0); let (p, r) = (b.claim(x, &on(11, 4_000, "src"), 1), b.claim(x, &on(12, 4_000, "src"), 1)); assert_eq!((a(&p), a(&r)), ("wait", "wait")); assert_ne!(id(&p), id(&r)); assert!(r["warning"].is_string()); assert_eq!(b.agents[&x].no.0, 1, "still asked twice");
+        let s = |session: u32| Asked { session, uses: vec!["simulator".into()], ..q(4_000, 0) }; assert_eq!(id(&b.claim(x, &s(11), 2)), id(&b.claim(x, &s(12), 2)));
     }
     #[test] fn agents_in_separate_worktrees_are_left_alone() {
         let on = |root: &str| Asked { files: vec![WorkFile::new(root, "src/a.rs").unwrap(), WorkFile::new(root, "").unwrap()], ..q(100, 0) }; let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false));

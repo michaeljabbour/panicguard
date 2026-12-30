@@ -1,9 +1,9 @@
 //! Agents, the first and third pages: every session with what it reported, and what the sessions have running.
 use super::{finish::{regular, size}, *};
-use crate::insight::{self, Disk, Work};
+use crate::{check::{self, Found}, insight::{self, Disk, Work}};
 use std::{collections::HashMap, sync::mpsc::{channel, Receiver}, thread, time::Instant};
 
-#[derive(Default)] pub struct State { now: Work, looked: Option<Instant>, coming: Option<Receiver<Work>>, began: HashMap<u32, u64>, disk: Option<Disk>, measuring: Option<Receiver<Disk>> }
+#[derive(Default)] pub struct State { now: Work, looked: Option<Instant>, coming: Option<Receiver<Work>>, began: HashMap<u32, u64>, disk: Option<Disk>, measuring: Option<Receiver<Disk>>, checked: Option<(Found, u64)>, checking: Option<Receiver<Found>> }
 
 impl Ui {
     /// Two columns that scroll together.
@@ -32,9 +32,9 @@ impl Ui {
 
     /// Looks again every eight seconds while the page is open. The looking is done to the side, so the window never waits for it.
     fn look_at_work(&mut self, ctx: &egui::Context, a: &AgentsState) {
-        if let Some((w, d)) = self.act.made_up() { let s = &mut self.agents.work; s.now = w; s.looked = Some(Instant::now()); s.disk = Some(d); return }
+        if let Some((w, d)) = self.act.made_up() { let s = &mut self.agents.work; s.now = w; s.looked = Some(Instant::now()); s.disk = Some(d); s.checked = Some((Found::sample(), self.feed.now)); return }
         let s = &mut self.agents.work; if s.disk.is_none() { s.disk = Some(insight::last_disk()) }
-        if let Some(w) = s.coming.as_ref().and_then(|r| r.try_recv().ok()) { for t in &w.trees { s.began.entry(t.pid).or_insert(t.total()); } s.now = w; s.coming = None; s.looked = Some(Instant::now()) } if let Some(d) = s.measuring.as_ref().and_then(|r| r.try_recv().ok()) { s.disk = Some(d); s.measuring = None }
+        if let Some(w) = s.coming.as_ref().and_then(|r| r.try_recv().ok()) { for t in &w.trees { s.began.entry(t.pid).or_insert(t.total()); } s.now = w; s.coming = None; s.looked = Some(Instant::now()) } if let Some(f) = s.checking.as_ref().and_then(|r| r.try_recv().ok()) { s.checked = Some((f, self.feed.now)); s.checking = None } if let Some(d) = s.measuring.as_ref().and_then(|r| r.try_recv().ok()) { s.disk = Some(d); s.measuring = None }
         if s.coming.is_none() && s.looked.is_none_or(|t| t.elapsed().as_secs() >= 8) { let (tx, rx) = channel(); s.coming = Some(rx); let (ctx, before, turns) = (ctx.clone(), s.began.clone(), a.turns.clone()); let gpu = self.v.apps.iter().map(|x| (x.name.clone(), x.gpu_percent)).collect(); let roots = self.feed.live.iter().filter_map(|l| Some((l.pid?, l.name.clone(), l.told))).collect(); thread::spawn(move || { tx.send(insight::work(roots, gpu, turns, before)).ok(); ctx.request_repaint() }); }
         else { ctx.request_repaint_after_secs(2.0) }
     }
@@ -52,6 +52,10 @@ impl Ui {
             if b.clicked() && !busy && s.act.made_up().is_none() { let (tx, rx) = channel(); s.agents.work.measuring = Some(rx); let (f, ctx) = (w.folders.clone(), ui.ctx().clone()); thread::spawn(move || { tx.send(insight::measure(&f)).ok(); ctx.request_repaint() }); }
             if d.places.is_empty() { s.words(ui, "Measures build output, caches, logs, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.", regular(12.5), c.quiet) } let now = s.feed.now;
             for x in d.places.iter().take(12) { s.pair(ui, &x.name, &size(x.mb), true); s.words(ui, &format!("{}. {}", x.kind, x.words(now)), regular(12.0), c.quiet); ui.add_space(6.0) } if d.at > 0 { s.words(ui, &format!("Measured {} ago. TheGuard never deletes any of it.", insight::span(now.saturating_sub(d.at))), regular(12.0), c.quiet) }
+            s.rule(ui); let found = s.agents.work.checked.clone(); let busy = s.agents.work.checking.is_some(); let at = ui.cursor().min + vec2(ui.available_width(), -4.0); let b = s.sized(ui, at, true, 28.0, if busy { "Checking\u{2026}" } else if found.is_none() { "Check" } else { "Check again" }, Look::Edge); s.titled(ui, "This computer", ""); ui.add_space(6.0);
+            if b.clicked() && !busy && s.act.made_up().is_none() { let (tx, rx) = channel(); s.agents.work.checking = Some(rx); let ctx = ui.ctx().clone(); thread::spawn(move || { tx.send(check::look()).ok(); ctx.request_repaint() }); }
+            let Some((f, at)) = found else { s.words(ui, "Looks for what can slow agents or stop them: battery power, limits on memory and processors, low disk space, a virtual machine and a proxy. It runs only when you press the button. Nothing is saved or sent, and nothing that identifies you or this computer is read.", regular(12.5), c.quiet); return };
+            for x in f.rows() { s.pair(ui, x.name, &x.is, x.matters); if !x.why.is_empty() { s.words(ui, &x.why, regular(12.0), if x.matters { c.heavy } else { c.quiet }) } ui.add_space(6.0) } s.words(ui, &format!("Checked {} ago. It is forgotten when you close this window.", insight::span(now.saturating_sub(at))), regular(12.0), c.quiet)
         });
     }
 }

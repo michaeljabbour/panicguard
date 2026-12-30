@@ -72,6 +72,14 @@ An agent can name the files it is changing, to be warned when another agent is o
 
 While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
 
+### This computer
+
+**Check** under Agents → Workload, and the `--check` command, read a few things about this computer that can slow agents down. They run only when you ask. No agent tool offers them, though a program that can run commands as you can run `--check` too.
+
+- **Read:** whether it runs on battery or saves power, how many processors may be used, any memory limit on Linux, free disk space, whether it is a virtual machine where that can be told, and whether a proxy is set.
+- **Never read:** serial numbers or any other identifier, accounts, language or region, installed security software, and how much you type or move the mouse. A proxy's address is never shown or kept.
+- **Kept:** nothing. The result is forgotten when you close the page, and it is never sent.
+
 ### Resource registration
 
 TheGuard on Mac checks TheGuard entries when you open **Agents → Setup** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.

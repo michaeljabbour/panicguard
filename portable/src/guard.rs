@@ -275,7 +275,7 @@ impl Guard {
     fn answer(self: &Arc<Self>, pid: u32, q: &Value) -> Value {
         let call = q["call"].as_str().unwrap_or("");
         // For tests: what a window would do, and who is known. Never in a released build.
-        #[cfg(feature = "unattended")] match call { "set" => { let mut v = json!(self.settings()); for (n, x) in q["set"].as_object().into_iter().flatten() { v[n] = x.clone() } let r = Act::set(&**self, serde_json::from_value(v).unwrap()); return json!({"ok": r.ok, "message": r.message}) } "agents" => return json!({"agents": self.core().book.agents.values().map(|a| a.name.clone()).collect::<Vec<_>>()}),
+        #[cfg(feature = "unattended")] match call { "set" => { let mut v = json!(self.settings()); for (n, x) in q["set"].as_object().into_iter().flatten() { v[n] = x.clone() } let r = Act::set(&**self, serde_json::from_value(v).unwrap()); return json!({"ok": r.ok, "message": r.message}) } "update" => { crate::updates::install(q["version"].as_str().unwrap_or("").into()); return json!({"ok": true}) } "agents" => return json!({"agents": self.core().book.agents.values().map(|a| a.name.clone()).collect::<Vec<_>>()}),
             "notices" => return json!({"notices": notices::list(), "earlier": notices::earlier()}), "press" => { let n = notices::list().into_iter().find(|n| q["key"].as_str().is_some_and(|k| n.key.starts_with(k))); return json!(n.map(|n| notices::answer(n.id, n.seq, q["what"].as_str().unwrap_or(""))).is_some()) }
             "report" => { let r = crate::feedback::act(serde_json::from_value(q["ask"].clone()).unwrap(), now()); return json!({"ok": r.ok, "message": r.message}) } _ => {} }
         let Some(table) = family::table() else { return json!({"answer": "none", "ok": false, "status": "failed", "message": "TheGuard can't see who is calling."}) }; let t = now();
@@ -290,13 +290,14 @@ impl Guard {
             "send_feedback" | "feedback_status" => { let (who, total) = { let c = self.core(); (c.book.agents.get(&k).map_or(name, |a| a.name.clone()), c.book.mem.total) }; crate::feedback::received(q, &who, total, t) }
             "claim" => { let uses = match &q["uses"] { Value::Array(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
                 let mut bid = n("bid").min(100) as u32;
-                let advice = if self.core().set.share_advice && q["provider"].is_string() { crate::budgets::advice(q, bid, t) } else { Value::Null };
+                let files = crate::files::read(&q["files"]); let work = n("mb") > 0 || files.is_empty();      // files alone spend nothing
+                let advice = if work && self.core().set.share_advice && q["provider"].is_string() { crate::budgets::advice(q, bid, t) } else { Value::Null };
                 if q["preview"] == true { return json!({"answer":"preview","advice":advice}) }
                 if self.core().set.adjust_bids && !advice.is_null() {
                     if advice["status"] == "defer" { return json!({"answer":"defer","advice":advice}) }
                     bid = advice["suggested_bid"].as_u64().unwrap_or(bid as u64) as u32;
                 }
-                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid, why: q["why"].as_str().unwrap_or("").into(), files: crate::files::read(&q["files"]) }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let mut r = c.book.claim(k, &a, t); if !advice.is_null() { r["advice"] = advice } if !ran && r["answer"] == "go" { c.begin(k) } r }
+                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid, why: q["why"].as_str().unwrap_or("").into(), files, session: if q["session"] == true { pid } else { 0 } }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let mut r = c.book.claim(k, &a, t); if !advice.is_null() { r["advice"] = advice } if !ran && r["answer"] == "go" { c.begin(k) } r }
             "renew" => { let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.renew(k, id, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
             "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.finish(k, id, t, q["outcome"].as_str()); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
                 for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} released its claim and let {app} go.")); self.freed(&app, &format!("{n} is done with the memory it needed.")) } } r }

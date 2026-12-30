@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.6.2, unreleased
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.
 - Claude Code sessions show again when they wait for approval, fail or finish. Since Claude Code 2.1.345, TheGuard took each of those reports for a context reading, so a working session could look stuck.
@@ -11,6 +11,12 @@
 - The voice stays quiet while your camera or microphone is in use, and ends its sentence and stops when you pause or resume something.
 - Strings on Mac sound like a harp, or like nylon or steel guitar strings: choose in Settings, Sound and movement. Every line in a view has its own note, a harder pull is brighter, and a sweep no longer repeats one note on a fixed beat.
 - Touched strings stay quiet while an alert or a voice is playing.
+- Agents can claim files without claiming memory. The answer is go at once, and anyone else on the same files is warned.
+- Two sessions of one app on the same files are now warned about each other, when each has its own MCP connection.
+- `--claim`, `--renew`, `--release` and `--turns` work on Windows and Linux as they do on Mac. A long command waits for room, keeps its claim and gives it back.
+- Installing an update on Linux also updates the agent scripts beside the program. This starts with updates made from 0.6.2.
+- Agents can reach TheGuard again right after an update on Windows. Before, the new version could start while the old one still held the connection, and agents were told it was not running.
+- Agents → Workload can check this computer for what slows agents down: battery power, limits, low disk space, a virtual machine or a proxy. It runs only when you ask. Nothing is saved or sent, and nothing that identifies you or the computer is read.
 
 ## 0.6.1, December 30, 2026
 

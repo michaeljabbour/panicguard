@@ -23,15 +23,17 @@ struct WorkloadView: View {
     @State private var looked = false
     @State private var seen = false
     @StateObject private var disk = DiskUse()
+    @State private var checked: (at: Date, rows: [Conditions.Row])?
+    @State private var checking = false
     @Environment(\.palette) private var p
 
-    init(watch: Watch) { self.watch = watch; if watch.demo { _now = State(initialValue: .sample); _looked = State(initialValue: true) } }
+    init(watch: Watch) { self.watch = watch; if watch.demo { _now = State(initialValue: .sample); _looked = State(initialValue: true); _checked = State(initialValue: (Date(), Conditions.sample.rows)) } }
 
     var body: some View {
         ScrollView {
             HStack(alignment: .top, spacing: 32) {
                 VStack(alignment: .leading, spacing: 18) { workers; Divider(); shared; Divider(); servers }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space; Divider(); computer }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 40).padding(.vertical, 20)
         }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
             guard !watch.demo else { return }
@@ -107,6 +109,19 @@ struct WorkloadView: View {
         }
         if let at = disk.at { quiet("Measured \(when(at)). TheGuard never deletes any of it.") }
     }
+    @ViewBuilder private var computer: some View {
+        HStack { Text("This computer").partHeading(); Spacer(); Button(checking ? "Checking…" : checked == nil ? "Check" : "Check again") { check() }.buttonStyle(PillButton()).disabled(checking || watch.demo) }
+        if let c = checked {
+            ForEach(c.rows) { r in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack { Text(r.name).fontWeight(r.matters ? .medium : .regular); Spacer(minLength: 8); Text(r.is).foregroundStyle(p.quiet).monospacedDigit() }
+                    if !r.why.isEmpty { Text(r.why).font(.system(size: 12)).foregroundStyle(r.matters ? p.heavy : p.quiet).fixedSize(horizontal: false, vertical: true) }
+                }.accessibilityElement(children: .combine)
+            }
+            quiet("Checked \(when(c.at)). It is forgotten when you close this page.")
+        } else { quiet("Looks for what can slow agents or stop them: battery power, limits on processors, low disk space, a virtual machine and a proxy. It runs only when you press the button. Nothing is saved or sent, and nothing that identifies you or this computer is read.") }
+    }
+    private func check() { checking = true; Task { let r = await Task.detached(priority: .utility) { Conditions.look().rows }.value; checked = (Date(), r); checking = false } }
 }
 
 /// The sizes of a few folders, measured when someone asks. Names and sizes are kept, so the next time can say what grew.

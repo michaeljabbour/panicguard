@@ -123,10 +123,15 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Open the waiting session's window with a click on Mac, Windows and Linux, where the desktop allows it.
 - [x] Say emergencies in short sentences, one thing at a time.
 - [x] Make touched strings on Mac sound like a harp, nylon or steel.
+- [x] Let agents claim files without memory, and warn two sessions of one app on the same files.
+- [x] Run a command under a claim on Windows and Linux, as on Mac.
+- [x] Update the Linux agent scripts along with the program.
+- [x] Check a computer on request for what slows agents down, without identifying it.
 
 ## Release and validation work
 
-- [ ] Verify client reload, approval and competing claims across supported clients.
+- [x] Verify reload, approval and competing claims in Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Copilot CLI. `scripts/check-clients.py` repeats this on Linux with the real clients and a stand-in for the model.
+- [ ] Verify the same in Cursor, Antigravity and Amplifier, and on Mac and Windows.
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
 - [x] Offer a Homebrew cask, from [a tap of its own](https://github.com/michaeljabbour/homebrew-tap).

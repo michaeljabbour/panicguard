@@ -50,6 +50,23 @@ final class ClaimTests: XCTestCase {
         XCTAssertNil(edit(aider, "/app", ["src2", "docs/b.md"]).warning); XCTAssertEqual(edit(codex, "/app", ["src/secret.swift"]).overlaps?.count, 1, "its own claims are no surprise")
         _ = a.release(claude, w.claim!, now: now); XCTAssertNil(a.renew(codex, g.claim!, now: now).warning)
     }
+    func testFilesAloneNeedNoMemoryAndNoTurn() {
+        func note(_ x: AgentID, _ paths: String...) -> TurnReply { a.mark(x, paths.map { WorkFile(root: "/app", path: $0) }, now: now) }
+        let spare = a.spareMB; short = true; look(); let g = note(codex, "src"); XCTAssertEqual(g.answer, "go", "even while memory is short"); XCTAssertNil(g.mb); XCTAssertNil(g.warning); short = false; look()
+        XCTAssertEqual(a.spareMB, spare); XCTAssertTrue(a.state().turns.isEmpty); XCTAssertEqual(note(codex, "src").claim, g.claim, "asked twice, noted once")
+        let w = edit(claude, "/app", ["src/a.swift"]); XCTAssertEqual(w.overlaps, [Overlap(agent: "Codex", paths: ["src/a.swift"])]); let r = a.renew(codex, g.claim!, now: now); XCTAssertEqual(r.answer, "go"); XCTAssertEqual(r.overlaps, [Overlap(agent: "Claude Code", paths: ["src"])]); XCTAssertEqual(a.state().overlaps.count, 1)
+        XCTAssertEqual(a.renew(claude, g.claim!, now: now).answer, "stop", "not its claim"); XCTAssertEqual(a.release(codex, g.claim!, now: now).answer, "released"); XCTAssertNil(a.renew(claude, w.claim!, now: now).warning)
+        let n = said.filter { $0.hasPrefix("Codex") }.count, d = note(codex, "docs"); pass(85); XCTAssertEqual(a.renew(codex, d.claim!, now: now).answer, "go"); pass(90); XCTAssertEqual(a.renew(codex, d.claim!, now: now).answer, "stop"); XCTAssertEqual(said.filter { $0.hasPrefix("Codex") }.count, n, "it ends without a word"); XCTAssertFalse(a.state().signals.contains { $0.agent == "Codex" })
+        for i in 0..<50 { _ = note(codex, "f\(i)") }; XCTAssertEqual(a.parties[1]?.marks.count, Agents.marks)
+    }
+    func testTwoSessionsOfOneAgentAreWarned() {
+        func on(_ s: Int32, _ mb: Int, _ path: String?, uses: [String] = []) -> TurnReply { a.claim(claude, ClaimAsk(mb: mb, uses: uses, files: path.map { [WorkFile(root: "/app", path: $0)] } ?? [], session: s), now: now) }
+        let g = on(11, 100, "src"); XCTAssertNil(on(11, 100, "src/a.swift").warning, "one session is no surprise to itself"); XCTAssertNil(on(0, 100, "src/a.swift").warning, "and nobody guesses")
+        let w = a.mark(claude, [WorkFile(root: "/app", path: "src/b.swift")], session: 12, now: now); XCTAssertEqual(w.overlaps, [Overlap(agent: "Claude Code (another session)", paths: ["src/b.swift"])]); XCTAssertEqual(a.renew(claude, g.claim!, now: now).warning?.contains("Claude Code (another session)."), true)
+        XCTAssertEqual(said.filter { $0 == "Two sessions of Claude Code are working on the same files." }.count, 1); XCTAssertEqual(a.state().overlaps.map(\.agents), [["Claude Code", "Claude Code (another session)"]])
+        // Waiting for the same thing, each still has a claim of its own. Without files there's nothing to keep apart.
+        _ = claim(codex, 40_000); let p = on(11, 30_000, "lib"), r = on(12, 30_000, "lib"); XCTAssertEqual([p.answer, r.answer], ["wait", "wait"]); XCTAssertNotEqual(p.claim, r.claim); XCTAssertNotNil(r.warning); XCTAssertEqual(on(11, 30_000, nil, uses: ["gpu"]).claim, on(12, 30_000, nil, uses: ["gpu"]).claim)
+    }
     func testAgentsInSeparateWorktreesAreLeftAlone() {
         let g = edit(codex, "/app", ["src/a.swift", ""]), w = edit(claude, "/app/.claude/worktrees/fix", ["src/a.swift", ""]); XCTAssertNil(w.warning); XCTAssertNil(w.overlaps); XCTAssertNil(a.renew(codex, g.claim!, now: now).warning); XCTAssertFalse(said.contains { $0.contains("the same files") })
     }
