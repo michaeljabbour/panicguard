@@ -43,6 +43,8 @@ import TheGuardCore
         m.tab = .now; await wait(0.5)
         say("now: opens AI activity", await press("console.activity") && m.tab == .agents && m.agentPage == .health)
         m.tab = .now; await wait(0.5)
+        say("now: opens this computer", await press("console.computer") && m.tab == .computer)
+        m.tab = .now; await wait(0.5)
         // C2, and the action table's rows for a bundle and the record
         let bundle = part("Music"); say("bundle: offers everything without a mouse", bundle.map { Set(["Pause", "Show in Finder", "Never pause it", "Quit it…"]).isSubset(of: offers($0)) } ?? false, "\(bundle?.actions ?? [])")
         say("bundle: a protected one offers no pause", part("Terminal").map { !offers($0).contains("Pause") } ?? false)
@@ -50,7 +52,7 @@ import TheGuardCore
         func key(_ c: Int, _ s: String) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: UInt16(c)) { w.sendEvent(e) } }
         // A made-up Tab only starts the keyboard off in a window that isn't really in front. After that, this is what Tab does.
         var stops = 0; key(48, "\t"); await wait(0.2)
-        while m.follow == nil, m.tab == .now, stops < 24 {
+        while m.follow == nil, m.tab == .now, stops < 28 {
             stops += 1; if !((w.firstResponder as? NSView).map { $0.convert($0.bounds, to: v).maxY < ConsoleView.header } ?? true) { key(36, "\r"); await wait(0.15) }        // the header's own buttons are tried below
             if m.follow == nil { w.selectNextKeyView(nil); await wait(0.1) }
         }

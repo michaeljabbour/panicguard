@@ -37,7 +37,7 @@ fn work(py: &[OsString], exe: &Path, job: &Job, home: Option<&Path>) -> (String,
     let look = || serde_json::from_str::<Vec<Tool>>(call(py, exe, &["--inventory"], home).trim()).ok();
     let said = match job {
         Job::Look => String::new(),
-        Job::Connect(one) => { let mut a = vec!["--apply", "--rule"]; if let Some(n) = one { a.extend(["--client", n.as_str()]) } connected(&call(py, exe, &a, home)) }
+        Job::Connect(one) => { let mut a = vec!["--apply"]; if let Some(n) = one { a.extend(["--client", n.as_str()]) } connected(&call(py, exe, &a, home)) }
         Job::Remove(n) => if call(py, exe, &["--apply", "--remove", "--client", n], home).contains(" \u{b7} Removed") { format!("{n} is no longer connected. Restart it to finish.") } else { format!("{n} was left as it is. Its entry isn\u{2019}t the one TheGuard writes.") },
     };
     (said, look())

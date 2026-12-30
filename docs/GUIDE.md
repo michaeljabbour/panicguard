@@ -56,10 +56,11 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 Open it from the menu, or right-click the icon.
 
 - **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Beside it: who needs you, how full each context is, what is left of the subscription, and who uses the microphone, camera or screen. Click or drag along the time record to go back up to a week. It shows context and sessions under processor, graphics and memory, with waits for approval in their own colour. Replay plays the whole period in ten seconds. Click an app to follow it through time.
+- **Computer.** What about this computer can slow agents or stop them, such as low disk space, a proxy, a wrong clock or an agent made for Intel. Below that, your AI tools, each with a button to connect or disconnect it. Beside them, what the computer is made of and how it is doing. It looks by itself while the console is open, and a line on Now says when something needs a look. [What it leaves alone](PRIVACY.md#this-computer).
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
   - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
-  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, what fills the disk, and what about this computer can slow agents. [How each is found](HEALTH.md#workload).
+  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
@@ -109,7 +110,7 @@ G=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 | `$G --feedback-status` | What came of your reports. Add `--json` for programs |
 | `$G --claim 12000 -- swift test` | Waits for 12 GB of room, runs the command, and gives the room back |
 | `$G --turns` | Which agents have claimed what |
-| `$G --check` | What about this Mac can slow agents, such as battery power and low disk space |
+| `$G --check` | What this Mac is made of, and what about it can slow agents |
 | `$G --console` | Opens the console |
 | `$G --demo all` | Every notice, made up |
 | `$G --drill` | Tries every known way round the agents' rules on throwaway programs |

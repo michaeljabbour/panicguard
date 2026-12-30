@@ -33,8 +33,8 @@ struct AdviceSettings: View {
     var demo = false
     @State private var options = false
     @AppStorage("usageReserve") private var reserve = 10
-    @AppStorage("shareAdvice") private var share = false
-    @AppStorage("adjustBids") private var bids = false
+    @AppStorage("shareAdvice") private var share = true
+    @AppStorage("adjustBids") private var bids = true
     var body: some View {
         DisclosureGroup("Bidding and quota advice", isExpanded: $options) { settings.padding(.top, 8).frame(maxWidth: .infinity, alignment: .leading) }.disabled(demo)
     }

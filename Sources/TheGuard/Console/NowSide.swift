@@ -34,6 +34,7 @@ struct NowSide: View {
             }.padding(.horizontal, 10).padding(.vertical, 4).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, -6).accessibilityElement(children: .contain).accessibilityLabel(AgentNeed.title(needs.count))
         }
         LaunchWarnings(resources: watch.resources, compact: true)
+        ComputerStrip(watch: watch)
         Text("Context").partHeading()
         if rows.isEmpty { Text("No session is reporting.").foregroundStyle(p.quiet); link("Connect your agents", .connections) }
         ForEach(rows.prefix(3)) { SessionLine(row: $0, now: feed.now) }

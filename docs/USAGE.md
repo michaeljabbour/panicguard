@@ -45,7 +45,7 @@ With **Give connected agents quota advice and startup warnings** switched on (**
 
 The default reserve is 10%. Pick a different reserve or select providers that can be suggested as alternatives. TheGuard never moves a job, changes a model, buys credits or enables paid overages. Confirm any switch yourself.
 
-**Adjust bids** is a separate choice. New requests naming a provider at or below the reserve bid half as much. With zero remaining, they receive **defer** without a reservation. A forecast of exhaustion before reset also halves a bid. This applies to participating claims. It cannot intercept arbitrary model calls or stop a provider billing the account.
+**Adjust bids** is a separate choice. Both are on unless you turned them off. On Windows and Linux, installs from before this change keep what their settings file says. New requests naming a provider at or below the reserve bid half as much. With zero remaining, they receive **defer** without a reservation. A forecast of exhaustion before reset also halves a bid. This applies to participating claims. It cannot intercept arbitrary model calls or stop a provider billing the account.
 
 For bids, a reading expires after an hour or at reset, whichever comes first. The screens keep the last reading until its reset and say how old it is. An unknown allowance leaves bids unchanged. Supplying a model group avoids ambiguity when groups have independent quotas.
 
