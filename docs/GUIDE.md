@@ -64,7 +64,7 @@ Open it from the menu, or right-click the icon.
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
   - On Mac, **Setup** has connections and rules. On Windows and Linux, **Signals** and **Rubric** have their own pages.
-- **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. If the Mac crashed more than once, it says whether it was the same problem.
+- **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. The week's line breaks on a day the whole computer went down, and only dips on a day an app crashed. Each such day says what happened, and clicking it shows its reports. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
 ![An earlier moment](pictures/timeline.png)

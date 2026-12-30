@@ -113,7 +113,7 @@ struct ConsoleRecord: View {
             .accessibilityActions { ForEach(mine) { a in Button(a.title) { run(a, here) } } }
     }
     private func mark(_ m: CrashMark) -> some View {
-        Button { model.open(m) } label: { SnapShape().stroke(p.deep, style: StrokeStyle(lineWidth: 1.8, lineCap: .round)).frame(width: 18, height: 12).frame(width: 30, height: 26).background(m.isMac ? p.veryHeavy : p.heavy, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle()) }
+        Button { model.open(m) } label: { CrashShape(broken: m.isMac).stroke(p.deep, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round)).frame(width: 18, height: 12).frame(width: 30, height: 26).background(m.isMac ? p.veryHeavy : p.heavy, in: RoundedRectangle(cornerRadius: 7)).contentShape(Rectangle()) }
             .buttonStyle(MarkButton()).focusable().onKeyPress(.return) { model.open(m); return .handled }.help(m.words).onHover { if $0 { peek = m.date; asked = m.date } }
             .accessibilityLabel(m.words).accessibilityHint("Opens its report").accessibilityIdentifier("console.mark")
             .consoleActs(ConsoleMenu.record(Moment.clock(m.date), agent: ConsoleAsk.first()?.name)) { run($0, m.date) }
@@ -162,10 +162,12 @@ struct SessionList: View {
     }
 }
 private struct MarkButton: ButtonStyle { @Environment(\.isFocused) private var focused; @Environment(\.palette) private var p; func makeBody(configuration c: Configuration) -> some View { c.label.overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(p.ink, lineWidth: focused ? 2 : 0)).opacity(c.isPressed ? 0.6 : 1) } }
-/// A line that has broken, small enough for a button.
-struct SnapShape: Shape {
+/// Small enough for a button: a line that has broken when the Mac went down, and one that only dips when an app did.
+struct CrashShape: Shape {
+    let broken: Bool
     func path(in r: CGRect) -> Path {
         let x = r.width / 18, y = r.height / 12; func q(_ a: Double, _ b: Double) -> CGPoint { CGPoint(x: r.minX + a * x, y: r.minY + b * y) }
-        var p = Path(); p.move(to: q(1, 8)); p.addLine(to: q(4.5, 8)); p.addCurve(to: q(6.5, 4), control1: q(7, 8), control2: q(7.7, 6.2)); p.move(to: q(17, 4.5)); p.addLine(to: q(13.5, 4.5)); p.addCurve(to: q(11.5, 8.5), control1: q(11, 4.5), control2: q(10.3, 6.3)); return p
+        var p = Path(); guard broken else { p.move(to: q(1, 4)); p.addLine(to: q(5, 4)); p.addCurve(to: q(9, 9), control1: q(7, 4), control2: q(7.2, 9)); p.addCurve(to: q(13, 4), control1: q(10.8, 9), control2: q(11, 4)); p.addLine(to: q(17, 4)); return p }
+        p.move(to: q(1, 8)); p.addLine(to: q(4.5, 8)); p.addCurve(to: q(6.5, 4), control1: q(7, 8), control2: q(7.7, 6.2)); p.move(to: q(17, 4.5)); p.addLine(to: q(13.5, 4.5)); p.addCurve(to: q(11.5, 8.5), control1: q(11, 4.5), control2: q(10.3, 6.3)); return p
     }
 }

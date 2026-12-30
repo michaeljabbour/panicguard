@@ -97,6 +97,8 @@ One is open and the rest wait as lines, three at most and then a count. Emergenc
 
 A notice's line says what kind it is: held by felt, moving while something still goes on, broken by a crash, or with a bead when someone is watching.
 
+A line breaks, and its ends curl back, only when the whole computer went down: a system crash, or on Mac a restart nobody asked for. When an app crashes the line dips and holds.
+
 ## Feedback
 
 On Mac, open the form beside the menu so the person can still see what went wrong. An agent may draft a report. Identify its author and leave submission to the person.

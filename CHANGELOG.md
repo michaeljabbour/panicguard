@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+- Crash reports tells app crashes apart from the computer going down. The week's line breaks only when the whole computer crashed. An app crash is a small dip in a line that holds, and the marks on the time record follow the same rule.
+- Each day with a crash says what happened under its name, such as "Mac crashed" or "3 app crashes". Clicking the day, or on Mac the line above it, shows its reports.
+- On Mac, a restart nobody asked for that left no crash report now counts as the Mac going down. Before, it was among the routine notes.
+- On Mac, an app crash is shown on the day it happened, also when macOS files its report again later. On Windows and Linux, an app that crashed on several days is shown on each of them.
+
 ## 0.6.2, December 30, 2026
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.

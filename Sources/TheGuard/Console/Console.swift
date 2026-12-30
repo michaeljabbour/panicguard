@@ -71,8 +71,8 @@ import TheGuardCore
     var routine: [DiagnosticGroup] { DiagnosticGroup.from(shown.filter { !$0.kind.matters }) }
     static let notes = "notes"
     var current: DiagnosticGroup? { picked == Self.notes && !routine.isEmpty ? nil : important.first { $0.id == picked } ?? important.first }
-    /// Days of the week with a crash, 0 for today, and whether the Mac itself crashed.
-    var broken: [Int: Bool] { reports.reduce(into: [:]) { o, d in if d.kind == .macCrash || d.kind == .appCrash { let n = Self.back(Self.time(d)); if (0..<7).contains(n) { o[n] = (o[n] ?? false) || d.kind == .macCrash } } } }
+    /// Days of the week with a crash, 0 for today, and what crashed.
+    var crashDays: [Int: CrashDay] { CrashDay.week(reports.filter { $0.kind.crashed }.map { ($0.kind, Self.back(Self.time($0))) }) }
     nonisolated static func back(_ d: Date) -> Int { let c = Calendar.current; return c.dateComponents([.day], from: c.startOfDay(for: d), to: c.startOfDay(for: Date())).day ?? 0 }
     nonisolated static func time(_ d: Diagnostic) -> Date { d.kind == .macCrash ? times.of(d) : d.date }
     /// The file is written after the restart, so the time is inside it. Read once.

@@ -42,7 +42,12 @@ pub struct AppView {
 }
 #[derive(Clone, Debug, PartialEq)] pub struct Using { pub app: String, pub uses: String, pub ai: bool }
 #[derive(Clone, Debug, PartialEq)] pub struct Used { pub app: String, pub uses: String, pub ai: bool, pub count: u64, pub last: u64 }
-#[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String }
+#[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String, /** Each time it happened, newest first, with its own report. */ pub each: Vec<Seen> }
+#[derive(Clone, Debug, PartialEq)] pub struct Seen { pub at: u64, pub file: String }
+impl Report {
+    /// Only the times that fit, as a report of its own. None when it never did.
+    pub fn only(&self, fits: impl Fn(u64) -> bool) -> Option<Report> { let each: Vec<Seen> = self.each.iter().filter(|s| fits(s.at)).cloned().collect(); let s = each.first()?.clone(); Some(Report { times: each.len() as u64, latest: s.at, file: s.file, each, ..self.clone() }) }
+}
 /// Asking one provider for its limits. `said` is how the last time went, empty when it hasn't been asked since TheGuard started.
 #[derive(Clone, Debug, Default, PartialEq)] pub struct Check { pub provider: String, pub busy: bool, pub failed: bool, pub said: String }
 /// One line of the record, with the same short keys as on the Mac.

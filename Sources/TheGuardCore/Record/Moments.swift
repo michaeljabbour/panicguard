@@ -94,15 +94,15 @@ public struct Moment: Equatable, Sendable {
 /// Crashes close together on the record share a mark.
 public struct CrashMark: Identifiable, Equatable, Sendable {
     public var id: String { group }
-    public var date: Date, count: Int, name: String, isMac: Bool, group: DiagnosticGroup.ID
-    public var words: String { (isMac ? "Your Mac crashed" : count > 1 ? "\(count) app crashes" : "\(name) crashed") + ", " + Moment.clock(date) }
+    public var date: Date, count: Int, name: String, isMac: Bool, group: DiagnosticGroup.ID, sudden = false
+    public var words: String { (sudden ? "Your Mac restarted without warning" : isMac ? "Your Mac crashed" : count > 1 ? "\(count) app crashes" : "\(name) crashed") + ", " + Moment.clock(date) }
     public static func on(_ all: [(Diagnostic, Date)], _ range: ClosedRange<Date>, apart: Double) -> [CrashMark] {
         var out: [CrashMark] = []
-        for (d, t) in all.filter({ ($0.0.kind == .macCrash || $0.0.kind == .appCrash) && range.contains($0.1) }).sorted(by: { $0.1 < $1.1 }) {
+        for (d, t) in all.filter({ $0.0.kind.crashed && range.contains($0.1) }).sorted(by: { $0.1 < $1.1 }) {
             let g = DiagnosticGroup(all: [d]).id
             if let l = out.last, t.timeIntervalSince(l.date) < apart {
-                out[out.count - 1].count += 1; if d.kind == .macCrash || !l.isMac { out[out.count - 1].name = d.name; out[out.count - 1].group = g; out[out.count - 1].isMac = d.kind == .macCrash }
-            } else { out.append(CrashMark(date: t, count: 1, name: d.name, isMac: d.kind == .macCrash, group: g)) }
+                out[out.count - 1].count += 1; if d.kind == .macCrash || !l.isMac || (d.kind.wholeMac && l.sudden) { out[out.count - 1].name = d.name; out[out.count - 1].group = g; out[out.count - 1].isMac = d.kind.wholeMac; out[out.count - 1].sudden = d.kind == .suddenRestart }
+            } else { out.append(CrashMark(date: t, count: 1, name: d.name, isMac: d.kind.wholeMac, group: g, sudden: d.kind == .suddenRestart)) }
         }
         return out
     }

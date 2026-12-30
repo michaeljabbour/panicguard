@@ -193,19 +193,27 @@ pub fn stroke(p: &Painter, pts: Vec<Pos2>, w: f32, c: Color32) {
     if w > 2.0 { for q in [pts.first(), pts.last()].into_iter().flatten() { p.circle_filled(*q, w / 2.0, c); } }
     p.add(Shape::line(pts, Stroke::new(w, c)));
 }
-/// A line that broke: two ends spring back and curl. `age` is seconds since; the curl has settled by three. `parts` is where it broke, each 0 to 1.
-pub fn snap(p: &Painter, r: Rect, parts: &[f32], age: f32, w: f32, c: Color32) {
-    let (k, wob) = ((age * 5.0).min(1.0), (-age * 1.9).exp() * (age * 17.0).sin()); let mut from = r.left(); let y = r.center().y;
-    for (i, x) in parts.iter().map(|x| r.left() + x * r.width()).chain([r.right()]).enumerate() {
-        let (curl_left, curl_right) = (i > 0, i < parts.len()); let mid = if curl_left && curl_right { (from + x) / 2.0 } else if curl_right { from } else { x };
-        for (go, dir) in [(curl_right, 1.0f32), (curl_left, -1.0)] { if !go { continue }
-            let len = (if dir > 0.0 { x - mid } else { mid - from } - 3.0).max(1.0); let tail = (len * 0.8).min(120.0); let (mut q, mut pts) = (pos2(mid, y), vec![pos2(mid, y)]);
-            let mut was = 0.0; for j in 1..=90 { let d = if j <= 20 { (len - tail) * j as f32 / 20.0 } else { len - tail + tail * (j - 20) as f32 / 70.0 }; let u = ((d - (len - tail)) / tail).max(0.0); let th = u * u * (4.6 + wob * 3.0) * k + wob * 0.12 * (std::f32::consts::PI * d / len).sin(); q += vec2(dir * th.cos(), dir * th.sin()) * (d - was); was = d; pts.push(q); }      // most of the points go to the curl
-            p.add(Shape::line(pts, Stroke::new(w, c)));
+/// What a day did to the week's line.
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Day { Fine, App, Whole }
+/// The week as one line. It breaks, and the ends curl back, only on a day the whole computer went down. An app crash is a dip in a line that holds. `age` is seconds since; all has settled by three.
+pub fn week(p: &Painter, r: Rect, days: &[Day], age: f32, w: f32, steady: Color32, broken: Color32) {
+    let (k, swing) = ((age * 5.0).min(1.0), (-age * 1.9).exp() * (age * 17.0).sin()); let (y, col) = (r.center().y, r.width() / days.len().max(1) as f32); let mut line = vec![];
+    for (i, d) in days.iter().enumerate() {
+        let (x, mid) = (r.left() + i as f32 * col, r.left() + (i as f32 + 0.5) * col);
+        if *d == Day::Whole {
+            if line.len() > 1 { p.add(Shape::line(std::mem::take(&mut line), Stroke::new(w, steady))); } line.clear();
+            for (from, dir) in [(x, 1.0f32), (x + col, -1.0)] {
+                let len = (col / 2.0 - 3.0).max(1.0); let tail = (len * 0.8).min(120.0); let (mut q, mut pts) = (pos2(from, y), vec![pos2(from, y)]);
+                let mut was = 0.0; for j in 1..=90 { let d = if j <= 20 { (len - tail) * j as f32 / 20.0 } else { len - tail + tail * (j - 20) as f32 / 70.0 }; let u = ((d - (len - tail)) / tail).max(0.0); let th = u * u * (4.6 + swing * 3.0) * k + swing * 0.12 * (std::f32::consts::PI * d / len).sin(); q += vec2(dir * th.cos(), dir * th.sin()) * (d - was); was = d; pts.push(q); }      // most of the points go to the curl
+                p.add(Shape::line(pts, Stroke::new(w, broken)));
+            }
+            continue
         }
-        if !curl_left && !curl_right { p.line_segment([pos2(from, y), pos2(x, y)], Stroke::new(w, c)); }
-        from = x;
+        if line.is_empty() { line.push(pos2(x, y)) }
+        if *d == Day::App { let deep = 11.0 * (k + swing * 0.6); for j in -20..=20 { let u = j as f32 / 20.0; line.push(pos2(mid + u * 20.0, y + deep * (u * std::f32::consts::FRAC_PI_2).cos().powi(2))) } }
+        line.push(pos2(x + col, y));
     }
+    if line.len() > 1 { p.add(Shape::line(line, Stroke::new(w, steady))); }
 }
 
 /// The same answer worked out the obvious way, to check against.
