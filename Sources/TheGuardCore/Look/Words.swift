@@ -48,15 +48,15 @@ public enum Words {
         return Message("Your Mac is almost out of memory",
             who + (automatic ? "I couldn't safely pause anything, so save your work and quit something now." : "Save your work and quit something now."))
     }
-    public static func blame(_ n: String) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. Save your work, then quit it or what it's running.") }
+    public static func blame(_ n: String, inside: String? = nil) -> Message { Message("Your Mac is almost out of memory", "\(n) is the cause, and pausing it isn't safe. \(inside.map { $0 + " " } ?? "")Save your work, then quit it or what it's running.") }
     public static let recordLost = Message("Something may still be paused", "TheGuard's record of paused apps was damaged. If an app isn't responding, force quit it and open it again.")
-    public static func low(_ top: Usage?) -> Message {
+    public static func low(_ top: Usage?, inside: String? = nil) -> Message {
         guard let t = top else { return Message("Memory is getting low", "Quit an app you aren't using.") }
-        return Message("\(t.name) is using a lot of memory", "It has \(size(t.memory)), and your Mac is running low. Quit it if you don't need it.")
+        return Message("\(t.name) is using a lot of memory", "It has \(size(t.memory)), and your Mac is running low. \(inside.map { $0 + " " } ?? "")Quit it if you don't need it.")
     }
-    public static func runningOut(_ grower: Usage?, seconds: Int) -> Message {
+    public static func runningOut(_ grower: Usage?, seconds: Int, inside: String? = nil) -> Message {
         guard let g = grower else { return Message("Memory is filling up fast", "At this rate it runs out in \(duration(seconds)). Save your work.") }
-        return Message("\(g.name) is filling up memory fast", "At this rate it runs out in \(duration(seconds)). Save your work, then stop what \(g.name) is doing.")
+        return Message("\(g.name) is filling up memory fast", "At this rate it runs out in \(duration(seconds)). \(inside.map { $0 + " " } ?? "")Save your work, then stop what \(g.name) is doing.")
     }
     /// Text from another program, made safe to show: one line, short, and unable to close its own quotation marks or reverse the text around it.
     public static func clean(_ s: String, _ limit: Int = 140) -> String {

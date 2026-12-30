@@ -1,5 +1,13 @@
 # Changes
 
+## Unreleased
+
+- See inside Docker. **Agents → Workload** lists each running container with its memory, how busy it is, its own limit, and the agent session whose folder it was set up in. It points out a container that keeps restarting, fails its health check or is close to its limit. OrbStack, Colima and Rancher Desktop work too on Mac.
+- Docker's virtual machine counts as Docker on Mac. Before, its memory was listed as a part of macOS, so Docker looked small. The Workload page says how much more the machine holds than its containers use.
+- When Docker is why memory runs low, the notice names the container that uses the most.
+- **Disk use** includes Docker images, build cache, volumes and stopped containers, Colima and Lima machines, and Ollama and LM Studio models. It says how much no container uses. TheGuard never deletes any of it.
+- `--containers` prints the same list, and `--json` with it does so for programs.
+
 ## 0.6.2, December 30, 2026
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.

@@ -87,9 +87,15 @@ public enum Processes {
             // Only one's own can be paused, and only their start can be read without privilege.
             out[pid] = Proc(pid: pid, ppid: Int32(b.pbsi_ppid), uid: b.pbsi_uid, path: String(cString: buf), memory: footprint(pid), start: b.pbsi_uid == getuid() ? startTime(pid) : 0)
         }
+        // A virtual machine is started by macOS for an app, so by its parent it would be nobody's.
+        for (pid, p) in out where p.ppid == 1 && p.path.hasSuffix(machine) { if let r = responsible?(pid), r > 1, r != pid, out[r] != nil { out[pid]!.ppid = r } }
         if cpu { addPS(&out) }
         return out
     }
+
+    static let machine = "/com.apple.Virtualization.VirtualMachine"
+    /// The app macOS itself holds responsible for a process. It is what the privacy settings go by, but isn't in the public headers, so it may be missing.
+    static let responsible: (@convention(c) (pid_t) -> pid_t)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (pid_t) -> pid_t).self) }
 
     static func footprint(_ pid: Int32) -> UInt64 {
         var r = rusage_info_v4()

@@ -109,6 +109,7 @@ G=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 | `$G --feedback-status` | What came of your reports. Add `--json` for programs |
 | `$G --claim 12000 -- swift test` | Waits for 12 GB of room, runs the command, and gives the room back |
 | `$G --turns` | Which agents have claimed what |
+| `$G --containers` | What runs in Docker, and how much memory each container uses |
 | `$G --check` | What about this Mac can slow agents, such as battery power and low disk space |
 | `$G --console` | Opens the console |
 | `$G --demo all` | Every notice, made up |

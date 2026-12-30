@@ -1,6 +1,6 @@
 //! The windows on Windows and Linux: the panel by the clock, the console, and the first run. Each window is a program of its own,
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
-mod agents; mod console; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; mod work; pub mod window; pub mod wire;
+mod agents; mod console; mod containers; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; mod work; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
 #[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
