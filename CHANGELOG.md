@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Agents that are connected while TheGuard updates keep working. Before, they couldn't claim memory until they were restarted.
+- Claude Code sessions show again when they wait for approval, fail or finish. Since Claude Code 2.1.345, TheGuard took each of those reports for a context reading, so a working session could look stuck.
 
 ## 0.6.1, December 30, 2026
 
