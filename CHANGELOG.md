@@ -1,5 +1,10 @@
 # Changes
 
+## Unreleased
+
+- Pick a moment from the last week in the console and see what each reporting agent session was doing then, with its tokens and memory. This works on Mac, Windows and Linux.
+- Session history stays on this computer in at most 10 MB, without prompts. All records now fit in 110 MB, up from 100 MB.
+
 ## 0.5.4, December 28, 2026
 
 - Switch between Small and Large on Mac to keep AI pressure beside the app list. Open Agents → Connections to compare registered clients with live MCP sessions and tool access.

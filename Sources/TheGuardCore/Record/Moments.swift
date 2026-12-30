@@ -68,8 +68,11 @@ public struct Moment: Equatable, Sendable {
         guard let s = [lo - 1, lo].filter({ named.indices.contains($0) }).map({ named[$0] }).min(by: { abs(Double($0.t) - x) < abs(Double($1.t) - x) }), abs(Double(s.t) - x) <= within else { return nil }
         return Moment(date: t, cpu: s.c, gpu: s.g, usedMB: s.u ?? s.m * totalMB / 100, totalMB: totalMB, apps: s.a ?? [:])
     }
-    /// "8:01 AM", or "Sat 8:01 AM" on another day.
-    public static func clock(_ d: Date, now: Date = Date()) -> String { d.formatted(Calendar.current.isDate(d, inSameDayAs: now) ? .dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute()) }
+    /// "8:01 AM", "Sat 8:01 AM" on another day, or "Dec 22, 8:01 AM" once the name of the day could mean two of them.
+    public static func clock(_ d: Date, now: Date = Date()) -> String {
+        let c = Calendar.current; if let n = c.dateComponents([.day], from: c.startOfDay(for: d), to: c.startOfDay(for: now)).day, n > 6 { return d.formatted(.dateTime.month(.abbreviated).day().hour().minute()) }
+        return d.formatted(Calendar.current.isDate(d, inSameDayAs: now) ? .dateTime.hour().minute() : .dateTime.weekday(.abbreviated).hour().minute())
+    }
     public var text: String {
         "\(Moment.clock(date)): CPU \(cpu)%, GPU \(gpu)%, memory \(memory)%." + (apps.isEmpty ? "" : " Biggest: " + apps.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map { "\($0.key) \(Words.size(UInt64($0.value) << 20))" }.joined(separator: ", ") + ".")
     }

@@ -94,11 +94,11 @@ import TheGuardCore
         await press("Close feedback"); say("feedback: closes", !desk.showing && part("feedback") == nil)
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await wait(2); var a = cpu(); await wait(5); print(String(format: "      open, with every line moving: %.1f%% of one core", (cpu() - a) / 5 * 100))
-        // Three days of the record, read while the window goes on answering.
+        // A week of the record, read while the window goes on answering.
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("theguard-check-\(getpid())"), now = Date(), who = ConsoleStudio.apps.map { Usage(name: $0.0, bundlePath: nil, memory: UInt64($0.2 * 1_073_741_824)) }
-        let wrote = await Task.detached { let r = Recorder(folder: big); for i in 0..<51_840 { r.add(Sample(Reading(time: now.addingTimeInterval(Double(i - 51_840) * 5), cpu: Double(i % 90), usedBytes: 18 << 30), apps: i % 12 == 0 ? who : nil)) }; r.flush(); return true }.value
-        let q = ConsoleModel(folder: big); var last = Date(), worst = 0.0; q.period = .three; while wrote, q.named.isEmpty || !q.loaded, Date().timeIntervalSince(now) < 40 { await wait(0.005); worst = max(worst, Date().timeIntervalSince(last)); last = Date() }
-        try? FileManager.default.removeItem(at: big); say(String(format: "three days load, and the window never waits more than %.0f ms", worst * 1000), q.named.count > 4000 && q.points.count > 400 && worst < 0.1, "\(q.named.count) \(q.points.count)")
+        let wrote = await Task.detached { let r = Recorder(folder: big); for i in 0..<120_960 { r.add(Sample(Reading(time: now.addingTimeInterval(Double(i - 120_960) * 5), cpu: Double(i % 90), usedBytes: 18 << 30), apps: i % 12 == 0 ? who : nil)) }; r.flush(); return true }.value
+        let q = ConsoleModel(folder: big); var last = Date(), worst = 0.0; q.period = .week; while wrote, q.named.isEmpty || !q.loaded, Date().timeIntervalSince(now) < 40 { await wait(0.005); worst = max(worst, Date().timeIntervalSince(last)); last = Date() }
+        try? FileManager.default.removeItem(at: big); say(String(format: "a week loads, and the window never waits more than %.0f ms", worst * 1000), q.named.count > 4000 && q.points.count > 400 && worst < 0.1, "\(q.named.count) \(q.points.count)")
         w.saysKey = false; w.orderOut(nil); await wait(1); a = cpu(); await wait(4); let u = (cpu() - a) / 4 * 100; say(String(format: "hidden, it uses %.2f%% of a core", u), u < 1); w.close(); await wait(0.3); say("closed means gone", app.console == nil && app.model == nil)
         _ = watch; print(bad == 0 ? "The console works." : "\(bad) problem(s)."); exit(bad == 0 ? 0 : 1)
     }

@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TheGuardCore
 
-/// How much is left, what holds the rest, who is watching, and any moment of the last three days.
+/// How much is left, what holds the rest, who is watching, and any moment of the last week.
 struct ConsoleNow: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch

@@ -1,11 +1,12 @@
 //! The console: how much is free, every quarter gigabyte as a line, the record of the last days, and what crashed.
+use crate::sessions::{self, Moment, Note};
 use super::{finish::{self, clock, light, medium, regular, size}, lines::{self, Felt, Line}, panel::load, *};
 
 #[derive(Default)]
-pub struct State { pub tab: Option<Tab>, pub period: usize, pub at: Option<u64>, pub playing: Option<(f64, u64)>, pub follow: Option<String>, pub report: usize, pub raw: bool, pub day: Option<usize>, pub snapped: Option<f64>, rec: Option<Rec> }
+pub struct State { pub tab: Option<Tab>, pub period: usize, pub at: Option<u64>, pub playing: Option<(f64, u64)>, pub follow: Option<String>, pub report: usize, pub raw: bool, pub day: Option<usize>, pub snapped: Option<f64>, rec: Option<Rec>, /** Whether the sessions of the moment looked at are shown. */ pub sessions: bool, kept: Option<((usize, u64), Vec<Moment>)> }
 /// The chosen period in 251 steps, worked out once for each new reading.
 struct Rec { key: (usize, u64), from: u64, to: u64, c: Vec<f32>, g: Vec<f32>, m: Vec<f32>, all: Vec<Sample> }
-const SPAN: [u64; 3] = [3600, 86_400, 3 * 86_400];
+const SPAN: [u64; 4] = [3600, 86_400, 3 * 86_400, 7 * 86_400];
 const STEPS: usize = 251;
 pub const LINES: usize = 256;
 /// One app's share of the lines.
@@ -23,7 +24,7 @@ impl Ui {
     fn span(&self) -> (u64, u64) { (self.v.time.saturating_sub(SPAN[self.console.period]), self.v.time) }
     fn record(&mut self) {
         let (from, to) = self.span(); let key = (self.console.period, if self.console.period == 0 { to } else { to / 300 }); if self.console.rec.as_ref().is_some_and(|r| r.key == key) { return }
-        let all: Vec<Sample> = if self.console.period == 2 { self.act.history(from, to) } else { self.v.history.iter().filter(|s| s.t >= from).cloned().collect() }; let (mut c, mut g, mut m) = (vec![f32::NAN; STEPS], vec![f32::NAN; STEPS], vec![f32::NAN; STEPS]);
+        let all: Vec<Sample> = if self.console.period >= 2 { self.act.history(from, to) } else { self.v.history.iter().filter(|s| s.t >= from).cloned().collect() }; let (mut c, mut g, mut m) = (vec![f32::NAN; STEPS], vec![f32::NAN; STEPS], vec![f32::NAN; STEPS]);
         for s in &all { let i = ((s.t - from) as f64 / (to - from).max(1) as f64 * (STEPS - 1) as f64).round() as usize; let i = i.min(STEPS - 1); for (v, x) in [(&mut c, s.c), (&mut g, s.g), (&mut m, s.m)] { v[i] = if v[i].is_nan() { x as f32 } else { v[i].max(x as f32) } } }
         for v in [&mut c, &mut g, &mut m] { let gap = (STEPS / 40).max(180 * STEPS / SPAN[self.console.period] as usize + 1); let mut last: Option<usize> = None; for i in 0..STEPS { if v[i].is_nan() { continue } if let Some(l) = last { if i - l <= gap { for j in l + 1..i { v[j] = v[l] } } } last = Some(i) } }      // short gaps are the time between readings; long ones mean it wasn't running
         self.console.rec = Some(Rec { key, from, to, c, g, m, all });
@@ -42,7 +43,7 @@ impl Ui {
     pub fn replay(&mut self, from: Option<u64>) {
         if from.is_none() && self.console.playing.take().is_some() { return } let (a, _) = self.span(); let from = from.or(self.console.at).unwrap_or(a); self.console.at = Some(from); self.console.playing = if self.still { None } else { Some((self.now, from)) };
     }
-    fn when(&self, t: u64) -> String { let (d, today) = (finish::day(t), finish::day(self.v.time)); if d == today { clock(t, self.os) } else { format!("{} {}", finish::weekday(d), clock(t, self.os)) } }
+    fn when(&self, t: u64) -> String { let (d, today) = (finish::day(t), finish::day(self.v.time)); if d == today { clock(t, self.os) } else if today - d > 6 { format!("{} {}", crate::keep::date((t as i64 + finish::offset(t)) as u64), clock(t, self.os)) } else { format!("{} {}", finish::weekday(d), clock(t, self.os)) } }
 
     pub fn console(&mut self, ui: &mut Egui, first: Tab) {
         let ctx = ui.ctx().clone(); let all = ui.max_rect(); let c = self.c; let p = ui.painter().clone(); let tab = *self.console.tab.get_or_insert(first);
@@ -124,12 +125,13 @@ impl Ui {
 
     fn time(&mut self, ui: &mut Egui, r: Rect) {
         let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); p.rect_filled(r, 0.0, c.deep); let mid = r.top() + 25.0; let mut x = r.left() + 14.0; let Some(rec) = self.console.rec.take() else { return }; let (from, to) = (rec.from, rec.to);
-        for (i, n) in ["Hour", "Day", "3 days"].iter().enumerate() { let w = width(&p, n, medium(13.0)) + 20.0; let b = Rect::from_min_size(pos2(x, mid - 14.0), vec2(w, 28.0)); let on = self.console.period == i; if on { p.rect_filled(b, 7.0, c.wash); } if self.hit(ui, b, ("period", n), n, Role::RadioButton, Some(on), !on).clicked() { self.console.period = i; self.console.at = None; self.console.playing = None; ctx.request_repaint() } p.text(b.center(), Align2::CENTER_CENTER, n, medium(13.0), if on { c.ink } else { c.quiet }); x += w + 2.0 }
+        for (i, n) in ["Hour", "Day", "3 days", "Week"].iter().enumerate() { let w = width(&p, n, medium(13.0)) + 20.0; let b = Rect::from_min_size(pos2(x, mid - 14.0), vec2(w, 28.0)); let on = self.console.period == i; if on { p.rect_filled(b, 7.0, c.wash); } if self.hit(ui, b, ("period", n), n, Role::RadioButton, Some(on), !on).clicked() { self.console.period = i; self.console.at = None; self.console.playing = None; ctx.request_repaint() } p.text(b.center(), Align2::CENTER_CENTER, n, medium(13.0), if on { c.ink } else { c.quiet }); x += w + 2.0 }
         let word = if self.console.playing.is_some() { "Stop" } else { "Replay" }; let b = Rect::from_min_size(pos2(x + 8.0, mid - 14.0), vec2(width(&p, "Replay", medium(13.0)) + 37.0, 28.0)); if self.hit(ui, b, "replay", word, Role::Button, None, true).clicked() { self.replay(None); ctx.request_repaint() } let m = pos2(b.left() + 15.0, mid); if word == "Stop" { p.rect_filled(Rect::from_center_size(m, vec2(7.0, 7.0)), 0.5, c.ink); } else { play(&p, m, c.ink) } p.text(pos2(m.x + 12.0, mid), Align2::LEFT_CENTER, word, medium(13.0), c.ink);
+        if let Some(t) = self.console.at { let n = self.sessions_at(t).len(); let words = finish::count(n, "session", "sessions"); if self.sized(ui, pos2(b.right() + 8.0, mid - 14.0), false, 28.0, &words, if self.console.sessions { Look::Full } else { Look::Edge }).clicked() { self.console.sessions = !self.console.sessions; ctx.request_repaint() } if self.console.sessions { self.sessions_card(ui, pos2(b.right() + 8.0, r.top() - 8.0), t) } }
 
         let g = Rect::from_min_max(pos2(r.left() + 96.0, r.top() + 46.0), pos2(r.right() - 24.0, r.bottom() - 4.0)); let sx = |t: u64| g.left() + (t.saturating_sub(from)) as f32 / (to - from).max(1) as f32 * g.width();
         for (n, y) in [("CPU", 79.5), ("GPU", 145.5), ("Memory", 193.5), ("Mic", 219.5)] { p.text(pos2(r.left() + 24.0, r.top() + y), Align2::LEFT_CENTER, n, regular(12.5), c.quiet); }
-        let gap = [900u64, 4 * 3600, 86_400][self.console.period]; let off = finish::offset(to); let mut t = ((from as i64 + off) as u64).div_ceil(gap) * gap; while (t as i64 - off) < to as i64 { let u = (t as i64 - off) as u64; t += gap; let x = sx(u); if x > g.right() - 60.0 || x < g.left() + 4.0 { continue } p.line_segment([pos2(x, g.top() + 6.0), pos2(x, g.top() + 184.0)], Stroke::new(1.0, c.edge)); p.text(pos2(x + 6.0, g.top() + 197.0), Align2::LEFT_CENTER, if self.console.period == 2 { finish::weekday(finish::day(u)).to_string() } else { clock(u, self.os) }, regular(11.5), c.quiet); }
+        let gap = [900u64, 4 * 3600, 86_400, 86_400][self.console.period]; let off = finish::offset(to); let mut t = ((from as i64 + off) as u64).div_ceil(gap) * gap; while (t as i64 - off) < to as i64 { let u = (t as i64 - off) as u64; t += gap; let x = sx(u); if x > g.right() - 60.0 || x < g.left() + 4.0 { continue } p.line_segment([pos2(x, g.top() + 6.0), pos2(x, g.top() + 184.0)], Stroke::new(1.0, c.edge)); p.text(pos2(x + 6.0, g.top() + 197.0), Align2::LEFT_CENTER, if self.console.period >= 2 { finish::weekday(finish::day(u)).to_string() } else { clock(u, self.os) }, regular(11.5), c.quiet); }
         for (v, y, h, w) in [(&rec.c, 8.0, 54.0, 1.3), (&rec.g, 72.0, 54.0, 1.3), (&rec.m, 136.0, 24.0, 2.2)] {
             let base = g.top() + y + h; let pt = |i: usize| pos2(g.left() + i as f32 / (STEPS - 1) as f32 * g.width(), base - v[i].min(100.0) / 100.0 * h); let mut i = 0;
             while i < STEPS { if v[i].is_nan() { i += 1; continue } let a = i; while i < STEPS && !v[i].is_nan() { i += 1 } let pts: Vec<Pos2> = (a..i).map(pt).collect(); let mut fill = egui::Mesh::default(); for q in &pts { let n = fill.vertices.len() as u32; fill.colored_vertex(*q, c.wash); fill.colored_vertex(pos2(q.x, base), c.wash); if n > 0 { fill.add_triangle(n - 2, n - 1, n); fill.add_triangle(n - 1, n, n + 1); } } p.add(fill); if pts.len() > 1 { p.add(Shape::line(pts, Stroke::new(w, c.strong))); } }
@@ -151,6 +153,28 @@ impl Ui {
 
         self.console.rec = Some(rec); let (word, cpu, gpu, mem) = match look.and_then(|t| Some((t, self.sample_at(t)?))) { Some((t, s)) => (self.when(t), s.c, Some(s.g), s.m), None => ("Now".into(), self.v.now.cpu_percent, self.v.now.gpu_percent, self.v.now.memory_percent) }; let mut x = r.right() - 24.0;
         for (s, f) in [(format!("Memory {mem}%"), regular(13.0)), (gpu.map_or("GPU \u{2013}".into(), |g| format!("GPU {g}%")), regular(13.0)), (format!("CPU {cpu}%"), regular(13.0)), (word, medium(13.0))] { x = p.text(pos2(x, mid), Align2::RIGHT_CENTER, s, f, c.ink).left() - 18.0 }
+    }
+    /// What each agent session was doing at a moment, read once a minute at most.
+    fn sessions_at(&mut self, t: u64) -> Vec<Note> {
+        let (from, to) = self.span(); let key = (self.console.period, to / if self.console.period == 0 { 60 } else { 300 });
+        if self.console.kept.as_ref().is_none_or(|k| k.0 != key) { self.console.kept = Some((key, self.act.sessions(from.saturating_sub(150), to))) }
+        sessions::at(&self.console.kept.as_ref().unwrap().1, t).to_vec()
+    }
+    /// The sessions of that moment in a card, its lower left corner at `at`.
+    fn sessions_card(&mut self, ui: &Egui, at: Pos2, t: u64) {
+        let c = self.c; let list = self.sessions_at(t); let title = format!("Agent sessions, {}", self.when(t)); let w = 440.0; let row = 62.0; let h = 78.0 + (list.len().clamp(1, 4) as f32) * row; let card = Rect::from_min_size(pos2(at.x, at.y - h), vec2(w, h));
+        egui::Area::new(Id::unique("sessions")).order(egui::Order::Middle).fixed_pos(card.min).show(ui.ctx(), |ui| {
+            let p = ui.painter().clone(); let p = p.with_clip_rect(card.expand(40.0)); ui.interact(card, Id::unique("sessions-card"), Sense::click()); shade(&p, card); p.rect(card, 10.0, c.card, Stroke::new(1.0, c.edge), StrokeKind::Inside);
+            fit(&p, card.left() + 16.0, card.top() + 22.0, &title, medium(14.0), c.ink, w - 32.0); let inner = Rect::from_min_max(card.min + vec2(16.0, 40.0), card.max - vec2(8.0, 34.0));
+            if list.is_empty() { para(&p, inner.min, "No session was reporting then. Agents \u{2192} Overview says how to connect one.", regular(13.0), c.quiet, w - 32.0); }
+            let mut u = ui.new_child(egui::UiBuilder::new().max_rect(inner)); egui::ScrollArea::vertical().id_salt("sessions").show(&mut u, |ui| for n in &list {
+                let (r, x) = ui.allocate_exact_size(vec2(w - 36.0, row), Sense::hover()); let p = ui.painter(); let mb = n.mb.map_or("Memory unknown".to_string(), size); let shared = match n.o { 0 => String::new(), o => format!("shared with {} more", o) };
+                x.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}, {}, {}, {mb}{}{shared}", n.name(), n.state(), n.tokens(), if n.o > 0 { " " } else { "" })));
+                fit(p, r.left(), r.top() + 10.0, &n.name(), medium(13.0), c.ink, 270.0); p.text(pos2(r.right() - 6.0, r.top() + 10.0), Align2::RIGHT_CENTER, &mb, medium(13.0), c.ink); p.text(pos2(r.right() - 6.0, r.top() + 28.0), Align2::RIGHT_CENTER, &shared, regular(12.0), c.quiet);
+                fit(p, r.left(), r.top() + 28.0, &n.state(), regular(12.5), c.ink, 270.0); fit(p, r.left(), r.top() + 45.0, &n.tokens(), regular(12.5), c.quiet, w - 44.0);
+            });
+            p.text(pos2(card.left() + 16.0, card.bottom() - 18.0), Align2::LEFT_CENTER, "Memory is the agent\u{2019}s program and everything it started.", regular(12.0), c.quiet);
+        });
     }
     fn go_to(&mut self, t: u64, to: u64) { self.console.playing = None; self.console.at = (t + (SPAN[self.console.period] / 400) < to).then_some(t) }
 

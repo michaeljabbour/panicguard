@@ -1,6 +1,6 @@
 //! What a window shows and what a person can do there. The guard fills it in; windows only read it and call `Act`.
 #![allow(dead_code)]      // the windows use what the tray doesn't
-use crate::{feedback, notices::Notice, rubric::{Rubric, Step, Trial}};
+use crate::{sessions::Moment, feedback, notices::Notice, rubric::{Rubric, Step, Trial}};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -127,6 +127,8 @@ pub trait Act: Send + Sync {
     fn set(&self, s: Settings) -> Done;
     /// The record between two moments, seconds since 1970, a minute apart.
     fn history(&self, from: u64, to: u64) -> Vec<Sample>;
+    /// What each agent session was doing, about once a minute, between two moments.
+    fn sessions(&self, from: u64, to: u64) -> Vec<Moment>;
     /// The start of a report's own text.
     fn report_text(&self, file: &str) -> Option<String>;
     /// What to paste for agents that aren't connected.

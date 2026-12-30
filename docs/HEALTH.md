@@ -12,6 +12,15 @@ On Mac, expand a surviving helper to inspect its PID, memory, processor use and 
 - Context figures are estimates from the most recent usage report. Cumulative tokens measure traffic. The reported context budget may end at the harness's compaction threshold, before the full window. The growth rate uses the last two timed samples. Compaction clears the old estimate.
 - Health observations never trigger a pause, a termination, a bid or a model unload. The existing memory emergency and sharing rules still apply.
 
+## Looking back at a slowdown
+
+Open **Console → Now**, choose **Week** and click the slow moment. The sessions button beside the time record then lists each session at that moment: what it was doing, its reported tokens, and the memory of its program with everything it started. This works on Mac, Windows and Linux. A session needs one of the adapters below.
+
+- TheGuard looks once a minute while it runs. A moment shows the last look before it, up to two and a half minutes earlier. Nothing is filled in for times when TheGuard was closed.
+- Sessions that share one program share its memory. They say so, and their figures shouldn't be added together. A session started by another is counted once, for itself.
+- Memory is unknown when the program can't be identified. That includes Claude Code and Codex on Windows, and anything sent with `--stream`. A helper whose parent has exited can be missed.
+- On Windows and Linux, no reading is taken while memory pressure is critical, so a long emergency leaves a gap.
+
 ## Mac setup
 
 Leave **Add local activity hooks to Claude Code and Codex** selected on first launch, or use **Settings → AI agents → Session reporting**. The app adds event handlers to existing CLI profiles and preserves other hooks. It adds a context status line only when Claude Code has none. A custom status line needs to forward its usage data as described below. Setup needs a local Python 3.9 or newer. Use Refresh after installing a new client and Disconnect to remove matching entries.
@@ -74,8 +83,10 @@ Send a line per event to `python3 integrations/health.py Generic`. This works wi
 {"session_id":"build-1","event":"progress","tps":41,"first_ms":270,"load_ms":130,"requests":1,"queue":0,"kv":25}
 ```
 
-Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown.
+Events include ready, working, tool, progress, approval, denied, limited, failure, retry, compact, usage, heartbeat, done and closed. Optional numbers include percent, quota, cached tokens (`cached`), estimated USD (`cost`), throughput in tokens per second (`tps`), first token and load times in milliseconds, and KV cache percentage. Missing metrics stay unknown. Put the process ID of your harness in `pid` in every event to have its memory measured.
 
 ## Privacy and removal
 
-The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks, stop polling and delete that dedicated folder to clear the data.
+The adapter processes hook input locally. It saves only a shortened hash of the session ID, event state, timestamps, counters, numeric metrics, the source, the harness's process ID and optional sanitized model name. It never searches transcripts. The local SQLite file and atomic JSON snapshot live in `~/.theguard-health`. The next write removes records older than a day and limits the list to 128. The console hides expired records even after collection stops. Remove the hooks, stop polling and delete that dedicated folder to clear the data.
+
+The running app keeps a longer history in its own folder, in at most 10 MB. [Privacy](PRIVACY.md#session-reporting-on-mac) says what it holds and how to remove it.

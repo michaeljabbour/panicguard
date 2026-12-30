@@ -12,6 +12,7 @@ import tempfile
 import time
 
 ROOT = Path.home() / ".theguard-health"
+SHELLS = ("sh", "bash", "zsh", "dash", "fish", "ksh", "tcsh", "csh", "env", "login")
 EVENTS = {
     "SessionStart": "ready", "UserPromptSubmit": "working", "PreToolUse": "tool",
     "PostToolUse": "progress", "PostToolUseFailure": "failure", "PermissionRequest": "approval",
@@ -35,7 +36,50 @@ def number(x):
     return type(x) in (int, float) and 0 <= x <= 10**16 and math.isfinite(x)
 
 
-def decode(source, data):
+def parent(pid):
+    """(parent's number, names it goes by) for one process, or None. Never its arguments."""
+    try:
+        if sys.platform == "linux":
+            text = Path(f"/proc/{pid}/stat").read_text()
+            name, rest = text[text.index("(") + 1:].rsplit(")", 1)
+            try:
+                path = os.readlink(f"/proc/{pid}/exe")
+            except OSError:
+                path = ""
+            return int(rest.split()[1]), (name, *path.split("/")[-3:])
+        if sys.platform == "darwin":
+            import ctypes
+            lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+            info = ctypes.create_string_buffer(136)  # struct proc_bsdinfo, PROC_PIDTBSDINFO
+            if lib.proc_pidinfo(pid, 3, ctypes.c_uint64(0), info, 136) != 136:
+                return None
+            path = ctypes.create_string_buffer(4096)
+            lib.proc_pidpath(pid, path, 4096)
+            name = info.raw[48:64].split(b"\0")[0].decode(errors="replace")
+            return int.from_bytes(info.raw[16:20], sys.byteorder), (name, *path.value.decode(errors="replace").split("/")[-3:])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def harness(source, look=parent, start=None):
+    """The process number of the client that ran this hook, so TheGuard can measure it. None when unsure."""
+    pid, first = os.getppid() if start is None else start, None
+    for _ in range(8):
+        found = look(pid) if pid > 1 else None
+        if not found:
+            break
+        up, names = found
+        # The client by its own name, however many shells or launchers are in between.
+        if any(source.lower() in n.lower() for n in names):
+            return pid
+        if first is None and names[0].lstrip("-") not in SHELLS and not names[0].lower().startswith("python"):
+            first = pid
+        pid = up
+    return first
+
+
+def decode(source, data, pid=None):
     sid = data.get("session_id")
     event = EVENTS.get(data.get("hook_event_name", data.get("event")))
     metrics = {}
@@ -83,8 +127,9 @@ def decode(source, data):
         metrics = data
         if source == "Generic":
             event = data.get("event")
+            pid = data.get("pid")
     if isinstance(sid, str) and sid and event in set(EVENTS.values()) | {"heartbeat"}:
-        record(source, sid, event, metrics)
+        record(source, sid, event, metrics, pid=pid)
 
 
 def reduce_event(row, event, metrics, now):
@@ -125,7 +170,7 @@ def reduce_event(row, event, metrics, now):
     return row
 
 
-def record(source, sid, event, metrics, model=None):
+def record(source, sid, event, metrics, model=None, pid=None):
     assert source in SOURCES
     ROOT.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256((source + ":" + sid).encode()).hexdigest()[:16]
@@ -141,6 +186,10 @@ def record(source, sid, event, metrics, model=None):
         if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
             row["reloads"] = row.get("reloads", 0) + 1
         row.update(source=source, id=key)
+        # Only as true as this event: a number can be used again after its process ends.
+        row.pop("pid", None)
+        if type(pid) is int and 1 < pid < 2**31:
+            row["pid"] = pid
         if model:
             row["model"] = re.sub("[^a-zA-Z0-9_.:/-]", "", model)[:64]
         db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?)", (key, now, json.dumps(row)))
@@ -265,7 +314,7 @@ async def mount(coordinator, config=None):
 
     def write(sid, state, metrics):
         try:
-            record("Amplifier", sid, state, metrics)
+            record("Amplifier", sid, state, metrics, pid=os.getpid())
         except Exception:
             pass
         finally:
@@ -318,7 +367,7 @@ if __name__ == "__main__":
         if source in ("Claude", "Codex") and "--stream" not in sys.argv:
             try:
                 payload = json.load(sys.stdin)
-                decode(source, payload)
+                decode(source, payload, harness(source))
                 if source == "Claude" and "--status-line" in sys.argv:
                     percent = (payload.get("context_window") or {}).get("used_percentage")
                     print(f"Context {percent:.0f}%" if number(percent) else "Context pending")

@@ -13,12 +13,12 @@ final class KeepingTests: XCTestCase {
     }
     func there(_ n: String) -> Bool { FileManager.default.fileExists(atPath: dir.appendingPathComponent(n).path) }
 
-    func testSharesAddUpToAHundred() { XCTAssertEqual(Keep.readingsMB + Keep.crashesMB + Keep.turnsMB + Keep.logsMB, 100); XCTAssertEqual([Keep.readingsMB, Keep.crashesMB, Keep.turnsMB, Keep.logsMB], [60, 20, 15, 5]) }
+    func testSharesAddUpToAHundredAndTen() { XCTAssertEqual([Keep.readingsMB, Keep.crashesMB, Keep.turnsMB, Keep.sessionsMB, Keep.logsMB], [60, 20, 15, 10, 5]) }
     func testEachShareIsTrimmedOldestFirst() throws {
-        for i in 1...5 { try put("flight.\(i).jsonl", 20, ago: Double(100 - i)); try put("crashes/p\(i).panic", 9, ago: Double(100 - i)); try put("agents/bids.\(i).jsonl", 6, ago: Double(100 - i)); try put("logs/\(i).log", 2, ago: Double(100 - i)) }
+        for i in 1...5 { try put("flight.\(i).jsonl", 20, ago: Double(100 - i)); try put("crashes/p\(i).panic", 9, ago: Double(100 - i)); try put("agents/bids.\(i).jsonl", 6, ago: Double(100 - i)); try put("logs/\(i).log", 2, ago: Double(100 - i)); try put("sessions.\(i).jsonl", 4, ago: Double(100 - i)) }
         try put("flight.jsonl", 3, ago: 0); try put("paused.json", 1, ago: 9999)
         XCTAssertGreaterThan(Keep.trim(folder: dir), 0)
-        XCTAssertLessThanOrEqual(Keep.bytes(in: dir), 100 << 20)
+        XCTAssertLessThanOrEqual(Keep.bytes(in: dir), 110 << 20); XCTAssertEqual((1...5).filter { there("sessions.\($0).jsonl") }, [4, 5])
         XCTAssertEqual((1...5).filter { there("flight.\($0).jsonl") }, [4, 5]); XCTAssertTrue(there("flight.jsonl"))
         XCTAssertEqual((1...5).filter { there("crashes/p\($0).panic") }, [4, 5]); XCTAssertEqual((1...5).filter { there("agents/bids.\($0).jsonl") }, [4, 5]); XCTAssertEqual((1...5).filter { there("logs/\($0).log") }, [4, 5])
         XCTAssertTrue(there("paused.json"), "what is paused must never be forgotten"); XCTAssertEqual(Keep.trim(folder: dir), 0)

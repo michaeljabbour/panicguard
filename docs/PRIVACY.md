@@ -35,12 +35,13 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
+| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
 | `control.sock`, `guard.lock` | How programs reach the running app, and what keeps a second copy from starting. They hold nothing |
 
-It all fits in 100 MB: 60 for readings, 20 for crash reports, 15 for agents and 5 for the rest. The oldest goes first. `./scripts/uninstall.sh` removes the app’s own records. Optional adapters have [separate removal steps](HEALTH.md#privacy-and-removal).
+It all fits in 110 MB: 60 for readings, 20 for crash reports, 15 for agents, 10 for sessions and 5 for the rest. The oldest goes first. `./scripts/uninstall.sh` removes the app’s own records. Optional adapters have [separate removal steps](HEALTH.md#privacy-and-removal).
 
 ## What other programs can see
 
@@ -57,4 +58,8 @@ The [MCP helper](AGENTS.md#connect) reads supported client configuration files l
 
 ### Session reporting on Mac
 
-The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states and a hashed session identifier, and discards the original payload. It never opens transcripts. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events. Disconnect in Settings → AI agents to remove the installed handlers. Session reports are excluded from weekly issue diagnostics.
+The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states and a hashed session identifier, and discards the original payload. It never opens transcripts. It also saves the process ID of the client, so TheGuard can measure its memory. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events.
+
+While TheGuard runs, it copies the latest state of each session into its own `sessions.jsonl` once a minute, on Mac, Windows and Linux. That is how the console shows sessions beside an earlier moment. The copy holds no prompts, paths, command arguments or process IDs. Agents can't read it through TheGuard's tools, and it is left out of exports, Ask and weekly issue diagnostics.
+
+Disconnect in Settings → AI agents to remove the installed handlers. The history already kept stays until newer sessions replace it, or until you uninstall or delete the `sessions` files.
