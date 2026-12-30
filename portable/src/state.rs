@@ -14,6 +14,7 @@ pub struct View {
     pub apps: Arc<Vec<AppView>>,                         // everything running, held first, then heaviest
     pub privacy: Option<Vec<Using>>,                     // None when it can't be known, which isn't the same as nobody
     pub today: Vec<Used>,
+    pub stretches: Arc<Vec<Stretch>>,                    // when each was in use, for a week
     pub agents: AgentsState,
     pub history: Arc<Vec<Sample>>,                       // the last hour every few seconds, before that every minute, for a day. Older: `Act::history`
     pub reports: Arc<Vec<Report>>,                       // this week's
@@ -41,6 +42,7 @@ pub struct AppView {
     pub exe: Option<String>,                             // for finding an icon. Never shown to agents
 }
 #[derive(Clone, Debug, PartialEq)] pub struct Using { pub app: String, pub uses: String, pub ai: bool }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct Stretch { pub app: String, pub uses: String, pub from: u64, pub to: u64 }
 #[derive(Clone, Debug, PartialEq)] pub struct Used { pub app: String, pub uses: String, pub ai: bool, pub count: u64, pub last: u64 }
 #[derive(Clone, Debug, PartialEq)] pub struct Report { pub title: String, pub explanation: String, pub app: String, pub times: u64, pub latest: u64, pub system: bool, pub file: String }
 /// Asking one provider for its limits. `said` is how the last time went, empty when it hasn't been asked since TheGuard started.

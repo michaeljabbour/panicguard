@@ -83,6 +83,14 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     w.h.event(Event::PointerMoved(at(0.5))); w.go(1); w.h.event(Event::PointerButton { pos: at(0.5), button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE }); w.go(1); w.point(at(0.25)); w.point(at(0.2)); let b = w.u().console.at.unwrap(); w.h.event(Event::PointerButton { pos: at(0.2), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }); w.go(2); assert!(b < a, "dragging goes there");
     w.tab("Moment to look at"); w.key(Key::ArrowRight); assert!(w.u().console.at.unwrap() > b); w.key(Key::ArrowLeft); w.press(at(0.4), PointerButton::Secondary); { let m = w.menu(); let m = names(&m); assert_eq!(m[0], "Go to this moment"); assert_eq!(m[1..], ["Replay from here", "Ask what happened here", "Copy"]) } w.key(Key::Escape); w.click("Back to now"); assert_eq!(w.u().console.at, None);
 }
+#[test] fn the_time_record_says_who_watched() {
+    let day: fn(&mut Ui, &Demo) = |u, _| { u.console.period = 1; u.console.at = Some(demo::when() - 290 * 60) }; let w = W::new(Which::Console(Tab::Now), Scene::Calm, day); let n = w.names().join("\n"); assert!(n.contains("Microphone: Zoom. Camera: Zoom"), "{n}"); assert!(n.contains("Camera: Zoom, using it then"), "{n}");
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |u, _| u.console.period = 1); let r = w.rect("Moment to look at"); w.point(pos2(r.left() + r.width() * (1.0 - 134.0 / 1440.0), r.top() + 140.0)); w.go(12); assert!(w.tip().contains("Screen: Claude"), "{}", w.tip());
+}
+#[test] fn an_empty_row_never_passes_for_nobody() {
+    let d = Demo::new(Scene::Calm, Os::Linux); let mut u = Ui::new(d.clone(), Os::Linux); u.v = d.view(); assert_eq!((u.unseen(Sense4::Mic), u.unseen(Sense4::Cam)), (None, None)); assert!(u.unseen(Sense4::Screen).is_some());
+    d.edit(|v| v.privacy = None); u.v = d.view(); assert!(u.unseen(Sense4::Mic).is_some() && u.unseen(Sense4::Cam).is_none()); u.os = Os::Windows; assert!(u.unseen(Sense4::Cam).is_some());
+}
 #[test] fn replay_takes_ten_seconds_and_stops() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.click("Replay"); let mut n = 4; while w.u().console.playing.is_some() && n < 900 { w.go(1); n += 1 } let s = n as f32 / 30.0; assert!((9.0..11.5).contains(&s), "{s}"); w.click("Replay"); w.go(20); assert!(w.u().console.playing.is_some()); w.click("Stop"); assert!(w.u().console.playing.is_none());
 }

@@ -85,7 +85,7 @@ public struct Moment: Equatable, Sendable {
         let w = max(1, to.timeIntervalSince(from) / Double(n)); var out: [Sample] = [], slot = -1
         for s in all where s.e == nil {
             let k = Int(s.date.timeIntervalSince(from) / w)
-            if k != slot { out.append(s); slot = k } else { let i = out.count - 1; out[i].m = max(out[i].m, s.m); out[i].c = max(out[i].c, s.c); out[i].g = max(out[i].g, s.g); out[i].u = s.u.map { max($0, out[i].u ?? 0) } ?? out[i].u }
+            if k != slot { out.append(s); slot = k } else { let i = out.count - 1; out[i].m = max(out[i].m, s.m); out[i].p = max(out[i].p, s.p); out[i].c = max(out[i].c, s.c); out[i].g = max(out[i].g, s.g); out[i].u = s.u.map { max($0, out[i].u ?? 0) } ?? out[i].u }
         }
         return out
     }

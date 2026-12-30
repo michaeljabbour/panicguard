@@ -23,7 +23,7 @@ If a program is still paused or the recovery record cannot be checked, TheGuard 
 |---|---|---|
 | How an app is paused | Every process of it is suspended | Every process of it is stopped with a signal |
 | Who used the camera or microphone | From Windows' own record, including while TheGuard was closed | Only while TheGuard is looking |
-| Who recorded the screen | Yes, for apps Windows records | Not yet |
+| Who recorded the screen | Yes, for apps Windows records | Not yet. The time record says so in its Screen row |
 | Graphics use, heat | Not yet | On most hardware |
 | Sound | Built in | Needs `pw-play`, `paplay` or `aplay`. Without one it stays quiet |
 | Crash reports | Listed, not explained | Listed, not explained |

@@ -15,7 +15,7 @@ struct ConsoleNow: View {
     @FocusState private var focus: String?
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
-    static let record = 256.0, side = 268.0
+    static let record = 272.0, side = 268.0
 
     private var totalMB: Int { Int(watch.reading.totalBytes >> 20) }
     private var usedMB: Int { totalMB - Int(watch.reading.freeBytes >> 20) }
@@ -176,9 +176,10 @@ struct ConsoleSenses: View {
     private func text(_ s: Sense) -> (who: String, how: String, on: Bool) {
         let verb = s == .microphone ? "listening" : s == .keyboard ? "following it" : "watching"
         if let t = at {
+            let who = s == .keyboard ? [] : watch.today.who(s, at: t, now: watch.privacyWorks ? watch.access : [])
+            if !who.isEmpty { return (Words.list(who), verb + " then", true) }
             guard s != .keyboard, watch.privacyWorks, Calendar.current.isDateInToday(t) else { return ("Not recorded", "back then", false) }
-            let who = watch.today.spans.filter { $0.uses == s && Double($0.from) - 5 <= t.timeIntervalSince1970 && Double($0.to) + 5 >= t.timeIntervalSince1970 }.map(\.app)
-            return who.isEmpty ? ("Nobody", verb + " then", false) : (Words.list(Array(Set(who)).sorted()), verb + " then", true)
+            return ("Nobody", verb + " then", false)
         }
         let who = watch.access.filter { $0.uses == s }.map(\.app)
         if !who.isEmpty { return (Words.list(who), s == .keyboard ? verb : verb + " now", s != .keyboard) }

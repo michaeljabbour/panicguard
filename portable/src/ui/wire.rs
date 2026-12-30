@@ -17,9 +17,9 @@ impl<T: Wire> Wire for Arc<T> { fn out(&self) -> Value { (**self).out() } fn bac
 impl Wire for &'static str { fn out(&self) -> Value { json!(self) } fn back(v: &Value) -> Option<Self> { let s = v.as_str()?; ["normal", "warm", "hot", "critical", "unknown", "warning"].into_iter().find(|x| *x == s).or(Some("")) } }
 choice!(Level { Fine, Strained, Critical }); choice!(Kind { Browser, Ai, Building, Talking, Media, Office, System, Other }); choice!(Turn { Running, Waiting, Held }); choice!(AgentAct { First, Less, Hold, NeverBid });
 shape!(Readings { total_mb, used_mb, free_mb, memory_percent, swap_mb, cpu_percent, gpu_percent, heat, pressure }); shape!(AppView { name, memory_mb, cpu_percent, gpu_percent, kind, paused, paused_by, can_pause, why_not, protected, exe });
-shape!(Using { app, uses, ai }); shape!(Used { app, uses, ai, count, last }); shape!(Report { title, explanation, app, times, latest, system, file }); shape!(Trial { caught, missed, false_alarms }); shape!(Done { ok, message });
+shape!(Using { app, uses, ai }); plain!(Stretch); shape!(Used { app, uses, ai, count, last }); shape!(Report { title, explanation, app, times, latest, system, file }); shape!(Trial { caught, missed, false_alarms }); shape!(Done { ok, message });
 shape!(AgentTurn { id, agent, why, mb, state, starts_in, lasts, bid, behind, tools, first, may_bid, because }); shape!(SignalNote { id, agent, signal, title, outcome, step, t, measured, claimed_mb, used_mb, says, worth });
-shape!(AgentsState { families, overlaps, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, agents, history, reports, snoozed_until, new_version, checks, silent, notice }); shape!(Check { provider, busy, failed, said });
+shape!(AgentsState { families, overlaps, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, stretches, agents, history, reports, snoozed_until, new_version, checks, silent, notice }); shape!(Check { provider, busy, failed, said });
 
 // ---- the guard's end
 
@@ -61,12 +61,12 @@ pub fn close_all() { LEAVING.store(true, SeqCst); let all = OPEN.lock().unwrap()
 fn send(to: &Mutex<ChildStdin>, m: &Value) -> bool { let mut o = to.lock().unwrap(); writeln!(o, "{m}").and_then(|_| o.flush()).is_ok() }
 /// What it looks like now, about once a second for as long as the window is there. The long lists go only when they have changed.
 fn tell(to: &Mutex<ChildStdin>, act: &dyn Act) {
-    let mut told = None::<Arc<feedback::Shown>>; let (mut last, mut seen, mut newest, mut set, mut reps): (Option<Arc<View>>, _, _, _, Option<Arc<Vec<Report>>>) = (None, None::<Arc<Vec<Sample>>>, 0, None, None);
+    let mut told = None::<Arc<feedback::Shown>>; let mut used = None::<Arc<Vec<Stretch>>>; let (mut last, mut seen, mut newest, mut set, mut reps): (Option<Arc<View>>, _, _, _, Option<Arc<Vec<Report>>>) = (None, None::<Arc<Vec<Sample>>>, 0, None, None);
     loop {
         act.look(); let v = act.view(); let s = act.settings(); let f = act.feedback(); if told.as_ref().is_none_or(|x| !Arc::ptr_eq(x, &f)) { if !send(to, &json!({"feedback": f.out()})) { return } told = Some(f) }
         if last.as_ref().is_none_or(|l| !Arc::ptr_eq(l, &v)) || set.as_ref() != Some(&s) {
-            let mut m = json!({"set": s.out(), "helpers": act.helpers(), "held": act.held()}); let slim = View { history: Default::default(), reports: Default::default(), ..(*v).clone() }; m["view"] = slim.out();
-            if seen.as_ref().is_none_or(|h| !Arc::ptr_eq(h, &v.history)) { m["more"] = Value::Array(v.history.iter().filter(|x| x.t > newest).map(Wire::out).collect()); newest = v.history.last().map_or(0, |x| x.t); seen = Some(v.history.clone()) } if reps.as_ref().is_none_or(|h| !Arc::ptr_eq(h, &v.reports)) { m["reports"] = v.reports.out(); reps = Some(v.reports.clone()) }
+            let mut m = json!({"set": s.out(), "helpers": act.helpers(), "held": act.held()}); let slim = View { history: Default::default(), reports: Default::default(), stretches: Default::default(), ..(*v).clone() }; m["view"] = slim.out();
+            if seen.as_ref().is_none_or(|h| !Arc::ptr_eq(h, &v.history)) { m["more"] = Value::Array(v.history.iter().filter(|x| x.t > newest).map(Wire::out).collect()); newest = v.history.last().map_or(0, |x| x.t); seen = Some(v.history.clone()) } if reps.as_ref().is_none_or(|h| !Arc::ptr_eq(h, &v.reports)) { m["reports"] = v.reports.out(); reps = Some(v.reports.clone()) } if used.as_ref().is_none_or(|h| !Arc::ptr_eq(h, &v.stretches)) { m["stretches"] = v.stretches.out(); used = Some(v.stretches.clone()) }
             if !send(to, &m) { return } last = Some(v); set = Some(s);
         } else if !send(to, &json!({})) { return }
         thread::sleep(Duration::from_secs(1));
@@ -74,7 +74,7 @@ fn tell(to: &Mutex<ChildStdin>, act: &dyn Act) {
 }
 /// The notices go the moment they change, and nothing else is asked for on their account.
 fn say_notices(to: &Mutex<ChildStdin>, act: &dyn Act) {
-    let v = act.view(); let slim = View { history: Default::default(), reports: Default::default(), agents: Default::default(), ..(*v).clone() }; let mut m = json!({"set": act.settings().out(), "helpers": [], "held": [], "view": slim.out()}); let (mut seen, mut was) = (0, None);
+    let v = act.view(); let slim = View { history: Default::default(), reports: Default::default(), stretches: Default::default(), agents: Default::default(), ..(*v).clone() }; let mut m = json!({"set": act.settings().out(), "helpers": [], "held": [], "view": slim.out()}); let (mut seen, mut was) = (0, None);
     loop { let s = act.settings(); let now = (act.notices(), act.earlier(), s.clone()); if was.as_ref() != Some(&now) { m["notes"] = now.0.out(); m["earlier"] = json!(now.1); m["set"] = s.out(); if !send(to, &m) { return } m = json!({}); was = Some(now) } else if !send(to, &json!({})) { return } notices::changed(&mut seen, Duration::from_secs(1)); }
 }
 fn answer(m: &Value, to: &Mutex<ChildStdin>, act: &dyn Act, at: Option<[i32; 4]>) {
@@ -84,7 +84,7 @@ fn answer(m: &Value, to: &Mutex<ChildStdin>, act: &dyn Act, at: Option<[i32; 4]>
         "judged" => { act.judged(s(), on); Value::Null } "trial" => match Rubric::back(&a[0]).map(|r| act.trial(&r)) { Some(Ok((x, y))) => json!([x.out(), y.out()]), Some(Err(e)) => json!({"no": e}), None => json!({"no": []}) }, "propose" => match Rubric::back(&a[0]).map(|r| act.propose(r)) { Some(Ok(t)) => t.out(), Some(Err(e)) => json!({"no": e}), None => json!({"no": []}) },
         "set" => Settings::back(&a[0]).map_or_else(no, |x| act.set(x)).out(), "history" => act.history(n(0), n(1)).out(), "sessions" => act.sessions(n(0), n(1)).out(), "report_text" => act.report_text(s()).out(), "ask" => { if let Some(h) = act.helpers().into_iter().find(|h| *h == s()) { act.ask_helper(h) } Value::Null } "version" => { act.open_new_version(); Value::Null } "outside" => act.outside(a[0] == true).out(), "quit" => { act.quit(); Value::Null }
         "answer" => { act.answer(n(0), n(1), a[2].as_str().unwrap_or("gone")); Value::Null } "hear" => { act.hear(s()); Value::Null } "usage" => { act.check_usage(s(), on); Value::Null } "report" => feedback::Ask::back(&a[0]).map_or_else(no, |x| act.report(x)).out(), _ => return };
-    let v = act.view(); let slim = View { history: Default::default(), reports: Default::default(), ..(*v).clone() }; let mut m = json!({"id": id, "is": r, "view": slim.out(), "set": act.settings().out(), "held": act.held()}); if call == "report" { m["feedback"] = act.feedback().out() } if call == "answer" { m["notes"] = act.notices().out() } send(to, &m);      // so the window shows it straight away
+    let v = act.view(); let slim = View { history: Default::default(), reports: Default::default(), stretches: Default::default(), ..(*v).clone() }; let mut m = json!({"id": id, "is": r, "view": slim.out(), "set": act.settings().out(), "held": act.held()}); if call == "report" { m["feedback"] = act.feedback().out() } if call == "answer" { m["notes"] = act.notices().out() } send(to, &m);      // so the window shows it straight away
 }
 
 // ---- the window's end
@@ -102,7 +102,7 @@ impl Far {
         let mut more = false; if let Some(n) = Vec::back(&m["notes"]) { *self.notes.lock().unwrap() = n; more = true } if let Ok(e) = serde_json::from_value(m["earlier"].clone()) { *self.earlier.lock().unwrap() = e } if let Some(f) = Arc::back(&m["feedback"]) { *self.feedback.lock().unwrap() = f; more = true }
         if let Some(s) = Settings::back(&m["set"]).filter(|_| !m["set"].is_null()) { *self.set.lock().unwrap() = s } if let Some(h) = m["held"].as_array() { *self.held.lock().unwrap() = h.iter().filter_map(|x| x.as_str().map(String::from)).collect() }
         if let Some(h) = m["helpers"].as_array() { let mut have = self.helpers.lock().unwrap(); if have.len() != h.len() || have.iter().zip(h).any(|(a, b)| b != a) { *have = h.iter().filter_map(|x| x.as_str()).map(|s| &*Box::leak(s.to_string().into_boxed_str())).collect() } }      // a handful of names, once
-        let fresh = View::back(&m["view"]).map(|mut v| { let mut now = self.view.lock().unwrap(); v.reports = Vec::back(&m["reports"]).map_or_else(|| now.reports.clone(), Arc::new); v.history = match m["more"].as_array().filter(|l| !l.is_empty()) { Some(l) => { let from = v.time.saturating_sub(86_400 + 600); Arc::new(now.history.iter().filter(|s| s.t >= from).cloned().chain(l.iter().filter_map(Sample::back)).collect()) } None => now.history.clone() }; *now = Arc::new(v) }).is_some();
+        let fresh = View::back(&m["view"]).map(|mut v| { let mut now = self.view.lock().unwrap(); v.reports = Vec::back(&m["reports"]).map_or_else(|| now.reports.clone(), Arc::new); v.stretches = Vec::back(&m["stretches"]).map_or_else(|| now.stretches.clone(), Arc::new); v.history = match m["more"].as_array().filter(|l| !l.is_empty()) { Some(l) => { let from = v.time.saturating_sub(86_400 + 600); Arc::new(now.history.iter().filter(|s| s.t >= from).cloned().chain(l.iter().filter_map(Sample::back)).collect()) } None => now.history.clone() }; *now = Arc::new(v) }).is_some();
         if let Some(tx) = m["id"].as_u64().and_then(|i| self.waiting.lock().unwrap().remove(&i)) { tx.send(m["is"].clone()).ok(); } fresh || more
     }
     fn call(&self, what: &str, a: Value) -> Value { let id = self.next.fetch_add(1, SeqCst); let (tx, rx) = channel(); self.waiting.lock().unwrap().insert(id, tx); say(&json!({"id": id, "call": what, "a": a})); rx.recv_timeout(Duration::from_secs(4)).unwrap_or(Value::Null) }
@@ -132,6 +132,7 @@ impl Act for Far {
         let f = Far::default(); let n = Notice::new(notices::Sort::Asks, "k", "Codex wants to pause Music", "It says: \u{201c}A build\u{201d}").buttons(&[("yes", "Pause"), ("no", "Don\u{2019}t allow")], "no", "no"); let s = feedback::Shown { looking: feedback::Looking::Unreachable, ..Default::default() };
         assert!(f.take(&serde_json::from_str(&json!({"notes": vec![n.clone()].out(), "earlier": [[5, "Music is paused"]], "feedback": Arc::new(s.clone()).out()}).to_string()).unwrap())); assert_eq!((f.notices(), f.earlier(), (*f.feedback()).clone()), (vec![n], vec![(5, "Music is paused".into())], s)); assert!(f.take(&json!({"notes": []}))); assert!(f.notices().is_empty() && f.earlier().len() == 1);
     }
+    #[test] fn who_watched_is_sent_when_it_changes() { let f = Far::default(); let mut v = (*Demo::new(Scene::Calm, Os::Windows).view()).clone(); let all = std::mem::take(&mut v.stretches); assert!(all.iter().any(|s| s.uses == "camera")); f.take(&json!({"view": v.out(), "stretches": all.out()})); f.take(&json!({"view": v.out()})); assert_eq!(*f.view().stretches, *all); }
     #[test] fn history_is_sent_once_and_added_to() {
         let (f, _rx) = (Far::default(), ()); let mut v = (*Demo::new(Scene::Calm, Os::Linux).view()).clone(); let all = std::mem::take(&mut v.history); let (a, b) = all.split_at(all.len() - 2);
         assert!(f.take(&json!({"view": v.out(), "more": a.iter().map(Wire::out).collect::<Vec<_>>()}))); assert!(f.take(&json!({"view": v.out()}))); assert_eq!(f.view().history.len(), a.len()); f.take(&json!({"view": v.out(), "more": b.iter().map(Wire::out).collect::<Vec<_>>(), "helpers": ["Codex"]})); assert_eq!(*f.view().history, *all); assert_eq!(f.helpers(), ["Codex"]); assert!(!f.take(&json!({})));

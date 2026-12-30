@@ -15,7 +15,9 @@ import TheGuardCore
         if paused { w.paused = [PausedApp(name: "Music", bundlePath: "/System/Applications/Music.app", startedBy: nil, mainPid: 0, members: [:], memory: 2 << 30)] }
         w.feed.pretend(HealthRow.sample(), live: MCPConnection.sample); w.agents = StudioAgents.sample()
         w.privacyWorks = true; w.access = [Access(app: "ChatGPT", uses: .microphone, ai: true, since: 0)]
-        for (n, u, ago, long) in [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: true, since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
+        // Oldest first, as it happened: a call yesterday, one this morning, and an agent that looks at the screen now and then.
+        let hour = 3600.0, before = [("Zoom", Sense.microphone, 70 * hour, 1900.0), ("Zoom", .camera, 70 * hour, 1900), ("Claude", .screen, 52 * hour, 600), ("Zoom", .microphone, 21 * hour, 3100), ("Zoom", .camera, 20.9 * hour, 2700), ("Claude", .screen, 17 * hour, 40), ("Claude", .screen, 16.4 * hour, 900), ("Zoom", .microphone, 5 * hour, 1500), ("Zoom", .camera, 5 * hour, 1500), ("Claude", .screen, 3 * hour, 20), ("Claude", .screen, 2.3 * hour, 400), ("Zoom", .camera, 2400, 420)]
+        for (n, u, ago, long) in before + [("ChatGPT", Sense.microphone, 480.0, 120.0), ("ChatGPT", .microphone, 300, 20), ("ChatGPT", .microphone, 30, 25), ("Claude", .screen, 60, 5)] { let a = Access(app: n, uses: u, ai: n != "Zoom", since: Int(now.timeIntervalSince1970 - ago)); w.today.began(a, now.addingTimeInterval(-ago)); w.today.ended(a, now.addingTimeInterval(-ago + long)) }
         return w
     }
     /// A week in which two apps crashed, or the Mac did, and a record with a night's sleep in it.

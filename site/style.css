@@ -1,6 +1,6 @@
 /* The finishes. The page itself is black, with stone for the light bands. */
 :root, [data-finish=black] { --g: #1B1C1E; --deep: #141516; --card: #2D2F32; --ink: #EDEDEB; --dim: #A4A6A9; --line: #6C6F73; --strong: #C9CBCD; --hot: #D9B270; --vhot: #E0907A; --felt: #93B5A3; --wash: rgba(237,237,235,.08); --edge: rgba(237,237,235,.15) }
-.light, [data-finish=stone] { --g: #EDEEEC; --deep: #E2E3E1; --card: #FBFBFA; --ink: #1B1C1E; --dim: #585B5F; --line: #9DA0A3; --strong: #44474B; --hot: #80590B; --vhot: #A9432A; --felt: #5F8C78; --wash: rgba(27,28,30,.06); --edge: rgba(27,28,30,.17) }
+.light, [data-finish=stone] { --g: #EDEEEC; --deep: #E2E3E1; --card: #FBFBFA; --ink: #1B1C1E; --dim: #585B5F; --line: #9DA0A3; --strong: #44474B; --hot: #80590B; --vhot: #A9432A; --felt: #588470; --wash: rgba(27,28,30,.06); --edge: rgba(27,28,30,.17) }
 [data-finish=navy] { --g: #222F4B; --deep: #1B263E; --card: #33425F; --ink: #EEF0F4; --dim: #AAB5CA; --line: #6E7E9E; --strong: #CDD5E3; --hot: #DDB877; --vhot: #EA9C86; --felt: #9CC0AE; --wash: rgba(238,240,244,.09); --edge: rgba(238,240,244,.17) }
 [data-finish=rust] { --g: #994826; --deep: #863D1F; --card: #7C381C; --ink: #FFF6F1; --dim: #F6D8CA; --line: #D08C6E; --strong: #FBE3D8; --hot: #FFD48A; --vhot: #FFF; --felt: #C4DDD0; --wash: rgba(255,246,241,.11); --edge: rgba(255,246,241,.24) }
 /* The two colors of the page: two lines, one line of the key, one bead. Nowhere else. */

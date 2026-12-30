@@ -38,7 +38,7 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 |---|---|
 | `flight.jsonl` and `flight.*` | About six weeks of readings, the ten biggest apps by name, and what TheGuard did |
 | `crashes` | Its own copy of Mac crash reports, because cleaning apps delete the originals |
-| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen today, are using them now, and have been seen before |
+| `today.json`, `access.json`, `met.json` | Which apps used the camera, microphone or screen, and when, for the last seven days; which are using them now; and which have been seen before |
 | `events.json` | Earlier today, and a little before |
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
