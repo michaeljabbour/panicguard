@@ -201,8 +201,12 @@ const title = (n) => n === 0 ? 'Your Mac is fine' : n === 1 ? 'One app is paused
 const ASK = 'In the app, this opens the AI tool you choose and hands it what TheGuard knows. This page sends nothing.';
 const aiApps = APPS.filter(a => a.kind === 'AI');
 const aiMemory = size(aiApps.reduce((total, a) => total + a.gb, 0));
-const contextMeter = () => el('label.context', {}, 'Claude Code · Context filling · 81%',
-  el('progress', { max: 100, value: 81, 'aria-label': 'Claude Code context used' }));
+const meter = (name, used, more = '') => el('div.meter' + (used >= 75 ? '.filling' : ''), {}, el('span', {}, name), el('span', {}, used + '% used'),
+  el('progress', { max: 100, value: used, 'aria-label': name + ', used' }), more && el('small', {}, more));
+const contextMeter = () => meter('Context · theguard', 81), shortLimit = () => meter('Claude · 5-hour limit', 64, 'Resets in 2 h 14 min, going faster than the time');
+/* Who can't go on without a person. */
+const need = (name, words) => el('button.soft.need', { onclick: () => openConsole('Agents') }, drawing('0 0 16 16', 'glyph', 'M2.500 3h11v8H7l-3 2.500V11H2.500z'), el('span', {}, el('b', {}, name), words));
+const needs = () => el('div.needs', { role: 'group', 'aria-label': 'Two agents need you' }, need('theguard', 'Needs approval for 5 min'), need('site', 'No progress for 12 min'));
 const detected = () => el('table.detected', {},
   el('thead', {}, el('tr', {}, ['Detected apps', 'CPU', 'Memory'].map(t => el('th', { scope: 'col' }, t)))),
   el('tbody', {}, aiApps.map(a => el('tr', {}, el('th', { scope: 'row' }, a.name), el('td', {}, a.c + '%'), el('td', {}, size(a.gb))))));
@@ -226,19 +230,15 @@ let openConsole = () => {};
     ...Object.values(SENSES).map(([name, , who, when]) => el('div.use', {}, el('span', {}, name), el('b', {}, when === 'now' ? who + ' · Now' : who))),
     el('p', {}, 'Earlier today · Preview used the screen at 8:39 AM.'));
   const heat = el('p.readout', { id: 'demo-heat' }, 'Cool · macOS reports normal thermal conditions.');
-  const aiButton = el('button.soft.ai-toggle', { onclick: () => expand('ai') },
-    el('b', {}, 'AI pressure'), el('span', {}, aiMemory), el('span', {}, '81% context'));
-  const pressure = el('div.readout', { id: 'demo-ai' }, contextMeter(), detected(),
-    el('p', {}, 'Claude Code needs approval. Codex has been quiet for 12 minutes.'),
-    el('button.soft', { onclick: () => openConsole('Agents') }, 'Open Agents overview →'));
-  const details = { access: [accessButton, access], ai: [aiButton, pressure], heat: [gauges[3], heat] };
+  const pressure = el('button.soft.pressure', { title: 'Open Agents', onclick: () => openConsole('Agents') }, contextMeter(), shortLimit());
+  const details = { access: [accessButton, access], heat: [gauges[3], heat] };
   const keyButton = el('button.soft', { onclick: () => { st.key = !st.key; render(); } }), kindButton = el('button.soft', { onclick: () => { st.kinds = !st.kinds; st.open = ''; render(); } });
   const flat = 'M2 8H56', K = (words, ...shapes) => [el('dt', {}, drawing('0 0 58 16', '', ...shapes)), el('dd', {}, words)], P = (d, w, color = 'ink') => ['path', { d, 'stroke-width': w, class: 'k-' + color }];
   const key = el('dl.key', { id: 'key', hidden: true },
     K('Thicker holds more memory', P('M2 3H56', 1), P('M4 11H54', 6)), K('Moving is working', P('M2 8C8 0 12 0 18 8S28 16 34 8S46 1 56 8', 1.4)), K('Heavy', P(flat, 4, 'hot')), K('Very heavy', P(flat, 7, 'vhot')),
     K('Felt means paused', P(flat, 1.4, 'dim'), ['rect', { x: 24, y: 2.5, width: 10, height: 11, rx: 2.5, class: 'k-felt' }]), K('A bead is watching or listening', P(flat, 1.4), ['circle', { cx: 29, cy: 8, r: 4, class: 'k-bead' }]), K('A twist is several apps of one kind', P('M2 5C10 5 12 11 20 11S30 5 38 5S48 11 56 11', 1.4), P('M2 11C10 11 12 5 20 5S30 11 38 11S48 5 56 5', 1.4)));
   const list = el('ul.rows', { 'aria-label': 'Apps' }), tip = el('div.tip', { hidden: true, 'aria-hidden': 'true' }), snooze = el('button.soft', { title: 'No warnings for an hour. Emergencies still get through.', onclick: () => { st.snoozed = !st.snoozed; say(st.snoozed ? 'No warnings for an hour. Emergencies still get through.' : 'Warnings are back on.'); render(); } });
-  body.append(accessButton, access, el('div.gauges', {}, gauges), heat, aiButton, pressure, el('div.keyline', {}, el('span', {}, drawing('0 0 22 10', '', ['path', { d: 'M2 2.500h18', class: 'thin' }], ['path', { d: 'M3 7h16', class: 'fat' }]), 'Memory'), el('span', {}, drawing('0 0 22 10', '', 'M1 5c2.500-5.500 4.500-5.500 6.700 0s4.300 5.500 6.600 0S18.500-.5 21 5'), 'Work'), keyButton, kindButton), key, list,
+  body.append(needs(), el('div.gauges', {}, gauges), heat, pressure, el('div.keyline', {}, el('span', {}, drawing('0 0 22 10', '', ['path', { d: 'M2 2.500h18', class: 'thin' }], ['path', { d: 'M3 7h16', class: 'fat' }]), 'Memory'), el('span', {}, drawing('0 0 22 10', '', 'M1 5c2.500-5.500 4.500-5.500 6.700 0s4.300 5.500 6.600 0S18.500-.5 21 5'), 'Work'), keyButton, kindButton), key, list, accessButton, access,
     el('div.foot', {}, el('button.soft', { onclick: () => openConsole('Now') }, 'Console'), snooze, el('button.soft.push', { onclick: () => openConsole('Settings') }, 'Settings'), el('button.soft', { onclick: () => { if (st.paused.size) { st.leaving = true; render(); leave.firstChild.focus(); } else quit(); } }, 'Quit')));
   const stay = () => { st.leaving = false; render(); body.querySelector('.foot button:last-child').focus(); };
   leave.append(el('button.filled', { onclick: stay }, 'Stay'), el('button.soft.outlined', { onclick: () => { st.leaving = false; st.paused.clear(); quit(); } }, 'Quit'));
@@ -256,7 +256,7 @@ let openConsole = () => {};
       const sum = (k) => kinds[k].reduce((n, a) => n + a[st.by], 0);
       for (const k of Object.keys(kinds).sort((a, b) => (a === 'macOS') - (b === 'macOS') || sum(b) - sum(a))) { const at = y + 32, open = st.parted.has(k); out.push({ id: 'kind ' + k, kind: k, apps: rank(kinds[k]), total: sum(k), top: y, h: 36, line: at, open }); y += 36; if (open) for (const a of rank(kinds[k])) app(a, at); }
     } else {
-      for (const a of rank(APPS).slice(0, st.more ? 99 : 8)) app(a);
+      for (const a of rank(APPS).slice(0, st.more ? 99 : 5)) app(a);
       out.push({ id: 'more', top: y, h: 32, open: st.more }); y += 32;
     }
     return { out, height: y + 2 };
@@ -296,7 +296,7 @@ let openConsole = () => {};
         const held = st.paused.has(r.id), can = r.a.can && !st.never.has(r.id), words = (held ? 'Resume ' : 'Pause ') + r.id; p.li.classList.toggle('paused', held);
         text(p.amount, held ? 'Paused, ' + size(r.a.gb) : value(r.a)); text(p.extra, `, ${work(r.a)}${r.id === 'ChatGPT' ? ', using the microphone' : ''}`);
         p.pause.hidden = !can; p.gap.hidden = can; set(p.pause, 'aria-label', words); set(p.pause, 'title', words); set(p.pause.querySelector('path'), 'd', held ? PLAY : PAUSE); p.detail.hidden = !r.open; text(p.never, st.never.has(r.id) ? 'Let it be paused' : 'Never pause it');
-      } else text(p.name, st.more ? 'Show fewer' : `Show ${APPS.length - 8} more`);
+      } else text(p.name, st.more ? 'Show fewer' : `Show ${APPS.length - 5} more`);
     });
     while (list.children.length > out.length) list.lastChild.remove();
     list.style.height = height + 'px'; body.inert = gone;
@@ -383,7 +383,7 @@ let openConsole = () => {};
   const back = el('button.soft.back', { onclick: () => { stop(); st.at = 1000; render(); slider.focus({ preventScroll: true }); } }, 'Back to now'), note = el('p.note', { hidden: true }, ASK);
   const ask = el('button.soft.outlined', { onclick: () => { st.ask = !st.ask; render(); if (st.ask) say(ASK); } }, 'Ask', el('span.wide', {}, ' Claude Code'));
   const show = (v) => { stop(); hush(); st.view = v; render(); };
-  const tabs = ['Now', 'Agents', 'Reports', 'Settings'].map((v) => el('button.soft', { onclick: () => show(v) }, v)), group = (name, cls, ...k) => el('div.' + cls, { role: 'group', 'aria-label': name }, ...k);
+  const tabs = ['Now', 'Agents', 'History', 'Settings'].map((v) => el('button.soft', { onclick: () => show(v) }, v)), group = (name, cls, ...k) => el('div.' + cls, { role: 'group', 'aria-label': name }, ...k);
 
   /* Now */
   const harp = el('canvas', { 'aria-hidden': 'true' }), labels = el('div'), pads = el('div', { 'aria-hidden': 'true' }), free = el('b'), tip = el('div.tip', { hidden: true, 'aria-hidden': 'true' }), box = el('div.harp', {}, harp, pads, labels, tip);
@@ -391,7 +391,7 @@ let openConsole = () => {};
   const periods = Object.keys(SPAN).map((p) => el('button.soft.period', { onclick: () => { stop(); st.per = p; st.at = 1000; st.peek = null; render(); } }, p)), playWord = document.createTextNode('Replay'), playIcon = drawing('0 0 10 10', 'solid', PLAY), replay = el('button.soft.replay', { onclick: () => st.play ? (stop(), render()) : play() }, playIcon, playWord);
   const when = el('b'), cpu = el('span'), gpu = el('span'), mem = el('span'), chart = el('canvas', { 'aria-hidden': 'true' });
   const slider = el('input', { type: 'range', min: 0, max: 1000, step: 4, 'aria-label': 'Moment to look at', oninput: () => { stop(); st.at = +slider.value; st.peek = null; render(); } });
-  const crash = el('button.crash', { 'aria-label': 'Apps crashed 3 times, Saturday 3:12 PM. Open the reports.', title: '3 app crashes, Sat 3:12 PM', onclick: () => { show('Reports'); tabs[2].focus({ preventScroll: true }); } }, drawing('0 0 18 12', '', 'M1 8h3.500c2.500 0 3.200-1.800 2-4M17 4.500h-3.500c-2.500 0-3.200 1.800-2 4'));
+  const crash = el('button.crash', { 'aria-label': 'Apps crashed 3 times, Saturday 3:12 PM. Open History.', title: '3 app crashes, Sat 3:12 PM', onclick: () => { show('History'); tabs[2].focus({ preventScroll: true }); } }, drawing('0 0 18 12', '', 'M1 8h3.500c2.500 0 3.200-1.800 2-4M17 4.500h-3.500c-2.500 0-3.200 1.800-2 4'));
   const names = el('div.names', { 'aria-hidden': 'true' }, [['CPU', 30], ['GPU', 94], ['Memory', 142], ['Mic', 168]].map(([n, y]) => { const s = el('span', {}, n); s.style.top = y / 12.5 + 'em'; return s; }));
   const now = el('div', {}, el('div.now', {}, el('div.free', {}, free, el('p', {}, 'free of 64 GB. Each line is a quarter of a gigabyte.')), box, el('div.watchers', {}, watchers)), el('div.time', {}, el('div.controls', {}, periods, replay, el('div.reading', {}, when, cpu, gpu, mem)), el('div.tracks', {}, names, chart, slider, crash)));
   const made = new Map();
@@ -455,14 +455,14 @@ let openConsole = () => {};
     const row = el('button.soft.agent', { onclick: () => { st.agent = st.agent === name ? '' : name; render(); } }, el('span', {}, el('b', {}, name), what), gb, el('span.lane', {}, canvas), bid); return { row, what, gb, bid };
   });
   const capacity = el('span');
-  const health = el('div.health', { hidden: true }, el('h3', {}, 'AI pressure'),
+  const health = el('div.health', { hidden: true }, el('h3', {}, 'Two agents need you'),
     el('p', {}, 'Sample data · ' + aiMemory + ' in detected apps · ', capacity),
-    el('section.overview', {}, detected(), contextMeter()),
-    el('h3', {}, 'Session and model activity'),
+    el('section.overview', {}, detected(), el('div.limits', {}, contextMeter(), shortLimit(), meter('Claude · Weekly limit', 38, 'Resets in 3 days'), meter('Codex · Weekly limit', 22, 'Resets in 4 days'))),
+    el('h3', {}, 'Sessions and models'),
     ...[
-      ['Claude Code', 'Needs approval', 'Waiting for permission to run a command'],
-      ['Codex', 'Possible stall', 'Command still open · no progress reported for 12 minutes'],
-      ['Amplifier', 'Retrying', 'Four consecutive failures or retries'],
+      ['theguard · Claude Code', 'Needs approval', 'Waiting 5 minutes for permission to run a command'],
+      ['site · Codex', 'Possible stall', 'Command still open · no progress reported for 12 minutes'],
+      ['notes · Amplifier', 'Working', 'Last progress 20 seconds ago · 24% of its context used'],
       ['Ollama', 'Model in memory', '8 GB resident · activity unknown'],
     ].map(([name, status, detail]) => el('div', {}, el('b', {}, name), el('span', {}, status), el('span', {}, detail))));
   const turns = el('div');
@@ -471,7 +471,7 @@ let openConsole = () => {};
     set(whichHealth, 'aria-pressed', on); set(whichTurns, 'aria-pressed', !on);
     if (!on) lanes.forEach((l) => l.settle());
   }
-  const whichHealth = el('button.soft', { onclick: () => switchHealth(true) }, 'Overview');
+  const whichHealth = el('button.soft', { onclick: () => switchHealth(true) }, 'Sessions');
   const whichTurns = el('button.soft', { onclick: () => switchHealth(false) }, 'Turns');
   agents.append(el('div.agent-pages', {}, whichHealth, whichTurns), turns, health);
   switchHealth(true);
@@ -493,11 +493,15 @@ let openConsole = () => {};
     for (const x of actions) text(x.b, x.word());
   }
 
-  /* Reports. The week is a line, and it parts on the day of a crash. */
+  /* History. The week is a line, and it parts on the day of a crash. */
   const REPORTS = [['Preview crashed', 'Sat 3:12 PM, twice', 'Preview crashed twice', 'Only Preview was affected, not your Mac. An update for it may help.', '{"app_name":"Preview","bug_type":"309","name":"Preview"}\n[The rest of the report macOS wrote]'], ['Notes crashed', 'Sat 3:12 PM', 'Notes crashed', 'Only Notes was affected, not your Mac. An update for it may help.', '{"app_name":"Notes","bug_type":"309","name":"Notes"}\n[The rest of the report macOS wrote]'], ['11 routine notes', 'All week', 'Nothing went wrong', 'macOS makes these notes about busy programs. You can ignore them.', '[The notes, newest first]']];
   const week = el('canvas', { 'aria-hidden': 'true' }), reportTitle = el('h4'), reportBody = el('p'), raw = el('pre', { hidden: true }), rawButton = el('button.soft.outlined', { onclick: () => { st.raw = !st.raw; render(); } });
   const reportButtons = REPORTS.map(([n, t], i) => el('button.soft.report', { onclick: () => { st.report = i; render(); } }, el('b', {}, n), el('span', {}, t)));
-  const reports = el('div.view', {}, el('h3', {}, 'Your Mac hasn’t crashed this week'), el('p', {}, 'Apps crashed 3 times.'), el('div.week', {}, week), el('div.days', { 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'].map((d) => el('span' + (d === 'Sat' ? '.crashed' : ''), {}, d))), el('div.reports', {}, el('div', {}, reportButtons), el('div', { 'aria-live': 'polite' }, reportTitle, reportBody, el('div.actions', {}, rawButton), raw)));
+  const reports = el('div.view', {}, el('h3', {}, 'What your agents did'), el('div.health.story', {}, ...[
+    ['theguard', '9 turns finished', 'Waited 14 minutes for you. Its memory grew by 3.1 GB before the slowdown at 2:40 AM, more than any other session.'],
+    ['site', '4 turns finished', 'Two commands failed and were run again.'],
+  ].map(([name, did, more]) => el('div', {}, el('b', {}, name), el('span', {}, did), el('span', {}, more)))),
+    el('h3', {}, 'Crash reports'), el('p', {}, 'Your Mac hasn’t crashed this week. Apps crashed 3 times.'), el('div.week', {}, week), el('div.days', { 'aria-hidden': 'true' }, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Today'].map((d) => el('span' + (d === 'Sat' ? '.crashed' : ''), {}, d))), el('div.reports', {}, el('div', {}, reportButtons), el('div', { 'aria-live': 'polite' }, reportTitle, reportBody, el('div.actions', {}, rawButton), raw)));
   function paintWeek() {
     const W = week.clientWidth, H = week.clientHeight; if (!W) return; const sharp = clamp(devicePixelRatio || 1, 1, 3), pen = week.getContext('2d'), at = W * 11 / 14, y = H * 0.55, tail = Math.min(120, W * 0.12);
     week.width = W * sharp; week.height = H * sharp; pen.scale(sharp, sharp); pen.strokeStyle = paint.strong; pen.lineWidth = 2.4; pen.lineCap = pen.lineJoin = 'round';
@@ -514,8 +518,8 @@ let openConsole = () => {};
 
   function render() {
     text(head, st.view === 'Now' && past() ? clock(st.at) : title(st.paused.size)); back.hidden = st.view !== 'Now' || !past(); note.hidden = !st.ask; set(ask, 'aria-expanded', st.ask);
-    tabs.forEach((b) => set(b, 'aria-pressed', b.textContent === st.view)); now.hidden = st.view !== 'Now'; agents.hidden = st.view !== 'Agents'; reports.hidden = st.view !== 'Reports'; settings.hidden = st.view !== 'Settings';
-    if (st.view === 'Agents') { renderAgents(); lanes.forEach((l) => l.settle()); } if (st.view === 'Reports') renderReports(); if (st.view === 'Settings') updates.forEach((f) => f()); if (st.view !== 'Now') return;
+    tabs.forEach((b) => set(b, 'aria-pressed', b.textContent === st.view)); now.hidden = st.view !== 'Now'; agents.hidden = st.view !== 'Agents'; reports.hidden = st.view !== 'History'; settings.hidden = st.view !== 'Settings';
+    if (st.view === 'Agents') { renderAgents(); lanes.forEach((l) => l.settle()); } if (st.view === 'History') renderReports(); if (st.view === 'Settings') updates.forEach((f) => f()); if (st.view !== 'Now') return;
     const { list, free: left } = running(), W = box.clientWidth, { u, edge, step } = place(W), lit = st.hot || st.follow, focus = document.activeElement, kept = new Set(); text(free, left + ' GB');
     /* Biggest first for the keyboard and screen readers, though it hangs lowest. */
     list.forEach((a, i) => {

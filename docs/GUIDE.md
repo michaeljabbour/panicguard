@@ -2,7 +2,7 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.6.1. [Check the roadmap](ROADMAP.md) to see what is included. The [latest download](https://github.com/michaeljabbour/theguard/releases/latest) may be an earlier version until 0.6.1 is released.
+This guide covers version 0.6.1. [Check the roadmap](ROADMAP.md) to see what is included.
 
 ## Connecting agents
 
@@ -60,11 +60,16 @@ Open it from the menu, or right-click the icon.
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
   - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
   - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
+
+    ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
+
   - On Mac, **Setup** has connections and rules. On Windows and Linux, **Signals** and **Rubric** have their own pages.
 - **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. If the Mac crashed more than once, it says whether it was the same problem.
 - **Settings.**
 
 ![An earlier moment](pictures/timeline.png)
+
+![What sessions did in the last day, with sample data](pictures/history.png)
 
 ## Updates
 

@@ -74,9 +74,9 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Limit automatic release checks to once per 24 hours across restarts.
 - [x] Offer one-click installation of verified, published updates in supported builds.
 
-## 0.5.4
+## Shipped in 0.5.4
 
-[Latest stable downloads](https://github.com/michaeljabbour/theguard/releases/latest) · [Connect your agents](AGENTS.md#connect)
+[Download 0.5.4 for Mac or Linux](https://github.com/michaeljabbour/theguard/releases/tag/v0.5.4) · [Connect your agents](AGENTS.md#connect)
 
 - [x] Offer resource-only MCP registration during Mac onboarding and let existing users inspect or remove matching entries.
 - [x] Switch between Small and Large from the Mac menu and keep the choice across launches.
@@ -90,7 +90,9 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 
 ## 0.6.1: people running many agents
 
-These are built and waiting to be released. Mac, Windows and Linux have all of them unless noted.
+[Latest stable downloads](https://github.com/michaeljabbour/theguard/releases/latest) · [See what changed](../CHANGELOG.md)
+
+Mac, Windows and Linux have all of these unless noted. Windows builds from source while signing is pending.
 
 - [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
@@ -116,7 +118,6 @@ These are built and waiting to be released. Mac, Windows and Linux have all of t
 ## Release and validation work
 
 - [ ] Verify client reload, approval and competing claims across supported clients.
-
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
 - [ ] Offer a Homebrew cask.
