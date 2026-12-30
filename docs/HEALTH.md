@@ -49,7 +49,7 @@ The context bar shows the highest recent session percentage. A reported percenta
 
 ## Linux setup
 
-The [Linux download](../portable/DOWNLOAD.md) includes the adapters from the version after 0.5.4. From the unpacked folder or a checkout, with Python 3.9 or later:
+The [Linux download](../portable/DOWNLOAD.md) includes the adapters from 0.6.1. From the unpacked folder or a checkout, with Python 3.9 or later:
 
 ```sh
 python3 integrations/setup_sessions.py

@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.
 - See context and subscription limits in the menu and on Now, with the weekly limit and reset times when Claude Code reports them.

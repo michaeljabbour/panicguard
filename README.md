@@ -15,6 +15,8 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
+**0.6.1**, not yet released, starts the menu and console with the agents that need you, then context and subscription limits. It also adds History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [See what changed](CHANGELOG.md).
+
 **0.5.4** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
 ## Install
@@ -30,7 +32,7 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 
 Four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes the Mac app and its records. [Remove optional adapters separately](docs/HEALTH.md#privacy-and-removal).
 
-**Linux download.** From the version after 0.5.4, the archive also holds what AI agents need to connect. Unpack it somewhere it can stay and run `./theguard --guard`. [Its instructions](portable/DOWNLOAD.md) cover setup, moving and removal.
+**Linux download.** From 0.6.1, the archive also holds what AI agents need to connect. Unpack it somewhere it can stay and run `./theguard --guard`. [Its instructions](portable/DOWNLOAD.md) cover setup, moving and removal.
 
 **Windows and Linux from source.** Needs Rust.
 

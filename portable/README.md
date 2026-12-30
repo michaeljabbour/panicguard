@@ -2,7 +2,7 @@
 
 One Rust program with the same words, rules and look as the Mac app. The [guide](../docs/GUIDE.md) describes how to use it; this page says what differs.
 
-On Linux, the [release download](DOWNLOAD.md) needs no build. From the version after 0.5.4 it includes the scripts that connect AI agents.
+On Linux, the [release download](DOWNLOAD.md) needs no build. From 0.6.1 it includes the scripts that connect AI agents.
 
 ## Build and run
 

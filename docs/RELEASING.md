@@ -7,7 +7,7 @@ The keys below are optional. Without the Mac's, make that download on your own M
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
 # Date it in CHANGELOG.md, commit, then:
-git tag v0.5.4 && git push origin v0.5.4
+git tag v0.6.1 && git push origin v0.6.1
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
@@ -44,7 +44,7 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 `scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
 
 ```sh
-gh release upload v0.5.4 dist/TheGuard-0.5.4.dmg
+gh release upload v0.6.1 dist/TheGuard-0.6.1.dmg
 ```
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
@@ -55,4 +55,4 @@ Only publishing a stable release tagged `vX.Y.Z` makes it eligible. A push to ma
 
 Keep the exact filenames from release.yml and check GitHub supplies a SHA-256 digest for each. Mac requires the same signing team (the project's Team ID for an ad-hoc install), a valid app signature, the expected bundle identifier and version, and Gatekeeper acceptance. Windows requires the signed x64 filename and valid Authenticode signature. Linux takes only the program from the verified x64 tarball, so the agent scripts beside it stay as they were until the person unpacks a new download. All require a writable installation directory. A missing or unsigned asset requires a manual installation. Users of 0.5.0 need one manual upgrade to receive the installer.
 
-To smoke-test a published Mac download without touching an installed app, run `TG_TEST_RELEASE=0.5.4 swift test --filter InstallTests` with the current latest version instead of 0.5.4. Test the actual restart on disposable installations of each supported OS before publishing.
+To smoke-test a published Mac download without touching an installed app, run `TG_TEST_RELEASE=0.6.1 swift test --filter InstallTests` with the current latest version instead of 0.6.1. Test the actual restart on disposable installations of each supported OS before publishing.

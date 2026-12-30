@@ -88,18 +88,9 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Keep portable recovery records when a program cannot resume or a saved record needs review.
 - [x] Reuse Cargo builds and run focused checks for documentation and website pull requests.
 
-## Release and validation work
+## 0.6.1: people running many agents
 
-- [ ] Verify client reload, approval and competing claims across supported clients.
-
-- [ ] Test the full update and restart from a prior installation on every supported platform.
-- [ ] Complete Windows signing before offering a Windows binary on the homepage.
-- [ ] Offer a Homebrew cask.
-- [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
-
-## In the next release: people running many agents
-
-These are built and waiting for a release. Mac, Windows and Linux have all of them unless noted.
+These are built and waiting to be released. Mac, Windows and Linux have all of them unless noted.
 
 - [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
@@ -113,6 +104,15 @@ These are built and waiting for a release. Mac, Windows and Linux have all of th
 - [x] Summarize what happened in a period: turns, waits, errors and, on Mac, leftover helpers.
 - [x] Name the session that changed most before a slowdown.
 
+## Release and validation work
+
+- [ ] Verify client reload, approval and competing claims across supported clients.
+
+- [ ] Test the full update and restart from a prior installation on every supported platform.
+- [ ] Complete Windows signing before offering a Windows binary on the homepage.
+- [ ] Offer a Homebrew cask.
+- [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
+
 ## Exploring next
 
 | Question | What works already | What remains |
@@ -123,7 +123,7 @@ These are built and waiting for a release. Mac, Windows and Linux have all of th
 
 ## Longer-term milestones
 
-**0.6** — Investigate Linux screen-use coverage, Windows notification icons, translations, a VoiceOver review with daily users and usability testing of pause and resume.
+**Before 1.0** — Investigate Linux screen-use coverage, Windows notification icons, translations, a VoiceOver review with daily users and usability testing of pause and resume.
 
 **1.0** — Validate pressure limits against real emergency cases that people choose to share.
 

@@ -14,7 +14,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 | MCP registration | Adds a local command to existing client profiles. The command exposes only `claim`, `renew` and `release`. |
 | Session reporting | Optional [activity hooks](HEALTH.md) for context and progress. Installing hooks alone does not register MCP. |
 
-### Mac setup in 0.5.4
+### Mac setup in 0.6.1
 
 1. Move TheGuard into Applications before opening it. Registration needs Python 3.11 or later.
 2. Keep **Register MCP for bidding in existing agent profiles** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
