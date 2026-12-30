@@ -510,4 +510,5 @@ fn main() {
     #[test] fn a_name_can_be_protected_even_when_numbered() { let a = |n: &str| App { name: n.into(), pids: vec![], memory: 1, cpu: 0.0, mine: true, kept: false }; assert!(why_not(&a("bash (12)")).is_some() && why_not(&a("orca")).is_some() && why_not(&a("node (12)")).is_none()); }
 }
 mod health;
+mod insight;
 mod sessions;

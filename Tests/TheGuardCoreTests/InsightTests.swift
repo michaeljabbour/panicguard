@@ -20,7 +20,7 @@ final class InsightTests: XCTestCase {
     }
     func testWhoWaitedLongestComesFirst() {
         let q = AgentNeed.queue([.init(id: "a", name: "a", kind: .failures, since: t - 900), .init(id: "b", name: "b", kind: .approval, since: t - 60), .init(id: "c", name: "c", kind: .approval, since: t - 600)])
-        XCTAssertEqual(q.map(\.id), ["c", "b", "a"]); XCTAssertEqual(q[0].words(t), "Has waited 10 min for your approval"); XCTAssertFalse(AgentNeed(id: "d", name: "d", kind: .limited, since: t).calls)
+        XCTAssertEqual(q.map(\.id), ["c", "b", "a"]); XCTAssertEqual(q[0].words(t), "Waited 10 min for approval"); XCTAssertFalse(AgentNeed(id: "d", name: "d", kind: .limited, since: t).calls)
     }
     func testTheMenuBarSaysBoth() {
         let both = BarSigns.of(.calm, needs: 2, watching: 1, limit: 95, context: 95)

@@ -24,6 +24,8 @@ pub struct Note {
     #[serde(default, skip_serializing_if = "Option::is_none")] pub c: Option<u64>,
     /// Memory of its program and everything that started, in MB. None when it can't be told.
     #[serde(default, skip_serializing_if = "Option::is_none")] pub mb: Option<u64>,
+    /// The name of the folder it works in. Never a path.
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub f: Option<String>,
     /// How many other sessions run in that same program, and so share that memory.
     #[serde(default, skip_serializing_if = "none")] pub o: u64,
 }
@@ -54,7 +56,7 @@ pub fn notes(rows: &[Value], table: &Table, now: u64) -> Vec<Note> {
         let n = |k: &str| v[k].as_f64().filter(|x| (0.0..=1e16).contains(x)).map(|x| x as u64);
         let (u, w) = (n("used"), n("window").filter(|w| *w > 0)); let c = n("percent").or_else(|| Some(u? as u128 * 100 / w? as u128).map(|c| c as u64)).map(|c| c.min(100));
         let model = v["model"].as_str().map(|m| m.chars().filter(|c| c.is_ascii_alphanumeric() || "_.:/-".contains(*c)).take(64).collect::<String>()).filter(|m| !m.is_empty());
-        Some((seen, pid, Note { i: i.into(), s: s.into(), e: e.into(), q, n: model, k: n("tokens"), u, w, c, mb: n("bytes").filter(|_| runtime(s)).map(|b| b >> 20), o: 0 }))
+        Some((seen, pid, Note { i: i.into(), s: s.into(), e: e.into(), q, n: model, k: n("tokens"), u, w, c, mb: n("bytes").filter(|_| runtime(s)).map(|b| b >> 20), f: crate::insight::folder(v["folder"].as_str()), o: 0 }))
     }).collect();
     live.sort_by_key(|x| std::cmp::Reverse(x.0)); live.truncate(MOST);
     let roots: HashSet<u32> = live.iter().filter_map(|x| x.1).collect(); let sizes = measure(&roots, table);
@@ -86,7 +88,7 @@ pub fn read(k: &mut Keep, from: u64, to: u64) -> Vec<Moment> { k.lines(SESSIONS.
 pub fn at(all: &[Moment], t: u64) -> &[Note] { let i = all.partition_point(|m| m.t <= t); all[..i].last().filter(|m| t - m.t <= 150).map_or(&[], |m| &m.x) }
 
 impl Note {
-    pub fn name(&self) -> String { format!("{} · {}", self.s, self.n.clone().unwrap_or_else(|| self.i.chars().take(6).collect())) }
+    pub fn name(&self) -> String { if let Some(f) = &self.f { return format!("{f} \u{b7} {}", self.s) } format!("{} · {}", self.s, self.n.clone().unwrap_or_else(|| self.i.chars().take(6).collect())) }
     pub fn state(&self) -> String {
         let s = match self.e.as_str() { "tool" => "Running a tool", "approval" => "Waiting for approval", "denied" => "Approval denied", "limited" => "Rate limited", "failure" => "Something failed", "retry" => "Retrying", "done" => "Finished its turn", "loaded" => "Model in memory", "unknown" => "Usage reported", "working" => "Working", "ready" => "Ready", "serving" => "Serving", x => x };
         if self.q < 120 || RUNTIMES.contains(&self.s.as_str()) { s.into() } else if self.q < 7200 { format!("{s}, last heard {} min before", self.q / 60) } else { format!("{s}, last heard {} h before", self.q / 3600) }
@@ -98,7 +100,7 @@ impl Note {
     }
 }
 /// 950, 130K, 2.1M
-fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 999_500 { format!("{:.0}K", n as f64 / 1e3) } else { format!("{:.1}M", n as f64 / 1e6) } }
+pub fn short(n: u64) -> String { if n < 1000 { n.to_string() } else if n < 999_500 { format!("{:.0}K", n as f64 / 1e3) } else { format!("{:.1}M", n as f64 / 1e6) } }
 
 #[cfg(test)] mod tests {
     use super::*; use serde_json::json;

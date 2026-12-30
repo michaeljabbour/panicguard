@@ -47,7 +47,7 @@ public struct AgentNeed: Equatable, Identifiable, Sendable {
     public func words(_ now: Int) -> String {
         let t = Insight.span(now - since)
         switch kind {
-        case .approval: return "Has waited \(t) for your approval"
+        case .approval: return "Waited \(t) for approval"
         case .stall: return "No progress for \(t). It may be a long build"
         case .failures: return "Keeps failing or retrying"
         case .limited: return "Rate limited for \(t)"
@@ -128,7 +128,7 @@ public struct SessionStory: Equatable, Identifiable, Sendable {
     public static func summary(_ all: [SessionStory], helpers: Int, crashes: Int) -> String {
         guard !all.isEmpty || crashes > 0 || helpers > 0 else { return "No agent session reported in this time." }
         var w: [String] = []; let turns = all.reduce(0) { $0 + $1.turns }, blocked = all.filter { $0.waited >= 600 }, failed = all.filter { $0.failures > 0 }.count
-        if !all.isEmpty { w.append((all.count == 1 ? "1 session worked" : "\(all.count) sessions worked") + " and finished \(turns == 1 ? "1 turn" : "\(turns) turns").") }
+        if !all.isEmpty { w.append((all.count == 1 ? "1 session worked" : "\(all.count) sessions worked") + (turns == 0 ? "" : " and finished \(turns == 1 ? "1 turn" : "\(turns) turns")") + ".") }
         if let worst = blocked.max(by: { $0.waited < $1.waited }) { w.append(blocked.count == 1 ? "\(worst.name) waited \(Insight.span(worst.waited)) for you." : "\(blocked.count) waited for you, \(worst.name) the longest at \(Insight.span(worst.waited)).") }
         if failed > 0 { w.append(failed == 1 ? "1 reported failures or retries." : "\(failed) reported failures or retries.") }
         if helpers > 0 { w.append(helpers == 1 ? "1 helper is still running after its agent closed." : "\(helpers) helpers are still running after their agents closed.") }

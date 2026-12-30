@@ -107,6 +107,12 @@ impl Book {
         let Some(w) = self.work.iter().find(|w| w.claim.id == id && w.claim.owner(k)).filter(|w| !w.files.is_empty()) else { return vec![] };
         self.agents.keys().filter(|o| **o != k).filter_map(|o| { let theirs: Vec<&WorkFile> = self.work.iter().filter(|x| x.claim.owner(*o)).flat_map(|x| &x.files).collect(); let mine: Vec<&str> = w.files.iter().filter(|f| theirs.iter().any(|t| f.meets(t))).map(|f| f.shown()).collect(); (!mine.is_empty()).then_some((*o, mine)) }).collect()
     }
+    /// Every pair on the same files now, once each.
+    pub fn overlaps(&self) -> Vec<crate::state::Overlap> {
+        let mut by: std::collections::BTreeMap<Vec<String>, std::collections::BTreeSet<String>> = Default::default(); let all: Vec<(Key, u32)> = self.agents.keys().flat_map(|k| self.work.iter().filter(|w| w.claim.owner(*k)).map(|w| (*k, w.claim.id))).collect();
+        for (k, id) in all { for (o, paths) in self.shared(k, id) { let mut who = vec![self.name(k).to_string(), self.name(o).to_string()]; who.sort(); by.entry(who).or_default().extend(paths.into_iter().map(String::from)) } }
+        by.into_iter().map(|(agents, p)| crate::state::Overlap { agents, paths: p.into_iter().collect() }).collect()
+    }
     fn works(&mut self, k: Key, id: u32, files: &[WorkFile], now: u64) {
         let Some(i) = self.work.iter().position(|w| w.claim.id == id) else { return }; self.work[i].files = files.to_vec();
         let with: Vec<Key> = self.shared(k, id).into_iter().map(|s| s.0).filter(|o| !self.work[i].met.contains(o)).collect(); for o in with { self.work[i].met.push(o); self.say(now, format!("{} and {} are working on the same files.", self.name(k), self.name(o))) }

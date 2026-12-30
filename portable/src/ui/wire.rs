@@ -10,7 +10,7 @@ trait Wire: Sized { fn out(&self) -> Value; fn back(v: &Value) -> Option<Self>; 
 macro_rules! plain { ($($t:ty),*) => { $(impl Wire for $t { fn out(&self) -> Value { json!(self) } fn back(v: &Value) -> Option<Self> { serde_json::from_value(v.clone()).ok() } })* } }
 macro_rules! shape { ($t:ident { $($f:ident),* }) => { impl Wire for $t { fn out(&self) -> Value { let $t { $($f),* } = self; json!({ $(stringify!($f): $f.out()),* }) } fn back(v: &Value) -> Option<Self> { Some($t { $($f: Wire::back(&v[stringify!($f)])?),* }) } } } }
 macro_rules! choice { ($t:ident { $($c:ident),* }) => { impl Wire for $t { fn out(&self) -> Value { json!(match self { $($t::$c => stringify!($c)),* }) } fn back(v: &Value) -> Option<Self> { $(if v == stringify!($c) { return Some($t::$c) })* None } } } }
-plain!(String, bool, u32, u64, usize, f64, Step, Rubric, Sample, crate::sessions::Moment, AgentDecision, Settings, Notice, feedback::Shown, feedback::Ask);
+plain!(String, bool, u32, u64, usize, f64, Step, Rubric, Sample, crate::sessions::Moment, AgentDecision, Overlap, Settings, Notice, feedback::Shown, feedback::Ask);
 impl<T: Wire> Wire for Vec<T> { fn out(&self) -> Value { Value::Array(self.iter().map(Wire::out).collect()) } fn back(v: &Value) -> Option<Self> { v.as_array()?.iter().map(Wire::back).collect() } }
 impl<T: Wire> Wire for Option<T> { fn out(&self) -> Value { self.as_ref().map_or(Value::Null, Wire::out) } fn back(v: &Value) -> Option<Self> { if v.is_null() { Some(None) } else { T::back(v).map(Some) } } }
 impl<T: Wire> Wire for Arc<T> { fn out(&self) -> Value { (**self).out() } fn back(v: &Value) -> Option<Self> { T::back(v).map(Arc::new) } }
@@ -19,7 +19,7 @@ choice!(Level { Fine, Strained, Critical }); choice!(Kind { Browser, Ai, Buildin
 shape!(Readings { total_mb, used_mb, free_mb, memory_percent, swap_mb, cpu_percent, gpu_percent, heat, pressure }); shape!(AppView { name, memory_mb, cpu_percent, gpu_percent, kind, paused, paused_by, can_pause, why_not, protected, exe });
 shape!(Using { app, uses, ai }); shape!(Used { app, uses, ai, count, last }); shape!(Report { title, explanation, app, times, latest, system, file }); shape!(Trial { caught, missed, false_alarms }); shape!(Done { ok, message });
 shape!(AgentTurn { id, agent, why, mb, state, starts_in, lasts, bid, behind, tools, first, may_bid, because }); shape!(SignalNote { id, agent, signal, title, outcome, step, t, measured, claimed_mb, used_mb, says, worth });
-shape!(AgentsState { families, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, agents, history, reports, snoozed_until, new_version, silent, notice });
+shape!(AgentsState { families, overlaps, sharing, room_mb, kept_free_mb, turns, decisions, signals, more, settled, rubric, week }); shape!(View { time, level, headline, now, apps, privacy, today, agents, history, reports, snoozed_until, new_version, silent, notice });
 
 // ---- the guard's end
 
@@ -33,8 +33,8 @@ static LEAVING: AtomicBool = AtomicBool::new(false);
 /// Clicking the icon takes the focus from the panel, which closes it. Without this the same click would open it again.
 static CLOSED: Mutex<Option<Instant>> = Mutex::new(None);
 fn kind(w: Which) -> &'static str { match w { Which::Panel => "panel", Which::Console(_) => "console", Which::Welcome => "welcome", Which::Notices => "notices" } }
-fn page(w: Which) -> &'static str { match w { Which::Console(Tab::Agents) => "agents", Which::Console(Tab::Reports) => "reports", Which::Console(Tab::Settings) => "settings", Which::Console(Tab::Now) => "now", _ => "" } }
-pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(match p { "agents" => Tab::Agents, "reports" => Tab::Reports, "settings" => Tab::Settings, _ => Tab::Now }), "welcome" => Which::Welcome, "notices" => Which::Notices, _ => Which::Panel } }
+fn page(w: Which) -> &'static str { match w { Which::Console(Tab::Agents) => "agents", Which::Console(Tab::History) => "history", Which::Console(Tab::Settings) => "settings", Which::Console(Tab::Now) => "now", _ => "" } }
+pub fn which(k: &str, p: &str) -> Which { match k { "console" => Which::Console(match p { "agents" => Tab::Agents, "history" | "reports" => Tab::History, "settings" => Tab::Settings, _ => Tab::Now }), "welcome" => Which::Welcome, "notices" => Which::Notices, _ => Which::Panel } }
 
 /// The guard calls this once, when it can answer. On the very first run it opens the welcome.
 pub fn serve(act: Arc<dyn Act>) { let first = !act.settings().welcomed; if ACT.set(act).is_ok() && first && !crate::desk::quiet() { open(Which::Welcome, None); } }

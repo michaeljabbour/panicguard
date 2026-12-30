@@ -61,6 +61,8 @@ pub struct AgentTurn {
     pub because: String,                                 // one or two sentences: why it is running or waiting
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct AgentDecision { pub t: u64, pub text: String }
+/// Agents that say they are working on the same files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct Overlap { pub agents: Vec<String>, pub paths: Vec<String> }
 /// Something TheGuard measured, in words, with what the agent said beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SignalNote {
@@ -69,7 +71,7 @@ pub struct SignalNote {
 }
 #[derive(Clone, Debug, Default)]
 pub struct AgentsState {
-    pub families: Vec<String>,
+    pub families: Vec<String>, pub overlaps: Vec<Overlap>,
     pub sharing: bool, pub room_mb: u64, pub kept_free_mb: u64,
     /* decisions: newest first */ pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
     pub more: usize, pub settled: usize,                 // `more`: signals not shown. `settled`: small ones today
@@ -129,6 +131,10 @@ pub trait Act: Send + Sync {
     fn history(&self, from: u64, to: u64) -> Vec<Sample>;
     /// What each agent session was doing, about once a minute, between two moments.
     fn sessions(&self, from: u64, to: u64) -> Vec<Moment>;
+    /// What each agent session last reported, as its adapter wrote it.
+    fn reported(&self) -> Vec<serde_json::Value> { crate::health::rows().unwrap_or_default() }
+    /// Made-up work to show instead of this computer's own, for pictures and tests.
+    fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> { None }
     /// The start of a report's own text.
     fn report_text(&self, file: &str) -> Option<String>;
     /// What to paste for agents that aren't connected.
