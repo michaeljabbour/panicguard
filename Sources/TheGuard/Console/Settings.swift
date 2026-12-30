@@ -100,7 +100,7 @@ struct SettingsView: View {
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)
             row("Listen") { HStack(spacing: 6) { ForEach([("Question", Sound.Clip.question, 1.4), ("Emergency", .emergency, 5), ("All clear", .allClear, 2.6)], id: \.0) { n, c, k in Button(n) { LineField.touch(lines, "a", at: 0.4, pull: k * 2.5); Sound.shared.play(c, force: true) }.buttonStyle(PillButton()) } } }
-            row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }
+            row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }.onChange(of: speak) { _, on in if !on { Sound.shared.quiet() } }
             // Choosing the one already chosen plays it again.
             row("Voice", "Choose one to hear it.") { choose("Voice", Binding(get: { Sound.voices.contains(voice) ? voice : Sound.voices[0] }, set: { voice = $0; LineField.touch(lines, "a", at: 0.4, pull: 5); Sound.shared.hear($0) }), Sound.voices.map { ($0, $0.capitalized) }) }
             row("Lines sound when you touch them", "Run the pointer across the line above to hear it.") { flip("Lines sound when you touch them", $lineSound) }.onChange(of: lineSound) { _, _ in LineSound.prepare() }

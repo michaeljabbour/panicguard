@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- The voice speaks in short sentences: what happened, what TheGuard did, and what to do. Marshall and Kimberly have five phrasings of each, so it doesn't repeat itself.
+- The voice says one thing at a time. Several alarms at once become one message, a repeat is shorter, and after three in half an hour it leaves it to the sound.
+- The voice stays quiet while your camera or microphone is in use, and ends its sentence and stops when you pause or resume something.
+
 ## 0.6.1, December 30, 2026
 
 - The menu, the console and the icon now start with agents that wait for you. The icon shows both signs: agents waiting, and apps using your microphone, camera or screen.

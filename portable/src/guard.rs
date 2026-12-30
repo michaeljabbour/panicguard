@@ -1,6 +1,6 @@
 //! The part that stays running. It looks every few seconds, warns, answers agents, holds the work that has to give way, and pauses the biggest app
 //! when memory is nearly gone. One thread watches, one answers the line, one writes things down, and the main one shows the menu, so a window can take its place.
-use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip, Line}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Used, Using, View}, state_file, strain, suspects, today::Today, updates, Kept, Strain};
+use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Used, Using, View}, state_file, strain, suspects, today::Today, updates, voice::Cause, Kept, Strain};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap, HashSet, VecDeque}, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, Sender}, Arc, Condvar, Mutex, MutexGuard, TryLockError}, thread, time::{Duration, Instant}};
 
@@ -129,9 +129,9 @@ impl Guard {
     /// The emergency is over. What it paused is the person's to resume.
     fn better(self: &Arc<Self>) {
         notices::withdraw(|n| n.rank() == Rank::Emergency); let v: std::collections::BTreeSet<String> = crate::held().into_values().filter(|k| k.2 == "guard").map(|k| k.1).collect(); let v: Vec<String> = v.into_iter().collect(); let g = self.clone();
-        if v.is_empty() { if !self.quiet() { notices::saying(Notice::new(Sort::Good, "good", "Memory is back to normal", "You can carry on."), Line::Clear, |_| {}) } return }
+        if v.is_empty() { if !self.quiet() { notices::saying(Notice::new(Sort::Good, "good", "Memory is back to normal", "You can carry on."), Cause::Clear, |_| {}) } return }
         let mut n = Notice::new(Sort::Safe, "safe", format!("It's safe to resume {}", list(&v)), "Memory is back to normal.").buttons(&[("later", "Not yet"), ("resume", if v.len() == 1 { "Resume" } else { "Resume all" })], "resume", "later"); if v.len() == 1 { n = n.app(&v[0], self.exe(&v[0])) }
-        notices::saying(n, Line::Clear, move |a| if a == "resume" { for n in &v { g.resume(n); } });
+        notices::saying(n, Cause::Resume, move |a| if a == "resume" { for n in &v { g.resume(n); } });
     }
     /// What someone answered another way, or what is over, leaves the board.
     fn settle_notices(&self, held: &HashMap<String, Kept>) { notices::withdraw(|n| matches!(n.sort, Sort::Paused | Sort::Held) && !held.contains_key(&n.app) || n.sort == Sort::Safe && !held.values().any(|k| k.2 == "guard")) }
@@ -187,7 +187,7 @@ impl Guard {
         let cur: HashSet<(String, String)> = using.iter().flatten().map(|a| (a["app"].as_str().unwrap_or("").into(), a["uses"].as_str().unwrap_or("").into())).collect(); let name = |k: &(String, String)| format!("{}|{}", k.0, k.1);
         for k in cur.iter().filter(|k| !was.contains(&name(k))) { let first = met.insert(name(k)); if first { let m = json!(met).to_string(); self.later(move |_| { fs::write(state_file().with_file_name("met.json"), m).ok(); }) }
             if mode == "always" || mode != "never" && first { if self.quiet() { continue } let uses = k.1.clone(); let body = format!("{}{}", if crate::privacy::is_ai(&k.0) { "It's an AI app. " } else { "" }, if first { "This is the first time TheGuard has seen it do this." } else { "" }); notices::show(Notice::new(Sort::Privacy, format!("privacy {}", name(k)), format!("{} is using your {}", k.0, k.1), body.trim()).app(&k.0, self.exe(&k.0)).buttons(&[("see", "Check access"), ("ok", "OK")], "ok", "ok"), move |a| if a == "see" { crate::ui::open_access(&uses) }) } }
-        *was = cur.iter().map(name).collect(); let mut c = self.core(); c.using = using.as_ref().map(|v| v.iter().map(|a| Using { app: a["app"].as_str().unwrap_or("").into(), uses: a["uses"].as_str().unwrap_or("").into(), ai: a["ai"] == true }).collect());
+        *was = cur.iter().map(name).collect(); sound::in_a_call(cur.iter().any(|k| matches!(k.1.as_str(), "microphone" | "camera"))); let mut c = self.core(); c.using = using.as_ref().map(|v| v.iter().map(|a| Using { app: a["app"].as_str().unwrap_or("").into(), uses: a["uses"].as_str().unwrap_or("").into(), ai: a["ai"] == true }).collect());
         c.today = day.used(); c.lines = day.lines(using.is_some()); fresh
     }
     fn took(&self, r: Readings, a: Vec<AppView>) {
@@ -237,7 +237,7 @@ impl Guard {
     /// The person hears whose work gave way. An emergency is always said, quiet or not.
     fn gave_way(&self, who: &[String]) {
         let Some((last, rest)) = who.split_last() else { return }; let (title, it) = if rest.is_empty() { (format!("{last}'s work is on hold"), "it") } else { (format!("Work by {} and {last} is on hold", rest.join(", ")), "they") };
-        notices::tell(Notice::new(Sort::GaveWay, "gave way", title, format!("Your computer was almost out of memory, so what {it} started was paused. It carries on by itself when there's room.")));
+        notices::saying(Notice::new(Sort::GaveWay, "gave way", title, format!("Your computer was almost out of memory, so what {it} started was paused. It carries on by itself when there's room.")), Cause::AgentsPaused, |_| {});
     }
     /// Makes the computer match the book: freezes what must be held and lets go of the rest. Returns whose work was newly held.
     fn enact(&self) -> Vec<String> {
@@ -262,12 +262,12 @@ impl Guard {
         // If something else is growing fast, waiting to see whether that was enough could be too late.
         let mine: HashSet<u32> = { let c = self.core(); gave.iter().chain(c.frozen.keys()).flat_map(|k| c.helpers.get(k).into_iter().flatten().map(|x| x.0 .0)).collect() };
         let runaway = !held.is_empty() && before.is_some_and(|b| holdings().iter().any(|(p, n)| !mine.contains(p) && b.get(p).is_some_and(|o| n.saturating_sub(*o) >= 1 << 30))); if !held.is_empty() && !runaway { return true }
-        let out = |body: &str| notices::saying(Notice::new(Sort::Critical, "critical", "Your computer is almost out of memory", body), Line::Critical, |_| {}); if !self.core().set.auto_pause || cfg!(target_os = "macos") && only().is_none() { out("Save your work and quit something now."); return false }      // the Mac has its own app
-        if crate::held().values().filter(|v| !v.2.starts_with("hold:")).map(|v| &v.1).collect::<HashSet<_>>().len() >= 3 { out("Three apps are already paused. Save your work and quit something now."); return false }
-        let list = match suspects(&before.cloned().unwrap_or_default()) { Ok(l) => l, Err(n) => { out(&format!("{n} is the cause, and it can't be paused safely. Save your work and quit it if you can.")); return false } };
-        let Some((n, mb)) = list.iter().take(3).find(|(n, _)| change(true, n, "guard")["ok"] == true).cloned() else { out("Nothing could be paused safely. Save your work and quit something now."); return false };
+        let out = |body: &str, why| notices::saying(Notice::new(Sort::Critical, "critical", "Your computer is almost out of memory", body), why, |_| {}); if !self.core().set.auto_pause || cfg!(target_os = "macos") && only().is_none() { out("Save your work and quit something now.", Cause::Short); return false }      // the Mac has its own app
+        if crate::held().values().filter(|v| !v.2.starts_with("hold:")).map(|v| &v.1).collect::<HashSet<_>>().len() >= 3 { out("Three apps are already paused. Save your work and quit something now.", Cause::StillShort); return false }
+        let list = match suspects(&before.cloned().unwrap_or_default()) { Ok(l) => l, Err(n) => { out(&format!("{n} is the cause, and it can't be paused safely. Save your work and quit it if you can."), Cause::Short); return false } };
+        let Some((n, mb)) = list.iter().take(3).find(|(n, _)| change(true, n, "guard")["ok"] == true).cloned() else { out("Nothing could be paused safely. Save your work and quit something now.", Cause::Short); return false };
         self.core().rec.event(now(), &format!("Memory was nearly gone, so {n} was paused.")); self.fresh.store(true, SeqCst);
-        let g = self.clone(); notices::withdraw(|n| n.key == "critical"); notices::saying(Notice::new(Sort::Paused, format!("paused {n}"), format!("{n} is paused"), format!("Your computer was almost out of memory, and {n} was using {:.1} GB. Its windows stay as they were, but calls and downloads may drop.", mb as f64 / 1024.0)).app(&n, self.exe(&n)).buttons(&[("quit", "Quit it\u{2026}"), ("resume", "Resume"), ("keep", "Keep paused")], "keep", "keep"), Line::Paused, move |a| { let r = match a { "resume" => g.resume(&n), "quit" => g.quit_app(&n), _ => return }; if !r.ok { desk::tell(&format!("{n} is still paused"), &r.message) } }); false
+        let g = self.clone(); notices::withdraw(|n| n.key == "critical"); notices::saying(Notice::new(Sort::Paused, format!("paused {n}"), format!("{n} is paused"), format!("Your computer was almost out of memory, and {n} was using {:.1} GB. Its windows stay as they were, but calls and downloads may drop.", mb as f64 / 1024.0)).app(&n, self.exe(&n)).buttons(&[("quit", "Quit it\u{2026}"), ("resume", "Resume"), ("keep", "Keep paused")], "keep", "keep"), Cause::AppPaused, move |a| { let r = match a { "resume" => g.resume(&n), "quit" => g.quit_app(&n), _ => return }; if !r.ok { desk::tell(&format!("{n} is still paused"), &r.message) } }); false
     }
 
     /// One request from an agent. `pid` is what the system says is calling. Nothing in the request says who it is.
@@ -417,11 +417,11 @@ fn did(ok: bool, m: impl Into<String>) -> Done { Done { ok, message: m.into() } 
 impl Act for Guard {
     fn view(&self) -> Arc<View> { self.view.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     fn look(&self) { let was = self.looked.swap(now(), SeqCst); if now().saturating_sub(was) > 3 { self.nudge() } }
-    fn pause(&self, app: &str) -> Done { let r = done(change(true, app, "")); if r.ok { sound::play(Clip::Held, None) } self.retake(); r }
+    fn pause(&self, app: &str) -> Done { let r = done(change(true, app, "")); if r.ok { sound::answered(Clip::Held) } self.retake(); r }
     fn resume(&self, app: &str) -> Done {
         // Letting an agent's held work go is a decision about the agent, or it would be held again at once.
         if let Some(who) = crate::held().values().find(|k| k.1.eq_ignore_ascii_case(app)).and_then(|k| k.2.strip_prefix("hold:").map(String::from)) { { let mut c = self.core(); let v: Vec<Key> = c.book.agents.iter().filter(|a| a.1.name == who).map(|a| *a.0).collect(); for k in v { c.book.let_go(k, now()) } } self.enact(); self.retake(); return did(true, format!("{app} is running again.")) }
-        let r = done(change(false, app, "")); if r.ok { self.undo(app); sound::play(Clip::Released, None) } self.retake(); r
+        let r = done(change(false, app, "")); if r.ok { self.undo(app); sound::answered(Clip::Released) } self.retake(); r
     }
     fn quit_app(&self, app: &str) -> Done {
         let l = crate::look(false); let a = match crate::find(&l, app) { Ok(a) => a, Err(r) => return done(r) }; if let Some(w) = crate::why_not(a) { return did(false, w) } let name = a.name.clone(); let mut v = crate::exactly(&l, a); v.sort_by_key(|p| p.0.as_u32()); if crate::held().values().any(|k| k.1 == name) { change(false, &name, ""); }
