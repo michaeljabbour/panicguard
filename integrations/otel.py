@@ -139,7 +139,7 @@ def receive(payload):
                     else:
                         continue
                     if event and isinstance(sid, str) and sid:
-                        health.record(source, sid, event, metrics, model if isinstance(model, str) else None, add)
+                        health.record(source, sid, event, metrics, model if isinstance(model, str) else None, add=add)
                 except (AttributeError, TypeError, ValueError, OSError, sqlite3.Error):
                     continue
 

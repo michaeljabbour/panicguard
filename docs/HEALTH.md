@@ -29,9 +29,19 @@ Review new hooks in your clients, then start a session. Codex offers Settings â†
 
 The context bar shows the highest recent session percentage. A reported percentage takes precedence over the estimate from last input and window size. Teal indicates below 75%, amber starts at 75% and red starts at 90%. Completed sessions and samples older than 15 minutes are excluded. These are display thresholds. An unavailable value never counts as zero.
 
+## Linux setup
+
+The [Linux download](../portable/DOWNLOAD.md) includes the adapters from the version after 0.5.4. From the unpacked folder or a checkout, with Python 3.9 or later:
+
+```sh
+python3 integrations/setup_sessions.py
+```
+
+It adds the same hooks to Claude Code and Codex as the Mac app does, and names each client it found. Add `--remove` to take matching entries out. Restart the client, review the new hooks, then start a session.
+
 ## Connecting a harness manually
 
-Use Python 3.10 or later from this checkout. The scripts use the standard library except when loaded as an Amplifier module. Paths in generated commands refer to this checkout. Keep it in place.
+Use Python 3.10 or later from this checkout or the unpacked Linux download. The scripts use the standard library except when loaded as an Amplifier module. Paths in generated commands refer to that folder. Keep it in place.
 
 ### Claude Code and Codex
 
@@ -74,7 +84,7 @@ Add `--port` to both commands if 4318 is taken. If you already send logs to anot
 
 ### Amplifier
 
-Point Amplifier at the `integrations` folder of this checkout. Amplifier installs the module from there, so nothing needs installing first. The module is the `amplifier_module_hooks_theguard` package in that folder.
+Point Amplifier at the `integrations` folder of this checkout or the unpacked Linux download. Amplifier installs the module from there, so nothing needs installing first. The module is the `amplifier_module_hooks_theguard` package in that folder.
 
 ```sh
 amplifier module add hooks-theguard --source /absolute/path/to/theguard/integrations --global

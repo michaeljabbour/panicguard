@@ -43,14 +43,14 @@ If a profile is registered but quiet, reload the client so it starts the updated
 
 ### Registration script for all platforms
 
-From the repository, with Python 3.11 or later, run the first command to preview. Run the second to apply.
+From the repository or the unpacked Linux download, with Python 3.11 or later, run the first command to preview. Run the second to apply.
 
 ```sh
 python3 scripts/connect-agents.py
 python3 scripts/connect-agents.py --apply
 ```
 
-The helper checks existing user profiles for Claude Code, Codex, Amplifier, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. On Windows use your Python launcher and the full executable path.
+The helper checks existing user profiles for Claude Code, Codex, Amplifier, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
 
 Before moving or uninstalling the app, use **Review clients → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. Client approvals, custom server entries and session hooks are separate.
 

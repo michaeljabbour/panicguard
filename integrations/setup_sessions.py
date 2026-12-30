@@ -68,10 +68,13 @@ def configure(path, source, remove=False):
 
 if __name__ == "__main__":
     home = Path.home()
-    clients = {"Claude": (Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude")), "settings.json", "settings.json"),
+    claude = Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude"))
+    # A new Claude Code profile has no settings.json until a setting changes. Its state file shows that it's in use.
+    state = (claude if "CLAUDE_CONFIG_DIR" in os.environ else home) / ".claude.json"
+    clients = {"Claude": (claude, "settings.json", state),
                "Codex": (Path(os.getenv("CODEX_HOME", home / ".codex")), "hooks.json", "config.toml")}
     for name, (folder, target, marker) in clients.items():
-        if not folder.is_absolute() or not ((folder / marker).is_file() or (folder / target).is_file()):
+        if not folder.is_absolute() or not folder.is_dir() or not ((folder / marker).is_file() or (folder / target).is_file()):
             continue
         try:
             configure(folder / target, name, "--remove" in sys.argv)

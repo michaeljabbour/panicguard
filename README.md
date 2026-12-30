@@ -30,7 +30,9 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 
 Four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes the Mac app and its records. [Remove optional adapters separately](docs/HEALTH.md#privacy-and-removal).
 
-**Windows and Linux.** Needs Rust.
+**Linux download.** From the version after 0.5.4, the archive also holds what AI agents need to connect. Unpack it somewhere it can stay and run `./theguard --guard`. [Its instructions](portable/DOWNLOAD.md) cover setup, moving and removal.
+
+**Windows and Linux from source.** Needs Rust.
 
 ```sh
 git clone https://github.com/michaeljabbour/theguard.git && cd theguard/portable

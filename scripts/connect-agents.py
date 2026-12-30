@@ -27,6 +27,14 @@ FILES = {
 }
 
 
+def installed():
+    """The Mac app, or the program this script was unpacked with, or the one on PATH."""
+    if sys.platform == "darwin":
+        return HOME / "Applications/TheGuard.app/Contents/MacOS/TheGuard"
+    beside = Path(__file__).resolve().parents[1] / "theguard"
+    return beside if beside.is_file() else shutil.which("theguard")
+
+
 def unique_object(pairs):
     obj = dict(pairs)
     if len(obj) != len(pairs):
@@ -130,8 +138,7 @@ def replace(path, old, new):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    default = HOME / "Applications/TheGuard.app/Contents/MacOS/TheGuard" if sys.platform == "darwin" else shutil.which("theguard")
-    parser.add_argument("--binary", type=Path, default=default)
+    parser.add_argument("--binary", type=Path, default=installed())
     parser.add_argument("--apply", action="store_true", help="write changes instead of previewing")
     parser.add_argument("--remove", action="store_true", help="remove only matching entries")
     parser.add_argument("--inventory", action="store_true", help="read-only TheGuard profile summary in JSON")
