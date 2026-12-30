@@ -158,7 +158,7 @@ public struct SessionStory: Equatable, Identifiable, Sendable {
 /// One subscription limit over a stretch of the record: when it was used up and starts again, or how close it came.
 public struct LimitStory: Equatable, Identifiable, Sendable {
     public var id: String { "\(source)/\(minutes)/\(from)" }
-    public var source: String, minutes: Int, peak = 0, full: Int?, resets: Int?, from: Int, to: Int
+    public var source: String, minutes: Int, peak = 0, full: Int? = nil, resets: Int? = nil, from: Int, to: Int
     public var held = 0                    // sessions of that client that said they were rate limited meanwhile
     /// Every time a limit was used up, the newest first. Then the highest point of each one that wasn't.
     public static func all(_ moments: [SessionMoment]) -> [LimitStory] {
