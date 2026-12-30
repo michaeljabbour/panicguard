@@ -5,6 +5,20 @@ import Foundation
 /// A wooden body colours it and a small room carries it on after it fades. Pulled harder, a string is brighter as well as louder.
 public enum PluckedString {
     public static let rate = 32_000.0
+    /// What the strings are like. The first is used until someone chooses.
+    public enum Kind: String, CaseIterable, Sendable {
+        case harp, nylon, steel
+        public static func pick(_ setting: String) -> Kind { Kind(rawValue: setting) ?? .harp }
+        /// Where it's pulled, and how much nearer the end when pulled hard. How bright, and how much brighter when pulled hard. How long it rings, at most and at 220 Hz.
+        /// How stiff it is. Where its overtones start to die sooner, and how steeply. How long the room carries on, and how loud the room is.
+        var make: (at: Double, nearer: Double, bright: Double, brighter: Double, most: Double, ring: Double, stiff: Double, dull: Double, steep: Double, room: Double, wet: Double) {
+            switch self {
+            case .harp: return (0.42, 0.04, 1_300, 1_500, 5, 4.6, 0.00003, 1_900, 1.25, 2.4, 0.13)
+            case .nylon: return (0.21, 0.06, 1_700, 2_300, 4.2, 3.4, 0.00003, 1_900, 1.25, 1.5, 0.075)
+            case .steel: return (0.13, 0.03, 3_000, 3_200, 5, 4.4, 0.00012, 3_000, 1.2, 1.5, 0.075)
+            }
+        }
+    }
     /// Five notes to the octave, D major without its two tense ones, so any strings sound well together. In D, like the recordings.
     public static let notes: [Double] = [2, 5.0 / 3, 3.0 / 2, 5.0 / 4, 9.0 / 8, 1, 5.0 / 6, 3.0 / 4, 5.0 / 8, 9.0 / 16, 1.0 / 2, 5.0 / 12, 3.0 / 8].map { $0 * 880 / 3 }
     /// How many ways a string can be pulled: with a fingertip, plainly, and hard.
@@ -23,15 +37,15 @@ public enum PluckedString {
     }
 
     /// Left and right, one after the other.
-    public static func samples(hz: Double, pull: Int = 1) -> [Float] {
-        let hard = Double(pull) / Double(pulls - 1), ring = min(4.2, 3.4 * pow(220 / hz, 0.45)), n = Int(min(2.7, ring * 0.8) * rate)
+    public static func samples(hz: Double, pull: Int = 1, kind: Kind = .harp) -> [Float] {
+        let m = kind.make, hard = Double(pull) / Double(pulls - 1), ring = min(m.most, m.ring * pow(220 / hz, 0.45)), n = Int(min(2.7, ring * 0.8) * rate)
         var dry = [Double](repeating: 0, count: n), x = UInt64(hz * 1000) | 1
         func chance() -> Double { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return Double(x >> 11) / Double(1 << 53) }
-        let at = 0.21 - 0.06 * hard, bright = 1_700 + 2_300 * hard
+        let at = m.at - m.nearer * hard, bright = m.bright + m.brighter * hard
         for k in 1...max(1, Int(8_500 / hz)) {
-            let o = Double(k), f = o * hz * (1 + 0.00003 * o * o).squareRoot()                      // a stiff string's overtones run a little sharp
+            let o = Double(k), f = o * hz * (1 + m.stiff * o * o).squareRoot()                      // a stiff string's overtones run a little sharp
             let size = sin(o * Double.pi * at) / pow(o, 0.85) * exp(-(f - hz) / bright) * wood(f) * (0.92 + 0.16 * chance())
-            let fade = 6.9 / ring * (1 + pow(f / 1_900, 1.25))
+            let fade = 6.9 / ring * (1 + pow(f / m.dull, m.steep))
             // A string swings two ways at once. One dies sooner, and the two drift slowly apart: that is the shimmer.
             for (share, drift, haste) in [(0.62, -0.00022, 1.7), (0.38, 0.00026, 0.8)] { add(&dry, f * (1 + drift), size * share, fade * haste) }
         }
@@ -39,7 +53,7 @@ public enum PluckedString {
         var low = 0.0, soft = 0.0; let knock = 0.05 + 0.07 * hard
         for i in 0..<min(n, Int(0.045 * rate)) { let t = Double(i) / rate; low += (chance() * 2 - 1 - low) * 0.16; soft += (low - soft) * 0.16; dry[i] += soft * knock * 4 * exp(-t * 110) }
         let rise = Int((0.0045 - 0.0025 * hard) * rate); for i in 0..<rise { dry[i] *= 0.5 - 0.5 * cos(Double.pi * Double(i) / Double(rise)) }
-        let left = room(dry, [1_153, 1_327, 1_559, 1_801], [241, 83]), right = room(dry, [1_187, 1_361, 1_523, 1_847], [229, 89])
+        let left = room(dry, [1_153, 1_327, 1_559, 1_801], [241, 83], m.room, m.wet), right = room(dry, [1_187, 1_361, 1_523, 1_847], [229, 89], m.room, m.wet)
         // It starts and ends at nothing, so it never clicks.
         var out = [Float](repeating: 0, count: n * 2), top = 1e-9; let fall = n / 2
         for i in 0..<n {
@@ -62,12 +76,12 @@ public enum PluckedString {
         return out
     }
     /// A small warm room: four echoes that feed themselves and lose their brightness, blurred together.
-    private static func room(_ dry: [Double], _ loops: [Int], _ blurs: [Int]) -> [Double] {
+    private static func room(_ dry: [Double], _ loops: [Int], _ blurs: [Int], _ long: Double, _ wet: Double) -> [Double] {
         var out = [Double](repeating: 0, count: dry.count)
         dry.withUnsafeBufferPointer { dry in out.withUnsafeMutableBufferPointer { out in
             for d in loops {
-                var line = [Double](repeating: 0, count: d), dull = 0.0, j = 0; let keep = pow(10, -3 * Double(d) / rate / 1.5)
-                line.withUnsafeMutableBufferPointer { line in for i in 0..<dry.count { let y = line[j]; dull += (y - dull) * 0.55; line[j] = dry[i] + dull * keep; out[i] += y * 0.075; j += 1; if j == d { j = 0 } } }
+                var line = [Double](repeating: 0, count: d), dull = 0.0, j = 0; let keep = pow(10, -3 * Double(d) / rate / long)
+                line.withUnsafeMutableBufferPointer { line in for i in 0..<dry.count { let y = line[j]; dull += (y - dull) * 0.55; line[j] = dry[i] + dull * keep; out[i] += y * wet; j += 1; if j == d { j = 0 } } }
             }
             for d in blurs {
                 var line = [Double](repeating: 0, count: d), j = 0

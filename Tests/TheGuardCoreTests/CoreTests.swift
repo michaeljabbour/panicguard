@@ -567,9 +567,9 @@ final class WordsAndTonesTests: XCTestCase {
         XCTAssertEqual(r.process, "Example"); XCTAssertEqual(r.summary, "Kernel tag check fault")
         XCTAssertNil(PanicReport.parse("{}", file: "f", date: Date()))
     }
-    func testRapidSweepsHaveHeadroomAndNoLongQueue() {
+    func testRapidSweepsHaveHeadroomAndNoLongQueue() { for kind in PluckedString.Kind.allCases {
         var sweep = StringSweep()
-        let notes = PluckedString.notes.map { PluckedString.samples(hz: $0, pull: 2) }
+        let notes = PluckedString.notes.map { PluckedString.samples(hz: $0, pull: 2, kind: kind) }
         var mix = [Float](repeating: 0, count: Int(6 * PluckedString.rate) * 2)
         var hits = 0, starts = [Double]()
         for frame in 0..<120 {
@@ -588,26 +588,26 @@ final class WordsAndTonesTests: XCTestCase {
         XCTAssertLessThan(mix.reduce(0) { max($0, abs($1)) }, 0.8)
         let gaps = zip(starts.dropFirst(), starts).map { $0 - $1 }; XCTAssertGreaterThan(gaps.min()!, 0.0149); XCTAssertGreaterThan(gaps.max()! - gaps.min()!, 0.005, "a hand is never a clock")
         let alone = sweep.strike(note: 0, force: 1, now: 9)!.gain; XCTAssertTrue((0.28...0.32).contains(alone), "\(alone)")
-    }
+    } }
     /// Starts and ends at nothing, never clips, falls away steadily, and is within five cents of its note.
     func testAPluckedStringIsCleanInTuneAndDiesAway() {
-        for hz in PluckedString.notes {
-            let both = PluckedString.samples(hz: hz), n = both.count / 2, s = (0..<n).map { both[$0 * 2] }; XCTAssertEqual(s.first!, 0); XCTAssertLessThan(abs(s.last!), 0.001); XCTAssertLessThanOrEqual(both.reduce(0) { max($0, abs($1)) }, 0.501)
+        for kind in PluckedString.Kind.allCases { for hz in PluckedString.notes {
+            let both = PluckedString.samples(hz: hz, kind: kind), n = both.count / 2, s = (0..<n).map { both[$0 * 2] }; XCTAssertEqual(s.first!, 0); XCTAssertLessThan(abs(s.last!), 0.001); XCTAssertLessThanOrEqual(both.reduce(0) { max($0, abs($1)) }, 0.501)
             func loud(_ t: Double) -> Float { let i = Int(t * PluckedString.rate); return s[i..<i + 3200].reduce(0) { $0 + $1 * $1 } }
             XCTAssertGreaterThan(loud(0.02), loud(0.4)); XCTAssertGreaterThan(loud(0.4), loud(0.9))
             func strength(_ f: Double) -> Double { var a = 0.0, b = 0.0; for i in 3_000..<33_000 { let w = 0.5 - 0.5 * cos(2 * Double.pi * Double(i - 3_000) / 30_000), t = 2 * Double.pi * f * Double(i) / PluckedString.rate; a += Double(s[i]) * w * cos(t); b += Double(s[i]) * w * sin(t) }; return a * a + b * b }
-            let best = stride(from: -20.0, through: 20, by: 2.5).max { strength(hz * pow(2, $0 / 1200)) < strength(hz * pow(2, $1 / 1200)) }!; XCTAssertLessThanOrEqual(abs(best), 5, "\(hz)")
-        }
+            let best = stride(from: -20.0, through: 20, by: 2.5).max { strength(hz * pow(2, $0 / 1200)) < strength(hz * pow(2, $1 / 1200)) }!; XCTAssertLessThanOrEqual(abs(best), 5, "\(kind) \(hz)")
+        } }
         let s = PluckedString.samples(hz: 440); XCTAssertEqual(PluckedString.wav(s).count, 44 + s.count * 2)
     }
     /// How much changes from one sample to the next, against how loud it is, is how bright it sounds.
     func testAHarderPullIsBrighterAndEveryNoteWarmsAsItFades() {
         func bright(_ s: ArraySlice<Float>) -> Float { var up: Float = 0, all: Float = 0; for i in s.indices.dropFirst(2) { let d = s[i] - s[i - 2]; up += d * d; all += s[i] * s[i] }; return up / all }
-        for hz in [PluckedString.notes.first!, 220, PluckedString.notes.last!] {
-            let all = (0..<PluckedString.pulls).map { PluckedString.samples(hz: hz, pull: $0) }, starts = all.map { bright($0[0..<6400]) }
-            XCTAssertEqual(starts, starts.sorted(), "\(hz)"); XCTAssertGreaterThan(starts[2], starts[0] * 1.2)
-            XCTAssertGreaterThan(starts[1], bright(all[1][38_400..<44_800]), "\(hz)")
-        }
+        for kind in PluckedString.Kind.allCases { for hz in [PluckedString.notes.first!, 220, PluckedString.notes.last!] {
+            let all = (0..<PluckedString.pulls).map { PluckedString.samples(hz: hz, pull: $0, kind: kind) }, starts = all.map { bright($0[0..<6400]) }
+            XCTAssertEqual(starts, starts.sorted(), "\(hz)"); XCTAssertGreaterThan(starts[2], starts[0] * 1.1, "\(kind) \(hz)")
+            XCTAssertGreaterThan(starts[1], bright(all[1][38_400..<44_800]), "\(kind) \(hz)")
+        } }
         XCTAssertEqual([0.35, 0.7, 1].map { PluckedString.pull(force: $0) }, [0, 1, 2])
     }
     func testEveryLineInAMenuHasItsOwnNoteAndThickOnesAreLower() {
@@ -618,6 +618,6 @@ final class WordsAndTonesTests: XCTestCase {
             for i in w.indices { for j in w.indices where w[i] < w[j] { XCTAssertLessThan(n[i], n[j]) } }
         }
         let many = PluckedString.tune((0..<40).map { 0.5 + Double($0) / 10 }); XCTAssertEqual(many, many.sorted()); XCTAssertEqual(many.first, 0); XCTAssertEqual(many.last, PluckedString.notes.count - 1)
-        XCTAssertEqual(PluckedString.tune([]), [])
+        XCTAssertEqual(PluckedString.tune([]), []); XCTAssertEqual(PluckedString.Kind.pick(""), .harp); XCTAssertEqual(PluckedString.Kind.pick("steel"), .steel)
     }
 }

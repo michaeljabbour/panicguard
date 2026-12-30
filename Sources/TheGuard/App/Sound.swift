@@ -65,11 +65,11 @@ import TheGuardCore
         /// For each note, each way of pulling it, twice over, so one can ring out while the other starts.
         private var players = [[AVAudioPlayer]]()
         private var turn = Array(repeating: 0, count: PluckedString.notes.count), ringing = [Int: AVAudioPlayer]()
-        func prepare() {
+        func prepare(_ kind: PluckedString.Kind) {
             lane.async { [weak self] in
                 guard let self else { return }
                 for hz in PluckedString.notes {
-                    let samples = (0..<PluckedString.pulls).map { PluckedString.wav(PluckedString.samples(hz: hz, pull: $0)) }
+                    let samples = (0..<PluckedString.pulls).map { PluckedString.wav(PluckedString.samples(hz: hz, pull: $0, kind: kind)) }
                     let voices = (samples + samples).compactMap { try? AVAudioPlayer(data: $0) }
                     voices.first?.prepareToPlay()
                     self.players.append(voices)
@@ -105,13 +105,15 @@ import TheGuardCore
         guard on else { rest(); return }
         guard strings == nil else { return }
         strings = Voices()
-        strings?.prepare()
+        strings?.prepare(Prefs.stringSound)
     }
     static func rest() { strings = nil; sweep = StringSweep(); greet = false }
-    /// Switched on, it plays one note, so it's clear what was switched on.
+    /// Switched on, it plays a few notes, so it's clear what was switched on.
     static func turn(_ o: Bool) { Prefs.d.set(o, forKey: "lineSound"); if o { greet = true; if strings == nil { prepare() } else { hello() } } else { rest() } }
     private static var greet = false
-    private static func hello() { guard greet else { return }; greet = false; strum([.init(id: "", at: 0.5, force: 0.7, width: 2.5)]) { _ in 5 } }
+    private static func hello() { guard greet else { return }; greet = false; strum([10, 7, 5, 3].map { .init(id: "\($0)", at: 0.5, force: 0.7, width: 1) }) { Int($0.id) ?? 5 } }
+    /// Another kind of string was chosen in Settings, so they hear it.
+    static func choose() { rest(); guard on else { return }; greet = true; prepare() }
     /// An alert or a voice is starting, so whatever still rings fades out under it.
     static func hush() { strings?.hush() }
     /// A quick sweep is a strum: one string after another, the way a hand crosses them. The harder the pull, the louder.

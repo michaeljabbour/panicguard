@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Strings on Mac sound like a plucked guitar. Every line in a view has its own note, a harder pull is brighter, and a sweep no longer repeats one note on a fixed beat.
+- Strings on Mac sound like a harp, or like nylon or steel guitar strings: choose in Settings, Sound and movement. Every line in a view has its own note, a harder pull is brighter, and a sweep no longer repeats one note on a fixed beat.
 - Touched strings stay quiet while an alert or a voice is playing.
 
 ## 0.6.1, December 30, 2026

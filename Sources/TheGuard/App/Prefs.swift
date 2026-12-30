@@ -5,11 +5,12 @@ enum Prefs {
     static let d = UserDefaults.standard
     static func register() {
         d.register(defaults: ["sounds": true, "volume": 0.7, "speak": false, "autoPause": true, "captureCheck": true, "updates": true, "privacy": "first", "protected": [String](),
-                             "finish": "system", "movement": true, "lineSound": false, "voice": "marshall", "grouped": true, "agentsShare": true, "keepFree": 0, "turnOrder": "bid", "neverBid": [String]()])
+                             "finish": "system", "movement": true, "lineSound": false, "stringSound": "harp", "voice": "marshall", "grouped": true, "agentsShare": true, "keepFree": 0, "turnOrder": "bid", "neverBid": [String]()])
     }
     static var sounds: Bool { d.bool(forKey: "sounds") }
     static var volume: Double { d.double(forKey: "volume") }
     static var voice: String { d.string(forKey: "voice") ?? "" }
+    static var stringSound: PluckedString.Kind { .pick(d.string(forKey: "stringSound") ?? "") }
     static var speak: Bool { d.bool(forKey: "speak") }
     static var autoPause: Bool { d.bool(forKey: "autoPause") }
     static var privacy: String { d.string(forKey: "privacy") ?? "first" }

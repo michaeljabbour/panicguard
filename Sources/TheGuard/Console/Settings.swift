@@ -23,6 +23,7 @@ struct SettingsView: View {
     @AppStorage("speak") private var speak = false
     @AppStorage("voice") private var voice = "marshall"
     @AppStorage("lineSound") private var lineSound = false
+    @AppStorage("stringSound") private var strings = "harp"
     @AppStorage("movement") private var movement = true
     @State private var may = Prefs.agentsPause
     @State private var protected = Prefs.protected
@@ -104,6 +105,7 @@ struct SettingsView: View {
             // Choosing the one already chosen plays it again.
             row("Voice", "Choose one to hear it.") { choose("Voice", Binding(get: { Sound.voices.contains(voice) ? voice : Sound.voices[0] }, set: { voice = $0; LineField.touch(lines, "a", at: 0.4, pull: 5); Sound.shared.hear($0) }), Sound.voices.map { ($0, $0.capitalized) }) }
             row("Lines sound when you touch them", "Run the pointer across the line above to hear it.") { flip("Lines sound when you touch them", $lineSound) }.onChange(of: lineSound) { _, _ in LineSound.prepare() }
+            row("Strings", "Choose one to hear it.") { choose("Strings", Binding(get: { PluckedString.Kind.pick(strings) }, set: { strings = $0.rawValue; LineField.touch(lines, "a", at: 0.4, pull: 5); LineSound.choose() }), PluckedString.Kind.allCases.map { ($0, $0.rawValue.capitalized) }) }.disabled(!lineSound).opacity(lineSound ? 1 : 0.5)
             row("Lines move") { choose("Lines move", $movement, [(true, "Always"), (false, "When touched")]) }
         }
     }
