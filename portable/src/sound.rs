@@ -59,7 +59,7 @@ fn send(j: Job) { if let Some(tx) = TO.lock().unwrap_or_else(|e| e.into_inner())
 /// Only the guard makes a sound, so two things never play at once. One of its threads keeps the recordings and waits for them to end.
 pub fn start(s: &Settings) {
     let (tx, rx) = channel(); let set = s.clone();
-    if thread::Builder::new().name("sound".into()).spawn(move || { let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64); let mut b = Booth { deck: Deck::new(&set), set, rx, speaker: Speaker::new(seed), begun: Instant::now(), after: None }; while let Some(j) = b.rx.recv().ok().filter(|_| true) { if b.take(j).is_none() { break } } b.deck.done() }).is_ok() { TO.lock().unwrap_or_else(|e| e.into_inner()).replace(tx); }
+    if thread::Builder::new().name("sound".into()).spawn(move || { let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64); let mut b = Booth { deck: Deck::new(&set), set, rx, speaker: Speaker::new(seed), begun: Instant::now(), after: None, wanted: None }; while let Ok(j) = b.rx.recv() { if b.take(j).is_none() { break } } b.deck.done() }).is_ok() { TO.lock().unwrap_or_else(|e| e.into_inner()).replace(tx); }
 }
 pub fn tune(s: &Settings) { send(Job::Tune(Box::new(s.clone()))) }
 /// A sound, and why the voice might add to it. Whether it does is up to `Speaker`.
@@ -75,7 +75,7 @@ const BREATH: Duration = Duration::from_millis(220);
 /// Trouble often comes in twos. Without a sound to wait for, this long passes before the first word.
 const GATHER: Duration = Duration::from_millis(800);
 /// The one place anything is heard from. While it speaks, what else happens waits, or is let go.
-struct Booth { deck: Deck, set: Settings, rx: Receiver<Job>, speaker: Speaker, begun: Instant, after: Option<(Clip, bool)> }
+struct Booth { deck: Deck, set: Settings, rx: Receiver<Job>, speaker: Speaker, begun: Instant, after: Option<(Clip, bool)>, /** A voice someone chose, and hasn't heard yet. */ wanted: Option<String> }
 /// What ends a wait early.
 enum Cut { /** At the end of this sentence. */ Soon, /** Now. */ Now, /** TheGuard is closing. */ Closing }
 impl Booth {
@@ -84,29 +84,40 @@ impl Booth {
     fn tuned(&mut self, s: Settings) { if (s.volume, &s.voice, s.speak) != (self.set.volume, &self.set.voice, self.set.speak) { self.deck = Deck::new(&s) } self.set = s; if !self.set.speak { self.speaker.hush() } }
     /// None when it's time to close.
     fn take(&mut self, j: Job) -> Option<()> {
-        let mut j = Some(j); loop { match j.take()? {
+        match j {
             Job::Tune(s) => { self.tuned(*s); return Some(()) }
-            Job::Voice(v) => { if v != self.set.voice { self.set.voice = v; self.deck = Deck::new(&self.set) } self.speaker.hush(); let whole = self.deck.voice == WHOLE;
-                for n in if whole { &["paused"][..] } else { &SAMPLE[..] } { let t = self.deck.say(n); match self.wait(t + BREATH, None) { Err(Cut::Closing) => return None, Err(_) => break, Ok(()) => {} } } }
+            Job::Voice(v) => self.wants(v),
             Job::Answered(c) => { self.speaker.hush(); if self.set.sounds { self.after = Some((c, true)) } }
-            Job::Play(c, why, force) => { if let Some(w) = why { if self.may_speak() { let t = self.now(); self.speaker.ask(w, t) } } if force || self.set.sounds { self.after = Some((c, true)) } if self.after.is_none() { if let Err(Cut::Closing) = self.wait(GATHER, None) { return None } } } }
-            self.talk()?; self.deck.done(); return Some(()) }
+            Job::Play(c, why, force) => { if let Some(w) = why { if self.may_speak() { let t = self.now(); self.speaker.ask(w, t) } } if force || self.set.sounds { self.after = Some((c, true)) } if self.after.is_none() { if let Err(Cut::Closing) = self.wait(GATHER, None) { return None } } }
+        }
+        self.talk()?; self.deck.done(); Some(())
+    }
+    /// Whatever is playing gives way to the voice someone just chose.
+    fn wants(&mut self, v: String) { self.speaker.hush(); self.after = None; self.wanted = Some(v) }
+    fn sample(&mut self, v: String) -> Option<()> {
+        if v != self.set.voice { self.set.voice = v; self.deck = Deck::new(&self.set) } let whole = self.deck.voice == WHOLE;
+        for n in if whole { &["paused"][..] } else { &SAMPLE[..] } { let t = self.deck.say(n); match self.wait(t + BREATH, None) { Err(Cut::Closing) => return None, Err(_) => break, Ok(()) => {} } } Some(())
     }
     /// The sound first, then the words, and again while there's something left.
     fn talk(&mut self) -> Option<()> {
         loop {
             // Something newer replaces a sound, as long as it matters as much. Anything the voice adds is gathered meanwhile.
             while let Some((c, _)) = self.after.take() { let t = self.deck.play(c); if let Err(Cut::Closing) = self.wait(t, Some(c)) { return None } }
+            if let Some(v) = self.wanted.take() { self.sample(v)?; continue }
             if !self.may_speak() { self.speaker.hush() } let t = self.now(); let whole = self.deck.voice == WHOLE;
             let Some((why, words)) = self.speaker.next(t, whole) else { if self.after.is_some() { continue } return Some(()) }; if words.iter().any(|n| !self.deck.has(n)) { continue }      // half a sentence helps nobody
-            for n in &words { let t = self.deck.say(n); match self.speaking(t, why) { Err(Cut::Closing) => return None, Err(_) => break, Ok(()) => {} } }
+            self.sentences(why, &words)?;
         }
+    }
+    /// One at a time. If a call begins, the rest isn't said.
+    fn sentences(&mut self, why: Cause, words: &[String]) -> Option<()> {
+        for n in words { if CALL.load(SeqCst) { break } let t = self.deck.say(n); match self.speaking(t, why) { Err(Cut::Closing) => return None, Err(_) => break, Ok(()) => {} } } Some(())
     }
     /// Waits while a sound plays. `now` is that sound, and only one that matters as much may end it.
     fn wait(&mut self, t: Duration, now: Option<Clip>) -> Result<(), Cut> {
         let end = Instant::now() + t; loop { match self.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Err(RecvTimeoutError::Timeout) => return Ok(()), Err(_) => return Err(Cut::Closing),
-            Ok(Job::Tune(s)) => self.tuned(*s), Ok(Job::Voice(v)) => { self.set.voice = v; self.deck = Deck::new(&self.set) }
+            Ok(Job::Tune(s)) => self.tuned(*s), Ok(Job::Voice(v)) => { self.wants(v); return Err(Cut::Now) }
             Ok(Job::Answered(c)) => { self.speaker.hush(); if self.set.sounds { self.after = Some((c, true)); return Err(Cut::Now) } }
             Ok(Job::Play(c, why, force)) => { if let Some(w) = why { if self.may_speak() { let t = self.now(); self.speaker.ask(w, t) } }
                 let alarm = |c| matches!(c, Clip::Emergency | Clip::AllClear); if force || self.set.sounds && !(now == Some(Clip::Emergency) && !alarm(c)) && now.is_none_or(|n| n != c || !alarm(c)) { self.after = Some((c, force)); return Err(Cut::Now) } } } }
@@ -116,7 +127,7 @@ impl Booth {
         let (end, mut soon) = (Instant::now() + t, false); loop { match self.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
             Err(RecvTimeoutError::Timeout) if soon => return Err(Cut::Soon), Err(RecvTimeoutError::Timeout) => { if t.is_zero() { return Ok(()) } thread::sleep(BREATH); return Ok(()) } Err(_) => return Err(Cut::Closing),
             Ok(Job::Tune(s)) => { let same = s.speak && s.voice == self.set.voice; let louder = s.volume != self.set.volume; if same && !louder { self.set = *s } else { self.tuned(*s); self.deck.done(); return Err(Cut::Now) } }
-            Ok(Job::Voice(v)) => { self.set.voice = v; self.deck = Deck::new(&self.set); self.speaker.hush(); return Err(Cut::Now) }
+            Ok(Job::Voice(v)) => { self.wants(v); return Err(Cut::Now) }
             Ok(Job::Answered(c)) => { self.speaker.hush(); soon = true; if self.set.sounds { self.after = Some((c, true)) } }
             Ok(Job::Play(c, w, force)) => { let on = force || self.set.sounds; if let Some(w) = w { if self.may_speak() { let t = self.now(); self.speaker.ask(w, t) } if w.interrupts(why) { soon = true; if on { self.after = Some((c, true)) } } } else if on && c != Clip::News { self.after.get_or_insert((c, false)); } } } }
     }
@@ -138,7 +149,7 @@ impl Deck {
 fn get(w: &[u8], volume: f64) -> (imp::Ready, Duration) { (imp::ready(at_volume(w, volume)), lasts(w)) }
 /// Tests and drills never make a noise. They're told what would have played instead.
 fn silent() -> bool { cfg!(any(test, feature = "unattended")) || crate::desk::quiet() }
-fn heard(_what: &str) { #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_HEARD") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{_what}"); } } }
+fn heard(_what: &str) { #[cfg(test)] tests::HEARD.with_borrow_mut(|h| h.push(_what.into())); #[cfg(feature = "unattended")] if let Some(f) = std::env::var_os("TG_HEARD") { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(f) { let _ = writeln!(f, "{_what}"); } } }
 /// Is there anything here to play a sound with?
 pub fn able() -> bool { imp::able() }
 
@@ -214,6 +225,21 @@ fn english() -> bool {
     #[test] fn louder_and_quieter_changes_only_the_samples() { let w = CLIPS[0]; let h = at_volume(w, 0.5); let (a, b, _) = parts(w).unwrap(); assert_eq!((h.len(), &h[..a], &h[b..]), (w.len(), &w[..a], &w[b..])); let (x, y) = (rms(&samples(w)), rms(&samples(&h))); assert!((y / x - 0.5).abs() < 0.01); assert_eq!(at_volume(w, 1.0), w); assert!(samples(&at_volume(w, 0.0)).iter().all(|x| *x == 0.0)); }
     #[test] fn damaged_recordings_are_only_quiet() { for w in [&b""[..], b"RIFF", &CLIPS[0][..60], &[0u8; 100]] { at_volume(w, 0.5); assert!(lasts(w) < Duration::from_secs(1)) } let mut bad = CLIPS[0].to_vec(); bad[40..44].fill(0xff); lasts(&bad); }
     #[test] fn the_voice_knows_when_to_be_quiet() { assert!(speaks(true, false, true)); for (on, r, e) in [(false, false, true), (true, true, true), (true, false, false)] { assert!(!speaks(on, r, e)) } }
+    thread_local! { pub static HEARD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(vec![]) } }
+    /// What is heard when the first of these happens, and the rest while it plays.
+    fn after(v: Vec<Job>) -> Vec<String> {
+        let (tx, rx) = channel(); let set: Settings = serde_json::from_str(r#"{"sounds": true, "speak": false}"#).unwrap(); let mut b = Booth { deck: Deck::new(&set), set, rx, speaker: Speaker::new(1), begun: Instant::now(), after: None, wanted: None }; HEARD.take();
+        let mut v = v.into_iter(); let first = v.next().unwrap(); for j in v { tx.send(j).unwrap() } b.take(first).unwrap(); HEARD.take()
+    }
+    #[test] fn a_voice_chosen_while_something_plays_is_still_heard() {
+        let kim: Vec<String> = SAMPLE.iter().map(|n| format!("kimberly-{n}")).collect(); assert_eq!(after(vec![Job::Voice("kimberly".into())]), kim);
+        let v = after(vec![Job::Play(Clip::Emergency, None, true), Job::Voice("kimberly".into())]); assert_eq!((v[0].as_str(), &v[1..]), ("emergency", &kim[..]));
+        let v = after(vec![Job::Voice("chris".into()), Job::Voice("kimberly".into())]); assert_eq!((v[0].as_str(), &v[1..]), ("chris-paused", &kim[..]), "and nothing is left over from the one before");
+    }
+    #[test] fn a_call_that_begins_ends_the_message() {
+        let (_tx, rx) = channel(); let set: Settings = serde_json::from_str(r#"{"voice": "marshall"}"#).unwrap(); let mut b = Booth { deck: Deck::new(&set), set, rx, speaker: Speaker::new(1), begun: Instant::now(), after: None, wanted: None }; HEARD.take(); let words = ["memory-ran-low-1".to_string(), "app-paused-1".into()];
+        in_a_call(true); b.sentences(Cause::AppPaused, &words).unwrap(); in_a_call(false); assert!(HEARD.take().is_empty()); b.sentences(Cause::AppPaused, &words).unwrap(); assert_eq!(HEARD.take().len(), 2);
+    }
     #[test] fn english_or_not() { for (list, lang, want) in [(None, None, true), (None, Some("C.UTF-8"), true), (None, Some("en_GB.UTF-8"), true), (None, Some("de_DE.UTF-8"), false), (Some("da:en"), Some("en_US.UTF-8"), false), (Some("en_US:en"), Some("da_DK.UTF-8"), true), (Some("da"), Some("C"), true)] { assert_eq!(in_english(list, lang), want, "{list:?} {lang:?}") } }
     #[test] fn marshall_unless_someone_chose() { assert_eq!((voice(""), voice("chris"), voice("Kimberly"), voice("robot")), (0, 2, 0, 0)); let s: Settings = serde_json::from_str("{}").unwrap(); assert_eq!(s.voice, "marshall"); }
 }
