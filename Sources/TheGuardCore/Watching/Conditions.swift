@@ -10,7 +10,7 @@ import IOKit.ps
 /// The same words are in `portable/src/check.rs`.
 public struct Conditions: Equatable, Sendable {
     public enum Power: Sendable { case unknown, noBattery, plugged, battery }
-    public struct Row: Codable, Equatable, Identifiable, Sendable { public var group = Conditions.checks, name, `is`, why: String, matters: Bool; public var id: String { group + name + `is` } }
+    public struct Row: Codable, Equatable, Identifiable, Sendable { public var group = Conditions.checks; public var name, `is`, why: String, matters: Bool; public var id: String { group + name + `is` } }
     public static let checks = "Checks"
     /// Nothing is always "couldn't be told", never "no".
     public var power: Power, saving: Bool?, virtualMachine: Bool?, processors: Part?, diskMB: Part?, proxy: Bool?
