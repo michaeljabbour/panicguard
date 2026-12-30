@@ -101,6 +101,10 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     for i in 0..settings::SECTIONS.len() { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |_, d| d.set.lock().unwrap().share_advice = true); w.h.state_mut().0.settings.section = i; w.go(3); let low = w.h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some()).map(|n| n.rect().bottom()).fold(0.0, f32::max); assert!(low < 720.0, "section {i} ends at {low}"); }
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.click("Finish: Navy"); assert_eq!(w.u().finish, Finish::Navy); w.click("Sound and movement"); w.click("Lines move: When touched"); assert!(!w.d.settings().movement); w.go(30); assert!(w.u().lines.iter().all(|l| l.swing == 0.0));
 }
+#[test] fn a_short_window_reaches_every_setting() {
+    let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, d| { u.settings.section = 6; d.set.lock().unwrap().share_advice = true }); w.h.set_size(vec2(980.0, 620.0)); w.go(4); let n = "Copilot: Suggest instead"; assert!(w.rect(n).bottom() > 620.0, "it starts out of sight");
+    w.point(pos2(600.0, 400.0)); w.h.event(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }); w.go(30); assert!(w.rect(n).bottom() <= 620.0, "{:?}", w.rect(n)); w.click(n); assert_eq!(w.d.settings().consider, ["Copilot"]);
+}
 #[test] fn limits_are_checked_only_when_allowed() {
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, _| u.settings.section = 6); assert!(w.did().is_empty() && w.d.settings().refresh.is_empty());
     w.click("Check once: Codex"); w.click("Allow automatic: Copilot"); assert_eq!(w.did(), ["usage Codex false", "usage Copilot true"]); assert!(w.d.settings().refresh.is_empty(), "not before a reading has worked");
