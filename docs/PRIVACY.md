@@ -1,6 +1,14 @@
 # Privacy
 
-TheGuard has no account, no analytics and no server. Monitoring runs locally. GitHub checks, feedback and the agent you choose for Ask have separate data flows described below.
+TheGuard has no account, no analytics and no server. Monitoring runs locally. Optional provider checks, GitHub checks, feedback and the agent you choose for Ask have separate data flows described below.
+
+## Subscription data
+
+The optional collector stores numerical balances, usage amounts, provider and local slot labels, quota groups and timestamps in `~/.theguard-health/budgets.db` and `budgets.json`. Unknown group labels are hashed. It keeps up to seven days or 16,384 samples, pruning on new reports. Disable the sources and remove these two files to clear that history. The snapshots are excluded from issue summaries. The collector does not store prompts, original responses, credentials or user account names.
+
+The file picker passes the selected JSON report to the local collector. Importing a file does not turn on remote checks. Refresh uses the provider’s installed CLI with its existing authentication. The CLI may contact its service and keep its own logs. Mac automatic refresh is opt-in per provider, at most once every 30 minutes, independent of GitHub release checks. Claude status line and forwarded reports require no extra provider requests from TheGuard.
+
+Connected clients get coarse quota and reset information only if you enable advice and agent sharing. The optional Antigravity rule is a separate plain text file in the client's global rules folder. Recent startup classifications use local macOS diagnostics. The resource-only server can report a repeated failure warning for a requested tool when advice is enabled. It never returns stack traces.
 
 ## When it uses the internet
 
@@ -12,7 +20,7 @@ TheGuard checks public project information on GitHub and downloads an update whe
 | Download a release | When you choose Install and restart | Skip the update |
 | What came of my reports, and what has been reported already? | When you open Feedback, and once a day while a report of yours is open | Don't open Feedback. Without an open report it never asks by itself |
 
-Optional [agent health adapters](HEALTH.md) store local counters and session state in `~/.theguard-health`. Model collectors contact only loopback addresses. The app does not send this data to GitHub.
+Optional [agent health adapters](HEALTH.md) store local counters and session state in `~/.theguard-health`. Model collectors contact only loopback addresses. An optional [telemetry receiver](#the-telemetry-receiver) listens on this computer only while you run it. The app does not send this data to GitHub.
 
 What you type in Feedback is compared with other reports' titles on your own computer. It isn't sent while you write.
 
@@ -24,7 +32,7 @@ What you type in Feedback is compared with other reports' titles on your own com
 
 ## What it keeps
 
-On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It never records file names, window titles, or what you type.
+On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It never records window titles or what you type. The names of folders are kept in two places, marked below.
 
 | File | Holds |
 |---|---|
@@ -35,21 +43,38 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
+| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
+| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
 | `control.sock`, `guard.lock` | How programs reach the running app, and what keeps a second copy from starting. They hold nothing |
 
-It all fits in 100 MB: 60 for readings, 20 for crash reports, 15 for agents and 5 for the rest. The oldest goes first. `./scripts/uninstall.sh` removes the app’s own records. Optional adapters have [separate removal steps](HEALTH.md#privacy-and-removal).
+It all fits in 110 MB: 60 for readings, 20 for crash reports, 15 for agents, 10 for sessions and 5 for the rest. The oldest goes first. `./scripts/uninstall.sh` removes the app’s own records. Optional adapters have [separate removal steps](HEALTH.md#privacy-and-removal).
 
 ## What other programs can see
 
-Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network.
+Programs that run as you can ask TheGuard for the same readings you see, and agents can write a report for you to read. They can't see a report you haven't sent, change a setting, or send anything. The connection is a file only you can open. Nothing listens on the network unless you start the telemetry receiver.
 
+### The telemetry receiver
+
+The [OpenTelemetry receiver](HEALTH.md#opentelemetry) is a separate command. The app never starts it, and it isn't running unless you ran it. While it runs:
+
+- It listens on 127.0.0.1, port 4318. Other computers can't reach it. Programs on this computer can, so it refuses anything without a key. The key is in `~/.theguard-health/otel-key`, readable only by you, and in the client settings you paste it into. Programs that run as you can read both.
+- It takes log events from Claude Code and Codex. It keeps the model name, token counts, estimated cost, context size, activity state, times and a shortened hash of the session ID.
+- It discards everything else as it arrives. Codex sends tool arguments and tool output, and either client can send your account, email or, if you allow it, prompts. None of it is saved, logged or sent on.
+
+Press Control-C to stop it, and the port closes.
+
+An agent can name the files it is changing, to be warned when another agent is on them. TheGuard keeps those paths in memory while the claim lasts, and never writes them down or shows them to another agent.
+
+### Workload
+
+While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
 
 ### Resource registration
 
-TheGuard on Mac checks TheGuard entries when you open **Agents → Connections** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
+TheGuard on Mac checks TheGuard entries when you open **Agents → Setup** or refresh the list. The inventory returns client names, status and tool scope. Profile contents, command arguments, environment variables and credentials stay out of that summary.
 
 After an MCP handshake, the server creates an empty file in the user’s private temporary directory under `theguard-mcp`. Its name contains the process ID, process start time, a recognized client label or “Unknown client”, and the tool scope. The server removes it when input closes. The view checks process identity and clears stale markers after an abrupt exit. These markers are local display hints. They grant no permissions and are excluded from issue reports.
 
@@ -57,4 +82,8 @@ The [MCP helper](AGENTS.md#connect) reads supported client configuration files l
 
 ### Session reporting on Mac
 
-The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states and a hashed session identifier, and discards the original payload. It never opens transcripts. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events. Disconnect in Settings → AI agents to remove the installed handlers. Session reports are excluded from weekly issue diagnostics.
+The setup switch adds local event handlers to detected Claude Code and Codex profiles. Claude Code also gets a context status line if it has none. The collector receives the client event locally, extracts counters, timestamps, activity states, subscription use, the name of the folder the session works in and a hashed session identifier, and discards the original payload. It never opens transcripts. It also saves the process ID of the client, so TheGuard can measure its memory. Recent session data lives in `~/.theguard-health` and is pruned on subsequent events.
+
+While TheGuard runs, it copies the latest state of each session into its own `sessions.jsonl` once a minute, on Mac, Windows and Linux. That is how the console shows sessions beside an earlier moment. The copy holds the name of the session's folder, such as "website", and no prompts, full paths, command arguments or process IDs. Agents can't read it through TheGuard's tools, and it is left out of exports, Ask and weekly issue diagnostics.
+
+Disconnect in Settings → AI agents to remove the installed handlers. The history already kept stays until newer sessions replace it, or until you uninstall or delete the `sessions` files.

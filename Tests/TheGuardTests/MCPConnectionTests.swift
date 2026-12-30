@@ -41,11 +41,13 @@ final class MCPConnectionTests: XCTestCase {
         menu.canExpand = true
         var destination: AgentsView.Page?
         watch.openAgents = { destination = $0 }
-        XCTAssertFalse(menu.spots().contains(.connections))
+        XCTAssertTrue(menu.spots().contains(.connections), "nothing reports yet, so the small menu says how to connect")
+        watch.feed.pretend(HealthRow.sample())
+        XCTAssertFalse(menu.spots().contains(.connections)); XCTAssertTrue(menu.spots().contains(.agents))
+        menu.extra = true; XCTAssertTrue(menu.spots().contains(.connections), "still one step away"); menu.extra = false
         XCTAssertEqual(menu.rows().count, 6)
-        menu.click(.ai)
+        menu.click(.size)
         XCTAssertTrue(menu.wide)
-        XCTAssertFalse(menu.ai)
         XCTAssertEqual(menu.rows().count, 10)
         XCTAssertTrue(menu.spots().contains(.connections))
         menu.click(.connections)
@@ -57,5 +59,82 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertFalse(menu.wide)
         XCTAssertTrue(menu.rows().contains { $0.id == "Mail" })
         XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3 × Resources")
+    }
+
+    func testAgentsThatWaitComeFirstAndAreCounted() throws {
+        let watch = StudioMenu.watch(.calm), menu = MenuState(watch); watch.feed.pretend(HealthRow.sample()); watch.resources.rows = StudioAgents.exampleAllowances()
+        XCTAssertEqual(watch.feed.needs.map(\.name), ["theguard · Claude", "site · Codex", "notes · Amplifier"]); XCTAssertEqual(watch.feed.needs.map(\.kind), [.approval, .stall, .failures])
+        let spots = menu.spots(), first = try XCTUnwrap(spots.firstIndex(of: .need("317ef1"))); XCTAssertLessThan(first, try XCTUnwrap(spots.firstIndex(of: .reading(.memory)))); XCTAssertTrue(spots.contains(.allNeeds), "two are shown, and the rest are one click away")
+        XCTAssertEqual(AppDelegate.signs(watch).signs.map(\.text), ["3", "1"], "who waits, and who is listening")
+        XCTAssertEqual(watch.feed.limits.map { Int($0.used) }, [64, 38, 22]); XCTAssertEqual(watch.feed.fullest?.row.id, "317ef1")
+        var page: AgentsView.Page?; watch.openAgents = { page = $0 }; menu.click(.need("317ef1")); XCTAssertEqual(page, .health, "without a program to bring forward, it opens Agents")
+        XCTAssertGreaterThan(AppDelegate.signs(watch).image(beside: Mark.well.image()).size.width, Mark.well.image().size.width); XCTAssertTrue(AppDelegate.signs(watch).image(beside: Mark.well.image()).isTemplate)
+    }
+}
+
+final class ParticipationTests: XCTestCase {
+    func testRenewalIsSeparateFromConnection() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let bridge = MCPConnection(name: MCPConnection.client("antigravity-ide"), scope: "Resources")
+        XCTAssertEqual(bridge.name, "Antigravity")
+        let file = try XCTUnwrap(bridge.mark(in: folder))
+        var activity = MCPActivity()
+        func update(_ answer: String) throws -> String? {
+            let response = AgentServer.json(TurnReply(answer, "private", claim: 123))
+            let data = try JSONSerialization.data(withJSONObject: ["result":["content":[["text":response]]]])
+            activity.observe(String(decoding: data, as: UTF8.self), renewing: answer == "go", marker: file, now: Int(Date().timeIntervalSince1970))
+            return MCPConnection.live(in: folder).first?.phase
+        }
+        XCTAssertEqual(try update("wait"), "Participating")
+        XCTAssertEqual(try update("wait"), "Participating")
+        XCTAssertEqual(try update("go"), "Coordinating")
+        XCTAssertEqual(try update("released"), "Participating")
+        XCTAssertFalse(try String(contentsOf: file, encoding: .utf8).contains("private"))
+    }
+}
+
+@MainActor final class ConnectionEntryTests: MadeUp {
+    func testDirectNavigationAndDailyUpdateAction() {
+        let (w, state) = menu(.calm)
+        let model = ConsoleModel(folder: nil)
+        w.openAgents = { model.showAgents($0) }
+        XCTAssertFalse(state.spots().contains(.update)); state.extra = true
+        XCTAssertTrue(state.spots().contains(.update))
+        XCTAssertEqual(state.says(.update), "Check for updates")
+        state.click(.connections)
+        XCTAssertEqual(model.tab, .agents)
+        XCTAssertEqual(model.agentPage, .connections)
+        model.showAgents(.health)
+        XCTAssertEqual(model.agentPage, .health)
+        w.newer = "0.6.0"
+        XCTAssertEqual(state.says(.update), "Install 0.6.0 and restart")
+        w.installing = true
+        XCTAssertEqual(state.says(.update), "Downloading…")
+        w.downloadPercent = 27
+        XCTAssertEqual(state.says(.update), "Downloading 27%")
+        w.downloadPercent = 100
+        XCTAssertEqual(state.says(.update), "Verifying…")
+    }
+
+    func testOnlyFreshReadingsAppearInNowAndMenu() {
+        let w = StudioAgents.watch(StudioAgents.sample()), t = w.feed.now
+        XCTAssertEqual(w.feed.fullest.map { Int($0.value) }, 81)
+        XCTAssertEqual(w.feed.limits.map { "\($0.source) \($0.title) \(Int($0.used))" }, ["Claude 5-hour limit 64", "Claude Weekly limit 38", "Codex Weekly limit 22"])
+        XCTAssertEqual(PlanLimit.latest(w.feed.limits, now: t + 9000).map(\.title), ["Weekly limit", "Weekly limit"], "the short one has started again")
+        w.resources.rows = []; XCTAssertEqual(w.feed.limits, [])
+    }
+
+    func testCustomProfilesCannotBeRemovedAndReportsAreSeparate() throws {
+        let data = Data(#"[{"name":"Codex","status":"Registered","managed":false},{"name":"Cursor","status":"Ready"}]"#.utf8)
+        let profiles = try JSONDecoder().decode([MCPProfile].self, from: data)
+        XCTAssertFalse(profiles[0].canRemove)
+        XCTAssertFalse(profiles[0].canAdd)
+        XCTAssertTrue(profiles[1].canAdd)
+        XCTAssertFalse(SourceChoice.codex.hook)
+        XCTAssertTrue(SourceChoice.context.hook)
+        XCTAssertTrue(SourceChoice.ollama.local)
+        XCTAssertEqual(SourceChoice.antigravity.cli, "agy")
+        XCTAssertNil(SourceChoice.gemini.cli)
     }
 }

@@ -62,6 +62,10 @@ extension Watch {
 
     func measured(_ r: Reading, _ f: [UInt64: Family], _ used: Int?) {
         guard let t = turns else { return }; let now = Desk.uptime(), a = t.desk.agents
+        if !demo && folder == Place.folder {
+            let isolated = ProcessInfo.processInfo.environment["THEGUARD_FOLDER"]?.hasPrefix("/") == true
+            resources.tick(recorder: recorder, isolated: isolated ? folder.appendingPathComponent("health") : nil)
+        }
         if now - t.lookedAtRules >= 5, t.was { t.lookedAtRules = now; checkRules() }
         guard a.sharing else { return }
         let short = r.pressure >= 2 || r.freePercent <= policy.limits.lowFree, free = Prefs.totalMB * r.freePercent / 100
@@ -79,7 +83,7 @@ extension Watch {
 
     // MARK: agents
 
-    func turn(_ q: Line.Request, _ c: Desk.Caller) -> Reply { guard let t = turns else { return Reply(false, "not_running", "TheGuard is closing.") }; let r = t.desk.answer(q, c, now: Desk.uptime()); if q.verb != "turns" { publish() }; return r }
+    func turn(_ q: Line.Request, _ c: Desk.Caller) -> Reply { guard let t = turns else { return Reply(false, "not_running", "TheGuard is closing.") }; resources.configure(t.desk); let r = t.desk.answer(q, c, now: Desk.uptime()); if q.verb != "turns" { publish() }; return r }
 
     /// Agents give way before apps do. True if one just did, so the apps can wait a moment.
     func agentsGiveWay() -> Bool {

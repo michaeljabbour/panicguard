@@ -2,6 +2,8 @@
 
 One Rust program with the same words, rules and look as the Mac app. The [guide](../docs/GUIDE.md) describes how to use it; this page says what differs.
 
+On Linux, the [release download](DOWNLOAD.md) needs no build. From 0.6.1 it includes the scripts that connect AI agents.
+
 ## Build and run
 
 ```sh
@@ -45,10 +47,13 @@ src/
   drill.rs      Every known way round the rules, tried with real programs
   line.rs       The private line agents and the command line use
   keep.rs       What is kept on disk; record.rs is the minute-by-minute record
+  sessions.rs   What each agent session was doing, once a minute beside that record
+  insight.rs    Who waits, limits, slowdowns, and what the sessions have running
   reports.rs    Crash reports; updates.rs asks for the newest version
   state.rs      What a window shows, and what a person can do there
   ui/           The windows. Each is a program of its own, started by the guard
-tests/          The real program against real processes, and desktop.py, a stand-in Linux desktop
+tests/          The real program against real processes, desktop.py, a stand-in Linux desktop, and download.py, the Linux download by itself
+DOWNLOAD.md     The README inside the Linux download, packed by ../scripts/package-linux.sh
 ```
 
 A window that crashes can't take the guard with it, and a closed one costs nothing.
@@ -63,6 +68,7 @@ cargo test --release --locked --features unattended
 |---|---|
 | `theguard --drill` | Checks that every alarm still rings |
 | `dbus-run-session -- python3 tests/desktop.py target/release/theguard` | On Linux, reads the real tray menu and answers the real question |
+| `../scripts/package-linux.sh 0.0.0 target/release/theguard <folder>`, then `python3 tests/download.py <the .tar.gz>` | On Linux, sets up agents from the unpacked download alone |
 | `cargo run --release --features pictures -- --snapshot <folder>` | Draws every screen, without a display |
 
 Two features exist only for tests. **`unattended`** lets them pause without a person to ask. **`pictures`** adds an invented computer. Neither belongs in a released build. Set `THEGUARD_FOLDER` to keep a test away from your own settings.

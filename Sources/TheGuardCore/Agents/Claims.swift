@@ -5,23 +5,30 @@ import Foundation
 
 /// What an agent asks for. Everything here is its own word, so none of it is used to judge it.
 public struct ClaimAsk: Equatable, Sendable {
-    public var mb, leastMB: Int, minutes: Double, uses: [String], bid: Int, why: String
-    public init(mb: Int, leastMB: Int? = nil, minutes: Double = 10, uses: [String] = [], bid: Int = 0, why: String = "") {
+    public var mb, leastMB: Int, minutes: Double, uses: [String], bid: Int, why: String, files: [WorkFile]
+    public init(mb: Int, leastMB: Int? = nil, minutes: Double = 10, uses: [String] = [], bid: Int = 0, why: String = "", files: [WorkFile] = []) {
+        self.files = files.prefix(WorkFile.most).filter(\.sound)
         self.mb = min(4_000_000, max(1, mb)); self.leastMB = min(self.mb, max(1, leastMB ?? mb)); self.minutes = min(720, max(0.5, minutes.isFinite ? minutes : 10))
         self.uses = Array(Set(uses.prefix(4).map { Words.pathless(Words.clean($0, 40)).lowercased() }.filter { !$0.isEmpty })).sorted(); self.bid = min(100, max(0, bid)); self.why = Words.clean(why)
     }
 }
 /// What it hears back. `answer` is go, wait, too_big, use_less, stop, released, or off when nobody is taking turns.
 public struct TurnReply: Codable, Equatable, Sendable {
+    public var advice: Capacity.Advice?, compatibility: String?
     public var answer: String, claim: UInt32?, mb, price, about_seconds, renew_within_seconds, within_seconds, most_mb: Int?
     public var behind, behind_tool, behind_why: String?, message: String
+    public var warning: String?, overlaps: [Overlap]?        // others on the same files. It changes no answer
     public init(_ answer: String, _ message: String, claim: UInt32? = nil) { self.answer = answer; self.message = message; self.claim = claim }
+    /// Says so when some paths could not be checked, so silence is never taken for "nobody else is there".
+    public mutating func missed(_ n: Int) { if n > 0, claim != nil { warning = [warning, WorkFile.missed(n)].compactMap { $0 }.joined(separator: " ") } }
     /// A wait always says who is in the way, even when it's nobody.
     public func encode(to e: Encoder) throws {
         var c = e.container(keyedBy: CodingKeys.self); try c.encode(answer, forKey: .answer); try c.encodeIfPresent(claim, forKey: .claim); try c.encode(message, forKey: .message)
         for (k, v) in [(CodingKeys.mb, mb), (.price, price), (.about_seconds, about_seconds), (.renew_within_seconds, renew_within_seconds), (.within_seconds, within_seconds), (.most_mb, most_mb)] { try c.encodeIfPresent(v, forKey: k) }
+        try c.encodeIfPresent(advice, forKey: .advice); try c.encodeIfPresent(compatibility, forKey: .compatibility)
         if answer == "wait" { try c.encode(behind, forKey: .behind) } else { try c.encodeIfPresent(behind, forKey: .behind) }
         try c.encodeIfPresent(behind_tool, forKey: .behind_tool); try c.encodeIfPresent(behind_why, forKey: .behind_why)
+        try c.encodeIfPresent(warning, forKey: .warning); try c.encodeIfPresent(overlaps, forKey: .overlaps)
     }
 }
 /// What agents see of each other: names, tools and reasons. Never a path or a file name.
@@ -50,7 +57,7 @@ public final class Agents {
     static let noise = 256, heavy = 512, answerWithin = 10       // MB, MB, seconds
 
     final class Turn {
-        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false
+        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false, files: [(shown: String, key: String)] = [], met: Set<UInt64> = []      // met: whose overlap is written down
         init(_ c: Claim, raw: Int, why: String, now: Int) { self.c = c; wanted = c.mb; self.raw = raw; self.why = why; renewed = now }
     }
     struct Hold { var by: By, since: Int, what: String? = nil, mb = 0, frozen = false }
@@ -122,14 +129,14 @@ public final class Agents {
         func alike(_ mb: Int) -> Bool { abs(mb - q.mb) * 4 <= max(mb, q.mb) }
         // Asking for the same again isn't a new claim. It is answered, and counted.
         if p.noes.contains(where: { $0.key == key && alike($0.mb) && now - $0.at < 600 }) { p.repeats.append(now) }
-        if let t = p.turns.first(where: { !$0.running && $0.c.uses == q.uses && alike($0.c.mb) }) { t.raw = q.bid; t.renewed = now; t.why = q.why.isEmpty ? t.why : q.why; judge(p, now); turns(now); return reply(t, p, now) }
+        if let t = p.turns.first(where: { !$0.running && $0.c.uses == q.uses && alike($0.c.mb) }) { t.raw = q.bid; t.renewed = now; t.why = q.why.isEmpty ? t.why : q.why; works(t, p, on: q.files); judge(p, now); turns(now); return reply(t, p, now) }
         guard p.turns.count < 20 else { p.noes.append((now, key, q.mb)); return TurnReply("wait", "You have twenty claims already. Release one first.") }
         next += 1; p.made.append(now)
         let t = Turn(Claim(id: next, mb: q.mb, leastMB: q.leastMB, secs: Int(q.minutes * 60), bid: 0, asked: now, uses: q.uses), raw: q.bid, why: q.why, now: now)
         judge(p, now)
         // Already past a limit? Then this claim has to cover what it is using, and takes the place of the old ones.
         if p.findings.contains(where: { ["over", "unclaimed", "loose"].contains($0.signal) && $0.step >= .less && $0.measured != nil }) || p.hold?.by == .room { t.covers = true; p.turns.removeAll { $0.running || $0.covers } }
-        p.turns.append(t); turns(now); judge(p, now); let r = reply(t, p, now)
+        p.turns.append(t); turns(now); judge(p, now); works(t, p, on: q.files); let r = reply(t, p, now)
         if r.answer != "go" { p.noes.append((now, key, q.mb)); p.noes.removeAll { now - $0.at > 600 } } else { p.noes.removeAll { $0.key == key } }
         dirty = true; return r
     }
@@ -142,10 +149,21 @@ public final class Agents {
         t.renewed = now; if !t.running { turns(now); judge(p, now) }
         return reply(t, p, now)
     }
-    public func release(_ a: AgentID, _ id: UInt32, now: Int) -> TurnReply {
+    public func release(_ a: AgentID, _ id: UInt32, now: Int, outcome: String? = nil) -> TurnReply {
         guard sharing else { return Self.off }
         last = max(last, now); let p = party(a)
-        if let i = p.turns.firstIndex(where: { $0.c.id == id }) { let t = p.turns.remove(at: i); if t.running { decide("\(p.id.name) finished, and gave back \(Words.gb(t.c.mb))."); over(p, now) }; turns(now) }
+        guard let i = p.turns.firstIndex(where: { $0.c.id == id }) else {
+            return TurnReply("none", "That claim has ended or belongs to someone else.")
+        }
+        let t = p.turns.remove(at: i)
+        if t.running {
+            let result = ["succeeded":"reported success", "failed":"reported failure", "cancelled":"reported cancellation"][outcome ?? ""] ?? "released its claim"
+            decide("\(p.id.name) \(result) and gave back \(Words.gb(t.c.mb)).")
+            over(p, now)
+        } else {
+            decide("\(p.id.name) cancelled a waiting claim.")
+        }
+        turns(now)
         return TurnReply("released", "Thank you.", claim: id)
     }
     private func over(_ p: Party, _ now: Int) { if p.run.isEmpty { p.ended = now; deeds.append(.returnApps(p.id.id)) } }
@@ -158,7 +176,25 @@ public final class Agents {
         judge(p, now); act(p, now); dirty = true
     }
 
+    // MARK: the same files
+
+    private func works(_ t: Turn, _ p: Party, on files: [WorkFile]) {
+        guard p.turns.contains(where: { $0 === t }) else { return }; t.files = files.map { ($0.shown, $0.key) }
+        for (q, _) in shared(t, p) where t.met.insert(q.id.id).inserted { decide("\(p.id.name) and \(q.id.name) are working on the same files.") }
+    }
+    /// Everyone else whose claims, waiting or running, name a file this one does, with this one's own words for it.
+    private func shared(_ t: Turn, _ p: Party) -> [(Party, [String])] {
+        guard !t.files.isEmpty else { return [] }
+        return parties.values.filter { $0 !== p }.sorted { $0.id.name < $1.id.name }.compactMap { q in
+            let theirs = q.turns.flatMap(\.files), mine = t.files.filter { m in theirs.contains { $0.key.hasPrefix(m.key) || m.key.hasPrefix($0.key) } }
+            return mine.isEmpty ? nil : (q, mine.map(\.shown))
+        }
+    }
     private func reply(_ t: Turn, _ p: Party, _ now: Int) -> TurnReply {
+        var r = verdict(t, p, now); let o = r.claim == nil ? [] : shared(t, p).map { Overlap(agent: $0.0.id.name, paths: $0.1) }; guard !o.isEmpty else { return r }
+        r.overlaps = o; r.warning = "You are working on the same files as \(o.map(\.agent).joined(separator: " and ")). Nothing is blocked, but your changes could collide. Split up the files, or use a separate worktree."; return r
+    }
+    private func verdict(_ t: Turn, _ p: Party, _ now: Int) -> TurnReply {
         var r = TurnReply("wait", "", claim: t.c.id)
         guard p.turns.contains(where: { $0 === t }) else { r.answer = "too_big"; r.claim = nil; r.most_mb = max(0, totalMB - floorMB); r.message = "This computer can never spare that much. The most anyone can have is \(r.most_mb!) MB."; return r }
         if t.running {
@@ -475,6 +511,11 @@ public final class Agents {
             var a = AgentTurn(id: t.c.id, agent: p.id.name, why: t.why, mb: t.c.mb, state: p.hold != nil ? .held : t.running ? .running : .waiting, startsIn: t.running ? 0 : t.about, lasts: t.running ? max(0, t.ends - last) : t.c.secs, bid: t.c.bid, because: because(p, t))
             a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; return a
         } }.sorted { a, b in let o: [AgentTurn.State] = [.running, .held, .waiting], x = o.firstIndex(of: a.state)!, y = o.firstIndex(of: b.state)!; return x != y ? x < y : a.startsIn != b.startsIn ? a.startsIn < b.startsIn : a.id < b.id }
+        var pairs: [String: SharedFiles] = [:]
+        for p in parties.values { for t in p.turns { for (q, paths) in shared(t, p) {
+            let who = [p.id.name, q.id.name].sorted(), k = who.joined(separator: "\0"); pairs[k] = SharedFiles(agents: who, paths: Array(Set((pairs[k]?.paths ?? []) + paths)).sorted())
+        } } }
+        s.overlaps = pairs.values.sorted { $0.id < $1.id }
         // What the person has already judged makes room for what they haven't.
         // Trouble that is still going on comes before trouble that is over, and both before what the person has already judged.
         let open = worst.values.filter { $0.worth == nil }, more = max(0, Rubric.shortlist(open.map(\.f), .max).shown.count - rubric.show_at_most); var shown: [Finding] = []

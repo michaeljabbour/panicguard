@@ -4,7 +4,7 @@ use crate::state_file;
 use serde_json::Value;
 use std::{io::{Read, Write}, sync::{atomic::{AtomicUsize, Ordering::SeqCst}, Arc}, thread, time::{Duration, Instant}};
 
-const MOST: usize = 16 << 10;
+const MOST: usize = 64 << 10;
 pub type Answer = Arc<dyn Fn(u32, Value) -> Value + Send + Sync>;
 static BUSY: AtomicUsize = AtomicUsize::new(0);
 /// One silent caller can't hold up the rest, and a crowd can't use up the computer.

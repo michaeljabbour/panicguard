@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TheGuardCore
 
-/// The time record: processor, graphics, memory and microphone along one line of time. Click or drag to go there.
+/// The time record: processor, graphics, memory, microphone and agents along one line of time. Click or drag to go there.
 struct ConsoleRecord: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
@@ -12,7 +12,7 @@ struct ConsoleRecord: View {
     @FocusState private var focused: Bool
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
-    private static let left = 96.0, right = 24.0, rows: [(String, Double, Double)] = [("CPU", 54, 54), ("GPU", 118, 54), ("Memory", 182, 24)], floor = 230.0
+    private static let left = 96.0, right = 24.0, rows: [(String, Double, Double)] = [("CPU", 54, 34), ("GPU", 94, 34), ("Memory", 134, 24)], mic = 114.0, context = (126.0, 20.0), agents = 154.0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -21,7 +21,7 @@ struct ConsoleRecord: View {
                 let w = g.size.width - Self.left - Self.right
                 ZStack(alignment: .topLeading) {
                     ForEach(Self.rows, id: \.0) { r in Text(r.0).font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: r.1 - 50 + r.2 / 2 - 8) }
-                    Text("Mic").font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: 162)
+                    ForEach([("Mic", Self.mic + 3.5), ("Context", Self.context.0 + 10), ("Sessions", Self.agents + 9)], id: \.0) { r in Text(r.0).font(.system(size: 12.5)).foregroundStyle(p.quiet).offset(x: 24, y: r.1 - 8) }
                     tracks(w).frame(width: w, height: 206).offset(x: Self.left)
                     surface(w).frame(width: w, height: 182).offset(x: Self.left)
                     ForEach(model.marks) { mark($0).offset(x: Self.left + model.fraction($0.date) * w - 15, y: -3) }
@@ -37,6 +37,7 @@ struct ConsoleRecord: View {
             ForEach(ConsoleModel.Period.allCases, id: \.self) { x in Button(x.name) { model.period = x }.buttonStyle(QuietButton(on: model.period == x, quiet: model.period != x)).accessibilityAddTraits(model.period == x ? .isSelected : []).accessibilityIdentifier("console.period.\(x.name)") }
             Button { model.playing ? model.stop() : model.replay(still: still) } label: { HStack(spacing: 7) { Image(systemName: model.playing ? "stop.fill" : "play.fill").font(.system(size: 9)); Text(model.playing ? "Stop" : "Replay") } }.buttonStyle(QuietButton()).padding(.leading, 8).help("Plays this period in about ten seconds").accessibilityIdentifier("console.replay")
             if let t = model.notable, !model.past { Button(t.title) { model.go(t.to) }.buttonStyle(QuietButton(quiet: true)).padding(.leading, 6).help(t.detail + " Click to go there.") }
+            if let t = model.pos { ConsoleSessions(notes: SessionMoment.at(t, model.sessions), at: t).padding(.leading, 6) }
             Spacer(minLength: 12); readout
         }.padding(.leading, 14).padding(.trailing, 24)
     }
@@ -66,15 +67,23 @@ struct ConsoleRecord: View {
                 if let a = was { fill.addLine(to: CGPoint(x: a.0, y: y0 + h)); fill.closeSubpath() }
                 c.fill(fill, with: .color(p.wash)); c.stroke(line, with: .color(p.strong), style: StrokeStyle(lineWidth: i == 2 ? 2.2 : 1.3, lineJoin: .round))
             }
-            for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: 166, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
+            for s in watch.today.spans where s.uses == .microphone && Double(s.to) >= from { let a = max(0, (Double(s.from) - from) / span * w), b = min(w, (Double(s.to) - from) / span * w); c.fill(Path(roundedRect: CGRect(x: min(a, w - 7), y: Self.mic, width: max(7, b - a), height: 7), cornerRadius: 3.5), with: .color(p.ink)) }
+            // The fullest context of any session, and how many were there. A stretch waiting for approval is the heavy part.
+            var full = Path(), before: Double?; let floor = Self.context.0 + Self.context.1, tall = 18.0, crowd = Double(max(4, model.sessions.map(\.x.count).max() ?? 0))
+            for m in model.sessions { let x = (Double(m.t) - from) / span * w; guard x >= 0, x <= w else { continue }
+                if let v = m.x.compactMap(\.c).max() { let q = CGPoint(x: x, y: floor - Self.context.1 * Double(min(100, v)) / 100); if let b = before, (x - b) / w * span <= max(150, gap) { full.addLine(to: q) } else { full.move(to: q) }; before = x } else { before = nil }
+                let wide = max(1, 60 / span * w), n = Double(m.x.count), held = Double(m.x.filter { $0.e == "approval" }.count); guard n > 0 else { continue }
+                c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - n / crowd), width: wide + 0.5, height: tall * n / crowd)), with: .color(p.line))
+                if held > 0 { c.fill(Path(CGRect(x: x, y: Self.agents + tall * (1 - held / crowd), width: wide + 0.5, height: tall * held / crowd)), with: .color(p.heavy)) } }
+            c.stroke(full, with: .color(p.strong), style: StrokeStyle(lineWidth: 1.3, lineJoin: .round))
             let x = model.pos.map { model.fraction($0) * w } ?? w; c.fill(Path(CGRect(x: min(w - 1.5, max(0, x - 0.75)), y: -2, width: 1.5, height: 182)), with: .color(p.ink)); c.fill(Path(roundedRect: CGRect(x: min(w - 8, max(0, x - 4)), y: 86, width: 8, height: 20), cornerRadius: 3), with: .color(p.ink))
         }.overlay(alignment: .topLeading) {
-            ZStack(alignment: .topLeading) { ForEach(ticks, id: \.0) { t in Text(t.0.formatted(model.period == .three ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundStyle(p.quiet).fixedSize().offset(x: t.1 + 6, y: 186) } }
+            ZStack(alignment: .topLeading) { ForEach(ticks, id: \.0) { t in Text(t.0.formatted(model.period.seconds > 86_400 ? .dateTime.weekday(.abbreviated) : .dateTime.hour().minute())).font(.system(size: 11.5)).foregroundStyle(p.quiet).fixedSize().offset(x: t.1 + 6, y: 186) } }
         }.allowsHitTesting(false).accessibilityHidden(true)
     }
     /// Round times: each quarter of an hour, every four hours, or midnights.
     static func ticks(_ r: ClosedRange<Date>, _ p: ConsoleModel.Period, _ c: Calendar = .current) -> [Date] {
-        let day = c.startOfDay(for: r.lowerBound), step: (Calendar.Component, Int, Int) = p == .hour ? (.minute, 15, 100) : p == .day ? (.hour, 4, 13) : (.day, 1, 5)
+        let day = c.startOfDay(for: r.lowerBound), step: (Calendar.Component, Int, Int) = p == .hour ? (.minute, 15, 100) : p == .day ? (.hour, 4, 13) : (.day, 1, 9)
         return (0..<step.2).compactMap { c.date(byAdding: step.0, value: $0 * step.1, to: p == .hour ? c.dateInterval(of: .hour, for: r.lowerBound)!.start : day) }.filter(r.contains)
     }
 
@@ -117,6 +126,38 @@ struct ConsoleRecord: View {
         case .copy: copyText(m?.text ?? "\(Moment.clock(t)): nothing recorded.")
         case .ask: if let g = ConsoleAsk.first() { watch.ask(g, "What was my Mac doing at \(t.formatted(date: .abbreviated, time: .shortened))? 'about' has what was recorded then.", about: m?.text ?? "Nothing was recorded.") }
         default: break
+        }
+    }
+}
+/// How many agent sessions were reporting at that moment. Opens what each was doing.
+struct ConsoleSessions: View {
+    let notes: [SessionNote], at: Date
+    @State private var open = false
+    var body: some View {
+        Button(notes.count == 1 ? "1 session" : "\(notes.count) sessions") { open.toggle() }.buttonStyle(QuietButton(on: open)).monospacedDigit().accessibilityIdentifier("console.sessions")
+            .help("What each agent session was doing at that moment").popover(isPresented: $open, arrowEdge: .top) { SessionList(notes: notes, at: at) }
+    }
+}
+struct SessionList: View {
+    let notes: [SessionNote], at: Date
+    static let shown = 5
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Agent sessions, \(Moment.clock(at))").font(.system(size: 14, weight: .medium)).accessibilityAddTraits(.isHeader)
+            if notes.isEmpty { Text("No session was reporting then. Agents → Setup says how to connect one.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            else if notes.count > Self.shown { ScrollView { rows }.frame(height: 330) } else { rows }
+            Text("Memory is the agent’s program and everything it started.").font(.system(size: 12)).foregroundStyle(.secondary)
+        }.font(.system(size: 13)).padding(16).frame(width: 440, alignment: .leading)
+    }
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(notes) { n in
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack { Text(n.name).fontWeight(.medium).lineLimit(1); Spacer(minLength: 12); Text(n.memory).fontWeight(.medium).fixedSize() }
+                    HStack { Text(n.state).lineLimit(1); Spacer(minLength: 12); Text(n.shared).foregroundStyle(.secondary).fixedSize() }
+                    Text(n.tokens).foregroundStyle(.secondary).lineLimit(1)
+                }.monospacedDigit().accessibilityElement(children: .combine)
+            }
         }
     }
 }

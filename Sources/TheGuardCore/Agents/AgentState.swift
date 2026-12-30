@@ -44,6 +44,7 @@ public struct SignalNote: Identifiable, Equatable, Sendable {
 public struct AgentsState: Equatable, Sendable {
     public var sharing = true, roomMB = 0, keptFreeMB = 0
     public var turns: [AgentTurn] = [], decisions: [AgentDecision] = [], signals: [SignalNote] = [], more = 0, settled = 0      // `more`: signals not shown. `settled`: small ones today
+    public var overlaps: [SharedFiles] = []             // agents on the same files now
     public var rubric: Rubric?, week = Trial()
     public init() {}
 }

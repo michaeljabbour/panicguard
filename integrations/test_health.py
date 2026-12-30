@@ -26,6 +26,61 @@ class HealthTests(unittest.TestCase):
         for file in h.ROOT.iterdir():
             self.assertNotIn(b"secret-filter", file.read_bytes())
 
+    def test_a_plan_and_when_it_starts_again(self):
+        now = int(h.time.time())
+        line = dict(session_id="p", context_window={"used_percentage": 20}, rate_limits={
+            "five_hour": {"used_percentage": 64.5, "resets_at": now + 900}, "seven_day": {"used_percentage": 31, "resets_at": now + 90000}})
+        h.decode("Claude", line)
+        plan = json.loads((h.ROOT / "budgets.json").read_text())
+        self.assertEqual(sorted((r["minutes"], r["remaining"], r["reset"]) for r in plan), [(300, 35.5, now + 900), (10080, 69, now + 90000)])
+        self.assertFalse([k for r in self.rows() for k in r if k.startswith(("quota", "week"))], "a plan belongs to the account, not to a session")
+        for odd in (None, [], "x", {"five_hour": 5}, {"seven_day": {"used_percentage": "secret-filter"}}):
+            h.decode("Claude", dict(session_id="odd", context_window={}, rate_limits=odd))
+        for file in h.ROOT.iterdir():
+            self.assertNotIn(b"secret-filter", file.read_bytes())
+
+    def test_only_the_name_of_a_folder_is_kept(self):
+        for place, name in (("/home/secret-filter/work/theguard/", "theguard"), ("C:\\secret-filter\\site", "site"),
+                            (str(Path.home()), "Home folder")):
+            h.decode("Claude", dict(session_id="f", hook_event_name="PreToolUse", cwd=place))
+            self.assertEqual(self.rows()[0]["folder"], name)
+        h.decode("Claude", dict(session_id="f", hook_event_name="SessionStart"))
+        self.assertEqual(self.rows()[0]["folder"], "Home folder", "a new start in the same session still works there")
+        h.decode("Claude", dict(session_id="f", hook_event_name="Stop", cwd="/secret-filter/x/cd-elsewhere", workspace={"project_dir": "/a/site"}))
+        self.assertEqual(self.rows()[0]["folder"], "site", "the project, not where a command moved to")
+        for file in h.ROOT.iterdir():
+            self.assertNotIn(b"secret-filter", file.read_bytes())
+        self.assertIsNone(h.folder(dict(cwd=5)))
+        self.assertIsNone(h.folder(dict(cwd="/")))
+
+    def test_the_client_is_found_above_its_shells(self):
+        tree = {50: (40, ("sh", "bin", "sh")), 40: (30, ("node", "bin", "node")), 30: (20, ("2.1.0", "claude", "versions", "2.1.0")),
+                20: (1, ("zsh", "bin", "zsh"))}
+        self.assertEqual(h.harness("Claude", tree.get, 50), 30, "a launcher in between is not the client")
+        self.assertEqual(h.harness("Codex", tree.get, 50), 40, "otherwise the first that is not a shell")
+        self.assertIsNone(h.harness("Claude", {50: (1, ("-zsh",))}.get, 50), "a shell is never measured as the client")
+
+    def test_a_real_parent_is_read(self):
+        import os
+        import sys
+        if sys.platform not in ("linux", "darwin"):
+            self.skipTest("Not read on this system")
+        up, names = h.parent(os.getpid())
+        self.assertEqual(up, os.getppid())
+        self.assertIn("python", "/".join(names).lower())
+        self.assertIsNone(h.parent(2**22 + 12345))
+
+    def test_the_process_is_only_as_true_as_the_last_event(self):
+        h.decode("Claude", dict(session_id="t", hook_event_name="Stop"), 321)
+        self.assertEqual(self.rows()[0]["pid"], 321)
+        h.decode("Claude", dict(session_id="t", hook_event_name="Stop"))
+        self.assertNotIn("pid", self.rows()[0])
+        for bad in (True, "9", -4, 1, 2**40):
+            h.decode("Generic", dict(session_id="g", event="tool", pid=bad))
+            self.assertFalse([r for r in self.rows() if "pid" in r], bad)
+        h.decode("Generic", dict(session_id="g", event="tool", pid=77))
+        self.assertEqual([r["pid"] for r in self.rows() if "pid" in r], [77])
+
     def test_heartbeat_and_usage_do_not_reset_work(self):
         row = h.reduce_event({}, "tool", {}, 1)
         for i in range(3):
@@ -40,6 +95,7 @@ class HealthTests(unittest.TestCase):
         h.reduce_event(row, "usage", {"used": 1000}, 150)
         self.assertEqual(row["growth"], 200)
         self.assertEqual(row["state"], "approval")
+        self.assertEqual(row["since"], 112, "how long someone has been waited for")
         h.reduce_event(row, "compact", {}, 151)
         self.assertNotIn("used", row)
         self.assertEqual(row["compactions"], 1)
@@ -152,7 +208,7 @@ class HealthTests(unittest.TestCase):
         import threading
         import time
         written = []
-        def slow(source, sid, event, metrics, model=None):
+        def slow(source, sid, event, metrics, model=None, pid=None):
             time.sleep(0.5)
             written.append(event)
         async def run():

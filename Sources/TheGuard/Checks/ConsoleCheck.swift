@@ -39,6 +39,10 @@ import TheGuardCore
 
         // C1
         let free = parts().first { $0.value.contains("free of") || $0.name.contains("free of") }; say("now: says how much is free", (free.map { $0.name + $0.value } ?? "").contains("46 GB"), "\(String(describing: free))")
+        say("now: opens agent connections", await press("console.connections") && m.tab == .agents && m.agentPage == .connections)
+        m.tab = .now; await wait(0.5)
+        say("now: opens AI activity", await press("console.activity") && m.tab == .agents && m.agentPage == .health)
+        m.tab = .now; await wait(0.5)
         // C2, and the action table's rows for a bundle and the record
         let bundle = part("Music"); say("bundle: offers everything without a mouse", bundle.map { Set(["Pause", "Show in Finder", "Never pause it", "Quit it…"]).isSubset(of: offers($0)) } ?? false, "\(bundle?.actions ?? [])")
         say("bundle: a protected one offers no pause", part("Terminal").map { !offers($0).contains("Pause") } ?? false)
@@ -72,7 +76,7 @@ import TheGuardCore
         say("record: Left goes back and Right goes on", k0 != nil && k1 != nil && k1! < k0! && m.pos! > k0!, "\(String(describing: k0)) \(String(describing: k1)) \(String(describing: m.pos))"); m.toNow(); await wait(0.3)
         // C3, a crash mark and a report
         let mark = part("console.mark"); say("crash mark: says what crashed, and when", mark?.name.contains("3 app crashes") ?? false, mark?.name ?? "none"); say("crash mark: offers the record's choices", mark.map { offers($0).contains("Replay from here") } ?? false)
-        await press("console.mark"); say("crash mark: opens its report", m.tab == .reports && m.current != nil && part("console.story") != nil)
+        await press("console.mark"); say("crash mark: opens its report", m.tab == .history && m.current != nil && part("console.story") != nil)
         say("report: the raw text isn't the first thing shown", !parts().contains { $0.value.contains("bug_type") }); await press("console.raw"); say("report: and is one click away", parts().contains { $0.value.contains("bug_type") })
         let rep = part("console.report"); say("report: offers everything without a mouse", rep.map { Set(["Show in Finder", "Copy the report"]).isSubset(of: offers($0)) } ?? false, "\(rep?.actions ?? [])")
         let rows = parts().filter { $0.id == "console.report" }; if let x = rows.last { AXUIElementPerformAction(x.e, kAXPressAction as CFString) }; await wait(0.4); say("report: click shows what happened", m.picked == ConsoleModel.notes)
@@ -94,11 +98,11 @@ import TheGuardCore
         await press("Close feedback"); say("feedback: closes", !desk.showing && part("feedback") == nil)
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await wait(2); var a = cpu(); await wait(5); print(String(format: "      open, with every line moving: %.1f%% of one core", (cpu() - a) / 5 * 100))
-        // Three days of the record, read while the window goes on answering.
+        // A week of the record, read while the window goes on answering.
         let big = FileManager.default.temporaryDirectory.appendingPathComponent("theguard-check-\(getpid())"), now = Date(), who = ConsoleStudio.apps.map { Usage(name: $0.0, bundlePath: nil, memory: UInt64($0.2 * 1_073_741_824)) }
-        let wrote = await Task.detached { let r = Recorder(folder: big); for i in 0..<51_840 { r.add(Sample(Reading(time: now.addingTimeInterval(Double(i - 51_840) * 5), cpu: Double(i % 90), usedBytes: 18 << 30), apps: i % 12 == 0 ? who : nil)) }; r.flush(); return true }.value
-        let q = ConsoleModel(folder: big); var last = Date(), worst = 0.0; q.period = .three; while wrote, q.named.isEmpty || !q.loaded, Date().timeIntervalSince(now) < 40 { await wait(0.005); worst = max(worst, Date().timeIntervalSince(last)); last = Date() }
-        try? FileManager.default.removeItem(at: big); say(String(format: "three days load, and the window never waits more than %.0f ms", worst * 1000), q.named.count > 4000 && q.points.count > 400 && worst < 0.1, "\(q.named.count) \(q.points.count)")
+        let wrote = await Task.detached { let r = Recorder(folder: big); for i in 0..<120_960 { r.add(Sample(Reading(time: now.addingTimeInterval(Double(i - 120_960) * 5), cpu: Double(i % 90), usedBytes: 18 << 30), apps: i % 12 == 0 ? who : nil)) }; r.flush(); return true }.value
+        let q = ConsoleModel(folder: big); var last = Date(), worst = 0.0; q.period = .week; while wrote, q.named.isEmpty || !q.loaded, Date().timeIntervalSince(now) < 40 { await wait(0.005); worst = max(worst, Date().timeIntervalSince(last)); last = Date() }
+        try? FileManager.default.removeItem(at: big); say(String(format: "a week loads, and the window never waits more than %.0f ms", worst * 1000), q.named.count > 4000 && q.points.count > 400 && worst < 0.1, "\(q.named.count) \(q.points.count)")
         w.saysKey = false; w.orderOut(nil); await wait(1); a = cpu(); await wait(4); let u = (cpu() - a) / 4 * 100; say(String(format: "hidden, it uses %.2f%% of a core", u), u < 1); w.close(); await wait(0.3); say("closed means gone", app.console == nil && app.model == nil)
         _ = watch; print(bad == 0 ? "The console works." : "\(bad) problem(s)."); exit(bad == 0 ? 0 : 1)
     }

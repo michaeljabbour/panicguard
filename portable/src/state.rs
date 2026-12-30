@@ -1,6 +1,6 @@
 //! What a window shows and what a person can do there. The guard fills it in; windows only read it and call `Act`.
 #![allow(dead_code)]      // the windows use what the tray doesn't
-use crate::{feedback, notices::Notice, rubric::{Rubric, Step, Trial}};
+use crate::{sessions::Moment, feedback, notices::Notice, rubric::{Rubric, Step, Trial}};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -61,6 +61,8 @@ pub struct AgentTurn {
     pub because: String,                                 // one or two sentences: why it is running or waiting
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct AgentDecision { pub t: u64, pub text: String }
+/// Agents that say they are working on the same files.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)] pub struct Overlap { pub agents: Vec<String>, pub paths: Vec<String> }
 /// Something TheGuard measured, in words, with what the agent said beside it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SignalNote {
@@ -69,7 +71,7 @@ pub struct SignalNote {
 }
 #[derive(Clone, Debug, Default)]
 pub struct AgentsState {
-    pub families: Vec<String>,
+    pub families: Vec<String>, pub overlaps: Vec<Overlap>,
     pub sharing: bool, pub room_mb: u64, pub kept_free_mb: u64,
     /* decisions: newest first */ pub turns: Vec<AgentTurn>, pub decisions: Vec<AgentDecision>, pub signals: Vec<SignalNote>,
     pub more: usize, pub settled: usize,                 // `more`: signals not shown. `settled`: small ones today
@@ -92,13 +94,13 @@ pub struct Settings {
     pub grouped: bool,
     pub auto_pause: bool, pub privacy: String,           // tell me about the camera and microphone: always, first or never
     pub updates: bool, pub protected: Vec<String>,
-    pub agents_share: bool,
+    pub agents_share: bool, pub share_advice: bool, pub adjust_bids: bool,
     pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen: asks before the first-run page has been seen, tells after
     pub keep_free: u64,                                  // percent: 10, 15 or 20; 0 is automatic
     pub turn_order: String,                              // bid or asked
     pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: false, adjust_bids: false, agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
 impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
@@ -127,6 +129,13 @@ pub trait Act: Send + Sync {
     fn set(&self, s: Settings) -> Done;
     /// The record between two moments, seconds since 1970, a minute apart.
     fn history(&self, from: u64, to: u64) -> Vec<Sample>;
+    /// What each agent session was doing, about once a minute, between two moments.
+    fn sessions(&self, from: u64, to: u64) -> Vec<Moment>;
+    /// What each agent session last reported, as its adapter wrote it.
+    fn allowances(&self) -> Vec<serde_json::Value> { crate::budgets::rows().unwrap_or_default() }
+    fn reported(&self) -> Vec<serde_json::Value> { crate::health::rows().unwrap_or_default() }
+    /// Made-up work to show instead of this computer's own, for pictures and tests.
+    fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> { None }
     /// The start of a report's own text.
     fn report_text(&self, file: &str) -> Option<String>;
     /// What to paste for agents that aren't connected.

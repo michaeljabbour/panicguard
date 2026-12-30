@@ -49,15 +49,21 @@ public struct AgentServer {
     static var turnTools: [[String: Any]] {
         let id: [String: [String: Any]] = ["claim": ["type": "integer", "description": "The number claim gave you."], "why": ["type": "string", "description": "Anything the person should know. It is shown beside what TheGuard measured, and changes nothing."]]
         return [
-            tool("claim", "Ask for memory before heavy work. Answers go, wait or too_big. If it says wait, do something lighter and call renew with the claim number, not claim again. If your next step will block you for more than a minute, run it as `theguard --claim <mb> -- <command>`, which waits, renews and releases for you.", [
+            tool("claim", "Ask for memory before heavy work. Answers go, wait, defer or too_big. On defer there is no claim. Recheck after reset. If it says wait, do something lighter and call renew with the claim number, not claim again. If your next step will block you for more than a minute, use the installed TheGuard executable with --claim <mb> -- <command> for automatic renewals. Use preview before a render or model call. Check advice before proceeding.", [
                 "mb": ["type": "integer", "minimum": 1, "description": "Memory you need, in MB, with everything you start."],
+                "preview": ["type":"boolean", "description":"Read advice and memory headroom without reserving. Call again without preview to start."],
+                "provider": ["type":"string","enum":Allowance.providers,"description":"Billing provider, not model author. Omit for local work."],
+                "slot": ["type":"string","enum":["default","personal","work"]],
+                "bucket": ["type":"string","maxLength":64,"description":"Quota group, when several groups exist."],
                 "least_mb": ["type": "integer", "minimum": 1, "description": "The least you could manage, in MB."],
                 "minutes": ["type": "number", "minimum": 0.5, "maximum": 720, "description": "How long you expect it to take."],
                 "uses": ["type": "array", "items": ["type": "string"], "maxItems": 4, "description": "Tools you need to yourself, such as simulator. No paths."],
                 "bid": ["type": "integer", "minimum": 0, "maximum": 100, "description": "How much it matters now. You have 100 points an hour, and the winner pays the best bid left waiting."],
-                "why": ["type": "string", "description": "One short sentence. The person and other agents see it."]], need: ["mb"], reads: false),
+                "why": ["type": "string", "description": "One short sentence. The person and other agents see it."],
+                "worktree": ["type": "string", "description": "The full path of the git worktree you are changing files in. By itself it means all of it."],
+                "paths": ["type": "array", "items": ["type": "string"], "maxItems": WorkFile.most, "description": "Files or folders you will change, inside `worktree` or as full paths. Another agent on the same ones is a warning, never a wait. Other agents don't see them."]], need: ["mb"], reads: false),
             tool("renew", "Call every 30 seconds while you wait or work, and do what it answers: go means carry on, use_less means go down to mb within within_seconds, stop means stop now, wait means not yet. A claim not renewed for 90 seconds ends.", id, need: ["claim"], reads: false),
-            tool("release", "Give the memory back when you finish.", ["claim": id["claim"]!], need: ["claim"], reads: false),
+            tool("release", "Give the memory back when you finish.", ["claim": id["claim"]!, "outcome": ["type":"string", "enum":["succeeded","failed","cancelled"]]], need: ["claim"], reads: false),
         ]
     }
     static var tools: [[String: Any]] {
@@ -89,7 +95,7 @@ public struct AgentServer {
         case "initialize":
             onInitialize((p["clientInfo"] as? [String: Any])?["name"] as? String ?? "")
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.5.4"]]
+            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.6.1"]]
             if sharing() {
                 hello["instructions"] = resourcesOnly ? AgentPrompt.resources : AgentPrompt.text
                 if !resourcesOnly { _ = b.turn(.init(verb: "hello")) }
@@ -123,7 +129,17 @@ public struct AgentServer {
                 func whole(_ k: String) -> Int? { (a[k] as? NSNumber).flatMap { let d = $0.doubleValue; return d.isFinite && abs(d) < 1e9 ? Int(d) : nil } }
                 var q = Line.Request(verb: p["name"] as! String, reason: String((a["why"] as? String ?? "").prefix(300)))
                 q.mb = whole("mb"); q.least_mb = whole("least_mb"); q.bid = whole("bid"); q.minutes = (a["minutes"] as? NSNumber)?.doubleValue; q.uses = (a["uses"] as? [String])?.prefix(4).map { String($0.prefix(80)) }; q.claim = whole("claim").flatMap { UInt32(exactly: $0) }
-                let r = b.turn(q); return r.turn.map { say($0) } ?? say(r, error: !r.ok)
+                var missed = 0
+                if q.verb == "claim" {
+                    var paths: [String] = []; if let all = a["paths"] as? [Any] { paths = all.map { $0 as? String ?? "" } } else if let one = a["paths"] as? String { paths = [one] }
+                    let named = WorkFile.find(paths, worktree: a["worktree"] as? String); q.files = named.files.isEmpty ? nil : named.files; missed = named.missed
+                    q.provider = (a["provider"] as? String).flatMap { Allowance.providers.contains($0) ? $0 : nil }
+                    q.bucket = (a["bucket"] as? String).map { String($0.prefix(64)) }
+                    q.slot = a["slot"] as? String
+                    q.preview = a["preview"] as? Bool
+                }
+                if q.verb == "release" { q.outcome = a["outcome"] as? String }
+                var r = b.turn(q); r.turn?.missed(missed); return r.turn.map { say($0) } ?? say(r, error: !r.ok)
             default: return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32602, "message": "No such tool."]])
             }
         default: return out(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "No such method."]])
@@ -140,7 +156,9 @@ public struct AgentServer {
 public enum Line {
     public struct Request: Codable, Sendable {
         public var verb, app, reason: String
-        public var mb, least_mb, bid: Int?, minutes: Double?, uses: [String]?, claim: UInt32?
+        public var mb, least_mb, bid: Int?, minutes: Double?, uses: [String]?, claim: UInt32?, files: [WorkFile]?
+        public var provider, slot, bucket, outcome: String?
+        public var preview: Bool?
         public var kind, text: String?          // for feedback
         public init(verb: String, app: String = "", reason: String = "") { self.verb = verb; self.app = app; self.reason = reason }
         public static func feedback(_ k: FeedbackKind, _ text: String) -> Request { var q = Request(verb: "feedback"); q.kind = k.rawValue; q.text = Feedback.tidy(text); return q }

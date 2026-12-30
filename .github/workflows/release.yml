@@ -141,10 +141,7 @@ jobs:
       - run: cargo build --release --locked
         working-directory: portable
       - env: { VERSION: "${{ needs.ready.outputs.version }}" }
-        run: |
-          d="theguard-$VERSION-linux-x64"; mkdir -p "out/$d"
-          cp portable/target/release/theguard LICENSE "out/$d/"
-          tar -C out --owner=0 --group=0 -czf "out/$d.tar.gz" "$d"
+        run: ./scripts/package-linux.sh "$VERSION" portable/target/release/theguard out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: linux, path: "out/*.tar.gz", if-no-files-found: error }
 

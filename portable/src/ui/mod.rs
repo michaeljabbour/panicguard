@@ -1,6 +1,6 @@
 //! The windows on Windows and Linux: the panel by the clock, the console, and the first run. Each window is a program of its own,
 //! started by the guard and gone when it closes, so a closed window costs nothing and a graphics driver that falls over can't take the guard with it.
-mod agents; mod console; mod feedback; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; pub mod window; pub mod wire;
+mod agents; mod console; mod feedback; mod feed; pub mod finish; mod icons; pub mod lines; mod notices; mod panel; mod settings; mod welcome; mod work; pub mod window; pub mod wire;
 #[cfg(any(test, feature = "pictures"))] pub mod demo;
 #[cfg(feature = "pictures")] pub mod shot;
 #[cfg(test)] mod tests;
@@ -10,7 +10,7 @@ use finish::{Colors, Finish, Os};
 use lines::{Field, Line};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Agents, Reports, Settings }
+#[derive(Clone, Copy, Debug, PartialEq)] pub enum Tab { Now, Agents, History, Settings }
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Which { Panel, Console(Tab), Welcome, Notices }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)] pub enum Sense4 { Mic, Cam, Screen, Keys }
 impl Sense4 {
@@ -41,14 +41,14 @@ pub struct Ui {
     pub field: Field, lines: Vec<Line>, was: Option<Pos2>, pub now: f64,
     menu: Option<Menu>, tip: Option<Tip>, want: (u64, f64), shown: u64, hovering: bool, question: Option<(String, String, &'static str, Do)>, said: Option<(String, f64)>,
     pub next: Option<Which>, /** Feedback, asked for from a window that isn't the console. */ pub tell: Option<String>, pub close: bool, pub height: f32, pub limit: f32,       // how tall the panel wants to be, and may be
-    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, icons: icons::Icons,
+    pub panel: panel::State, pub console: console::State, pub agents: agents::State, pub settings: settings::State, pub welcome: welcome::State, pub notices: notices::State, pub feedback: feedback::State, pub feed: feed::Feed, icons: icons::Icons,
 }
 
 impl Ui {
     pub fn new(act: Arc<dyn Act>, os: Os) -> Ui {
         let set = act.settings(); let v = act.view();
         Ui { v, os, c: Finish::Black.colors(), finish: Finish::Black, still: false, dark: None, field: Field::new(320), lines: vec![], was: None, now: 0.0, menu: None, tip: None, want: (0, 0.0), shown: 0, hovering: false, question: None, said: None,
-            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), icons: Default::default(), set, act }
+            next: None, tell: None, close: false, height: 520.0, limit: 900.0, panel: panel::State::new(&set), console: Default::default(), agents: Default::default(), settings: Default::default(), welcome: Default::default(), notices: Default::default(), feedback: Default::default(), feed: Default::default(), icons: Default::default(), set, act }
     }
     /// One frame of a window.
     pub fn frame(&mut self, ui: &mut Egui, which: Which) {
@@ -58,6 +58,7 @@ impl Ui {
         self.c = self.finish.colors(); self.lines.clear(); self.tip = None; self.hovering = false; self.menu_keys(&ctx);
         let (r, c) = (ui.max_rect(), self.c); let round = if matches!(which, Which::Console(_)) { 0.0 } else { self.os.corner() };
         if which != Which::Notices { ui.painter().rect(r, round, c.ground, if round > 0.0 { Stroke::new(1.0, c.edge) } else { Stroke::NONE }, StrokeKind::Inside); }
+        if matches!(which, Which::Panel | Which::Console(_)) { self.hear() }
         match which { Which::Notices => self.notices(ui), Which::Panel => self.panel(ui), Which::Console(t) => self.console(ui, t), Which::Welcome => self.welcome(ui) }
         let still = self.still; self.field.rest = !self.set.movement; let lines = std::mem::take(&mut self.lines);
         let at = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.menu.is_none() && self.question.is_none() && !self.feedback.at.is_some_and(|r| r.contains(*p))); if !still && at != self.was { self.field.pointer(self.was, at); } self.was = at;
@@ -92,7 +93,7 @@ impl Ui {
             Do::Uses(s) => self.panel.sense = Some(s), Do::Access(s) => access(s), Do::TellAlways => { let mut s = self.act.settings(); s.privacy = if s.privacy == "always" { "first" } else { "always" }.into(); let r = self.act.set(s); self.say(r) }
             Do::Agent(id, a) => { let r = self.act.agent(id, a); self.say(r) } Do::WhyAgent(id) => self.agents.why = if self.agents.why == Some(id) { None } else { Some(id) },
             Do::At(t) => { self.console.at = Some(t); self.console.playing = None } Do::Replay(t) => self.replay(Some(t)),
-            Do::CopyMoment(t) => ctx.copy_text(self.moment(t)), Do::OpenReport(i) => { self.console.report = i; self.console.raw = false; self.console.snapped = None; self.next = Some(Which::Console(Tab::Reports)) }
+            Do::CopyMoment(t) => ctx.copy_text(self.moment(t)), Do::OpenReport(i) => { self.console.report = i; self.console.raw = false; self.console.snapped = None; self.console.crashes = true; self.next = Some(Which::Console(Tab::History)) }
             Do::CopyReport(f) => ctx.copy_text(self.act.report_text(&f).unwrap_or_default()), Do::Follow(n) => self.console.follow = if self.console.follow.as_ref() == Some(&n) { None } else { Some(n) },
             Do::Open(w) => self.next = Some(w), Do::Feedback(w) => self.tell = Some(w), Do::Snooze => self.act.snooze(if self.v.snoozed_until > self.v.time { 0 } else { 60 }), Do::Version => self.act.open_new_version(),
             Do::Quit => { if self.act.held().is_empty() { self.act.quit(); self.close = true } else { self.panel.leaving = true } }

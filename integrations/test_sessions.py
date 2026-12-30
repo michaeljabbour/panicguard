@@ -24,6 +24,23 @@ class SessionSetupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 configure(f, "Claude")
 
+    def test_new_claude_profile_without_settings(self):
+        """Claude Code writes settings.json only once a setting changes, so a new installation has none."""
+        script = Path(__file__).with_name("setup_sessions.py")
+        for custom in (False, True):
+            with self.subTest(custom=custom), tempfile.TemporaryDirectory() as d:
+                home, folder = Path(d), Path(d) / ("custom" if custom else ".claude")
+                env = {"HOME": d, "PATH": os.defpath, **({"CLAUDE_CONFIG_DIR": str(folder)} if custom else {})}
+                run = [sys.executable, "-I", "-B", str(script)]
+                folder.mkdir()
+                self.assertEqual(subprocess.check_output(run, env=env, text=True), "", "no sign that Claude Code is used")
+                self.assertEqual(list(folder.iterdir()), [])
+                ((folder if custom else home) / ".claude.json").write_text("{}")
+                self.assertEqual(subprocess.check_output(run + ["--remove"], env=env, text=True), "Claude\n")
+                self.assertFalse((folder / "settings.json").exists(), "removing makes no file")
+                self.assertEqual(subprocess.check_output(run, env=env, text=True), "Claude\n")
+                self.assertIn("SessionStart", json.loads((folder / "settings.json").read_text())["hooks"])
+
     def test_isolated_install_and_events(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
@@ -47,3 +64,29 @@ class SessionSetupTests(unittest.TestCase):
             self.assertEqual(len(json.loads(raw)), 2)
             subprocess.check_output(run + ["--remove"], env=env)
             self.assertFalse(json.loads((home / ".codex/hooks.json").read_text())["hooks"])
+
+    def test_selective_setup_reports_custom_status_and_leaves_other_client_alone(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            env = {"HOME": d, "PATH": os.defpath}
+            f = home/".claude/settings.json"
+            f.parent.mkdir()
+            f.write_text('{"statusLine":{"command":"secret"}}')
+            other = home/".codex/hooks.json"
+            other.parent.mkdir()
+            other.write_text("{}")
+            run = [sys.executable, "-I", "-B", str(Path(__file__).with_name("setup_sessions.py")), "--client", "Claude"]
+            def read():
+                data = subprocess.check_output(run+["--inventory"], env=env)
+                self.assertNotIn(b"secret", data)
+                return json.loads(data)[0]
+            self.assertTrue(read()["customStatus"])
+            self.assertFalse(read()["managed"])
+            subprocess.check_output(run, env=env)
+            self.assertTrue(read()["managed"])
+            self.assertEqual(other.read_text(), "{}")
+            subprocess.check_output(run+["--remove"], env=env)
+            self.assertFalse(read()["managed"])
+            self.assertIn("secret", f.read_text())
+            f.write_text('{"secret":1,"secret":2}')
+            self.assertEqual(read()["status"], "Check profile")

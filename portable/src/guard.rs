@@ -55,6 +55,7 @@ struct Core {
     paused: HashMap<String, Paused>, undone: Vec<(String, String, u64)>,                                              // apps agents paused, and those the person let go again
     settled: Vec<Minute>, week: Trial, outside: Vec<String>, snooze: u64,
     now: Readings, apps: Arc<Vec<AppView>>, using: Option<Vec<Using>>, today: Vec<Used>, lines: Vec<String>, recent: VecDeque<Sample>, day: Vec<Sample>, history: Arc<Vec<Sample>>, reports: Arc<Vec<crate::state::Report>>, version: Option<String>, minute: u64, at: u64,
+    sessions: bool,                                      // some were reporting at the last look
 }
 /// Everything running in one place. A window holds one of these as `Act`.
 ///
@@ -90,7 +91,7 @@ pub fn start() -> Option<Arc<Guard>> {
     }
     crate::keep_this_free(set.keep_free); let m = strain(); let mut book = Book::new(floor(m.total)); book.sharing = set.agents_share; book.by_bid = set.turn_order != "asked"; book.said = record::decisions(&mut k, t - 86_400); book.mem = Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }; book.outside = !outside.is_empty();
     let day = record::samples(&mut k, t - 86_400, t); let week = replay(&rules, &settled);
-    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0 };
+    let core = Core { book, fam: Families::default(), callers: family::Callers::default(), rec, set, rules, helpers: BTreeMap::new(), standing: HashMap::new(), frozen: BTreeMap::new(), paused: HashMap::new(), undone: vec![], settled, week, outside: vec![], snooze: 0, now: Readings::default(), apps: Arc::default(), using: None, today: vec![], lines: vec![], recent: VecDeque::new(), history: Arc::new(day.clone()), day, reports: Arc::default(), version: None, minute: 0, at: 0, sessions: true };
     let g = Arc::new(Guard { core: Mutex::new(core), disk: Mutex::new(k), jobs: Mutex::new(None), fronts: Mutex::default(), view: Mutex::default(), enact: Mutex::new(()), wake: (Mutex::new(false), Condvar::new()), looked: AtomicU64::new(0), fresh: AtomicBool::new(true), helpers: AGENTS.iter().filter(|a| find(a.1).is_some()).map(|a| a.0).collect(), _lock: lock, watcher: Mutex::new(None), scribe: Mutex::new(None) });
     desk::say_from_a_thread(); let (tx, rx) = channel::<Job>(); let me = g.clone(); if let Ok(h) = thread::Builder::new().name("scribe".into()).spawn(move || for job in rx { job(&me) }) { *g.scribe.lock().unwrap() = Some(h); *g.jobs.lock().unwrap() = Some(tx) }
     // Which app is in front is asked every few seconds, unless memory is nearly gone. Desktops that don't say are asked once.
@@ -137,7 +138,7 @@ impl Guard {
     /// A crash of the whole system and a new version are each told once, ever. On the very first run, what is already there is old.
     fn once(&self, crash: Option<&crate::state::Report>, version: Option<&str>) {
         static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); let f = state_file().with_file_name("told.json"); let was: Option<(u64, String)> = fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()); let first = was.is_none(); let was = was.unwrap_or_default(); let mut is = was.clone();
-        if let Some(r) = crash.filter(|r| r.latest > was.0) { is.0 = r.latest; if !first { notices::show(Notice::new(Sort::Crash, "crash", "Your computer crashed and restarted", r.explanation.clone()).buttons(&[("see", "See what happened"), ("ok", "OK")], "ok", "ok"), |a| if a == "see" { crate::ui::wire::open(crate::ui::Which::Console(crate::ui::Tab::Reports), None); }) } }
+        if let Some(r) = crash.filter(|r| r.latest > was.0) { is.0 = r.latest; if !first { notices::show(Notice::new(Sort::Crash, "crash", "Your computer crashed and restarted", r.explanation.clone()).buttons(&[("see", "See what happened"), ("ok", "OK")], "ok", "ok"), |a| if a == "see" { crate::ui::wire::open(crate::ui::Which::Console(crate::ui::Tab::History), None); }) } }
         if let Some(v) = version.filter(|v| **v != was.1) { is.1 = v.into(); let wanted = v.to_owned(); notices::show(Notice::new(Sort::Update, "update", format!("Version {v} is available"), concat!("You have ", env!("CARGO_PKG_VERSION"), ". TheGuard never installs anything by itself.")).buttons(&[("later", "Not now"), ("see", "Install and restart")], "see", "later"), move |a| if a == "see" { updates::install(wanted.clone()) }) }
         if first || is != was { keep::whole(&f, &serde_json::to_vec(&is).unwrap_or_default()); }
     }
@@ -193,7 +194,12 @@ impl Guard {
         let t = now(); let mut write = false; let mut g = self.core(); let c = &mut *g; c.now = r; c.at = t; c.apps = Arc::new(a); let s = record::sample(&View { time: t, now: r, apps: c.apps.clone(), ..Default::default() });
         c.recent.push_back(s.clone()); while c.recent.front().is_some_and(|x| t.saturating_sub(x.t) > 3600) { c.recent.pop_front(); }
         if t.saturating_sub(c.minute) >= 55 { c.minute = t; c.day.retain(|x| t.saturating_sub(x.t) <= 86_400); c.day.push(s.clone()); c.rec.add(s); for (agent, seen) in c.book.minute() { c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), ..Default::default() }) } write = true }
-        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); drop(g); if notices::any(|n| matches!(n.sort, Sort::Paused | Sort::Held | Sort::Safe)) { self.settle_notices(&crate::held().into_values().map(|k| (k.1.clone(), k)).collect()) } self.fresh.store(true, SeqCst); if write { self.later(Guard::write_down) }
+        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); drop(g); if notices::any(|n| matches!(n.sort, Sort::Paused | Sort::Held | Sort::Safe)) { self.settle_notices(&crate::held().into_values().map(|k| (k.1.clone(), k)).collect()) } self.fresh.store(true, SeqCst); if write { self.later(Guard::write_down); self.later(move |g| g.sessions(t)) }
+    }
+    /// What each agent session was doing, at the same moment as the reading beside it.
+    fn sessions(&self, t: u64) {
+        let had = self.core().sessions; let Some(m) = crate::sessions::look(t, had) else { return }; self.core().sessions = !m.x.is_empty();
+        if !crate::sessions::write(&mut self.disk(), &m) { keep::log("the sessions couldn't be written") }
     }
     /// Changes made by someone else, noticed within five seconds.
     fn seals(&self) {
@@ -282,10 +288,17 @@ impl Guard {
             "hello" => json!({"ok": true}), "status" => self.core().book.public(t),
             "send_feedback" | "feedback_status" => { let (who, total) = { let c = self.core(); (c.book.agents.get(&k).map_or(name, |a| a.name.clone()), c.book.mem.total) }; crate::feedback::received(q, &who, total, t) }
             "claim" => { let uses = match &q["uses"] { Value::Array(v) => v.iter().filter_map(|x| x.as_str().map(String::from)).collect(), Value::String(s) => vec![s.clone()], _ => vec![] };
-                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid: n("bid").min(100) as u32, why: q["why"].as_str().unwrap_or("").into() }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.claim(k, &a, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
+                let mut bid = n("bid").min(100) as u32;
+                let advice = if self.core().set.share_advice && q["provider"].is_string() { crate::budgets::advice(q, bid, t) } else { Value::Null };
+                if q["preview"] == true { return json!({"answer":"preview","advice":advice}) }
+                if self.core().set.adjust_bids && !advice.is_null() {
+                    if advice["status"] == "defer" { return json!({"answer":"defer","advice":advice}) }
+                    bid = advice["suggested_bid"].as_u64().unwrap_or(bid as u64) as u32;
+                }
+                let a = Asked { mb: n("mb"), least_mb: n("least_mb"), minutes: n("minutes"), uses, bid, why: q["why"].as_str().unwrap_or("").into(), files: crate::files::read(&q["files"]) }; let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let mut r = c.book.claim(k, &a, t); if !advice.is_null() { r["advice"] = advice } if !ran && r["answer"] == "go" { c.begin(k) } r }
             "renew" => { let mut c = self.core(); let c = &mut *c; let ran = c.book.runs(k); let r = c.book.renew(k, id, t); if !ran && r["answer"] == "go" { c.begin(k) } r }
-            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.release(k, id, t); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
-                for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} finished, and let {app} go.")); self.freed(&app, &format!("{n} is done with the memory it needed.")) } } r }
+            "release" => { let (r, apps) = { let mut c = self.core(); let r = c.book.finish(k, id, t, q["outcome"].as_str()); let v: Vec<String> = if c.book.runs(k) { vec![] } else { c.paused.iter().filter(|p| p.1.key == k && k != 0 || p.1.root == root).map(|p| p.0.clone()).collect() }; for a in &v { c.paused.remove(a); } (r, v) };
+                for app in apps { if let_app_go(&app) { let n = self.core().book.agents.get(&k).map(|a| a.name.clone()).unwrap_or_default(); self.core().book.note(t, format!("{n} released its claim and let {app} go.")); self.freed(&app, &format!("{n} is done with the memory it needed.")) } } r }
             "pause" | "resume" => { let root = if program == "?" { family::stays(pid, &table).unwrap_or(root) } else { self.core().fam.root(k).unwrap_or(root) }; self.wants(call == "pause", (k, root, name, program), pid, &table, q) } _ => json!({"answer": "none", "ok": false, "status": "invalid", "message": "No such request."}),
         }; self.nudge(); self.publish(); r
     }
@@ -328,11 +341,11 @@ impl Guard {
             let how = if a.gone { "helpers after exit" } else { "measured work" };
             format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")))
         }).collect();
-        let agents = AgentsState { families, sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
+        let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
         let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
-    fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m.waiting = notices::any(|_| true); m }
+    fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m.waiting = notices::any(|_| true); let t = now(); m.needs = crate::insight::needs(&crate::insight::live(&crate::health::rows().unwrap_or_default(), t)).iter().map(|n| format!("{}: {}", n.name, n.words(t))).collect(); m.watching = c.using.as_ref().map_or(0, |v| v.iter().map(|u| &u.app).collect::<std::collections::HashSet<_>>().len()); m }
     /// Lets go of everything and stops watching. Letting go comes first, because the rest may have to wait. Once `STOP` is set nothing new is frozen.
     pub fn stop(&self) {
         STOP.store(true, SeqCst); release(); self.nudge(); line::close(); if let Some(w) = self.watcher.lock().unwrap().take() { w.join().ok(); }
@@ -438,6 +451,7 @@ impl Act for Guard {
     fn feedback(&self) -> Arc<crate::feedback::Shown> { crate::feedback::shown() }
     fn report(&self, a: crate::feedback::Ask) -> Done { crate::feedback::act(a, now()) }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let mut k = Keep::peek(folder()); record::samples(&mut k, from, to) }
+    fn sessions(&self, from: u64, to: u64) -> Vec<crate::sessions::Moment> { let mut k = Keep::peek(folder()); crate::sessions::read(&mut k, from, to) }
     fn report_text(&self, f: &str) -> Option<String> { reports::text(f) }
     fn helpers(&self) -> Vec<&'static str> { self.helpers.clone() }
     fn ask_helper(&self, name: &str) { ask_helper(name) }

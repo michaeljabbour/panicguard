@@ -1,14 +1,14 @@
 import Darwin
 import Foundation
 
-/// How much of the disk TheGuard may use: 100 MB for everything it keeps. The oldest goes first.
+/// How much of the disk TheGuard may use: 110 MB for everything it keeps. The oldest goes first.
 public enum Keep {
-    public static let readingsMB = 60, crashesMB = 20, turnsMB = 15, logsMB = 5       // turns: agents' bids and decisions
-    enum Share: CaseIterable { case readings, crashes, turns, logs, state
-        var limit: Int { switch self { case .readings: return Keep.readingsMB << 20; case .crashes: return Keep.crashesMB << 20; case .turns: return Keep.turnsMB << 20; case .logs: return Keep.logsMB << 20; case .state: return .max } }
+    public static let readingsMB = 60, crashesMB = 20, turnsMB = 15, sessionsMB = 10, logsMB = 5       // turns: agents' bids and decisions
+    enum Share: CaseIterable { case readings, crashes, turns, sessions, logs, state
+        var limit: Int { switch self { case .readings: return Keep.readingsMB << 20; case .crashes: return Keep.crashesMB << 20; case .turns: return Keep.turnsMB << 20; case .sessions: return Keep.sessionsMB << 20; case .logs: return Keep.logsMB << 20; case .state: return .max } }
         static func of(_ path: String) -> Share {
             let p = path.split(separator: "/"), n = p.last.map(String.init) ?? "", top = p.count > 1 ? String(p[0]) : ""
-            return top == "crashes" ? .crashes : top == "logs" || n.hasSuffix(".log") ? .logs : !n.hasSuffix(".jsonl") ? .state : top.isEmpty && n.hasPrefix("flight.") ? .readings : .turns
+            return top == "crashes" ? .crashes : top == "logs" || n.hasSuffix(".log") ? .logs : !n.hasSuffix(".jsonl") ? .state : top.isEmpty && n.hasPrefix("flight.") ? .readings : top.isEmpty && n.hasPrefix("sessions.") ? .sessions : .turns
         }
     }
     struct File { var url: URL, share: Share, bytes: Int, date: Date }

@@ -1,6 +1,6 @@
 //! An invented computer with 64 GB, to look at the windows without touching a real one. Only in builds with the `pictures` feature, and in tests.
 use super::finish::{offset, Os};
-use crate::{feedback::{self, Ask, Shown}, notices::{Notice, Sort}, rubric::{Rubric, Step, Trial}, state::*};
+use crate::{feedback::{self, Ask, Shown}, notices::{Notice, Sort}, rubric::{Rubric, Step, Trial}, sessions::{Moment, Note}, state::*};
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 #[derive(Clone, Copy, Debug, PartialEq)] pub enum Scene { Calm, Strain, Paused, Alarm }
@@ -35,7 +35,7 @@ impl Demo {
         hist.extend((0..=250u64).map(|i| { let x = i as f64 / 250.0; let (c, g, m) = reading(0, x, i as usize); let a: BTreeMap<String, u64> = list.iter().take(10).map(|a| (rename(a.0), mb(then(a.0, a.2, x)))).filter(|a| a.1 > 30).collect(); Sample { t: t - 3600 + i * 3600 / 250, m, p: 1, c, g, a: Some(a), ..Default::default() } }));
         let turn = |id, agent: &str, why: &str, gb: u64, state, starts_in: u64, lasts: u64, bid, behind: Option<&str>, because: &str| AgentTurn { id, agent: agent.into(), why: why.into(), mb: gb * 1024, state, starts_in: starts_in * 60, lasts: lasts * 60, bid, behind: behind.map(Into::into), tools: vec![], first: false, may_bid: true, because: because.into() };
         let decision = |m: u64, s: &str| AgentDecision { t: t - m * 60, text: s.into() };
-        let agents = AgentsState { families: vec![], sharing: true, room_mb: 21 * 1024, kept_free_mb: 6554, more: 0, settled: 41, week: Trial { caught: 15, missed: 0, false_alarms: 7 }, rubric: serde_json::from_str::<Rubric>(include_str!("../rubric.json")).ok(),
+        let agents = AgentsState { families: vec![], overlaps: vec![Overlap { agents: vec!["Claude Code".into(), "Codex".into()], paths: vec!["src/menu.rs".into(), "src/state.rs".into()] }], sharing: true, room_mb: 21 * 1024, kept_free_mb: 6554, more: 0, settled: 41, week: Trial { caught: 15, missed: 0, false_alarms: 7 }, rubric: serde_json::from_str::<Rubric>(include_str!("../rubric.json")).ok(),
             turns: vec![turn(1, "Claude Code", "Building an app", 10, Turn::Running, 0, 8, 12, None, "It has about 8 minutes left."), turn(2, "Codex", "Running tests in the simulator", 5, Turn::Running, 0, 4, 8, None, "It has about 4 minutes left."), turn(3, "Aider", "Indexing a repository", 3, Turn::Running, 0, 14, 3, None, "It has about 14 minutes left."),
                 turn(4, "Gemini", "Training a small model", 26, Turn::Waiting, 4, 20, 30, Some("Codex"), "It needs 26 GB, and 21 GB is free now. It starts in about 4 minutes, when Codex finishes."), turn(5, "Copilot", "Checking screens in the simulator", 2, Turn::Waiting, 8, 6, 10, Some("Claude Code"), "It needs the simulator, which Codex is using. It starts in about 8 minutes, when Claude Code finishes.")],
             decisions: vec![decision(3, "Codex went ahead of Gemini. It finishes first, so Gemini loses no time."), decision(5, "Claude Code won with 12 points and paid 8."), decision(10, "Memory ran short. Aider went from 6 GB to 3 GB when asked."), decision(19, "Codex paused Music for its tests, and let it go four minutes later. You were told both times.")],
@@ -92,6 +92,26 @@ impl Act for Demo {
     fn settings(&self) -> Settings { self.set.lock().unwrap().clone() }
     fn set(&self, s: Settings) -> Done { *self.set.lock().unwrap() = s; self.note("set".into()) }
     fn history(&self, from: u64, to: u64) -> Vec<Sample> { let n = (to.saturating_sub(from) / 60).max(1); (0..n).step_by(6).map(|i| { let (c, g, m) = reading(2, i as f64 / n as f64, i as usize); Sample { t: from + i * 60, m, p: 1, c, g, a: Some(self.view().apps.iter().take(10).map(|a| (a.name.clone(), a.memory_mb * m / 28)).collect()), ..Default::default() } }).collect() }
+    /// Three sessions, the last of them started half way through the time asked for. Two run in one program.
+    fn sessions(&self, from: u64, to: u64) -> Vec<Moment> {
+        let note = |i: &str, s: &str, e: &str| Note { i: i.into(), s: s.into(), e: e.into(), q: 8, f: Some(match i { "317ef19c02aa4d10" => "theguard", "523c1c77b0e94f31" => "site", _ => "notes" }.into()), ..Default::default() }; let half = from + (to - from) / 2;
+        (from / 60..=to / 60).map(|m| m * 60).map(|t| { let k = t.saturating_sub(from) * 1000 / (to - from).max(1);
+            let mut x = vec![Note { k: Some(400_000 + k * 1700), u: Some(60_000 + k * 90), w: Some(200_000), c: Some(30 + k * 45 / 1000), mb: Some(700 + k * 5), ..note("317ef19c02aa4d10", "Claude", "tool") }, Note { q: 540, u: Some(48_000), mb: Some(1300), o: 1, ..note("523c1c77b0e94f31", "Codex", "approval") }];
+            if t >= half { x.push(Note { k: Some(90_000), mb: Some(1300), o: 1, ..note("9be0215d6c3f8a44", "Codex", "working") }) } Moment { t, x } }).collect()
+    }
+    fn allowances(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); [("Claude", 300, 36, 8040), ("Claude", 10_080, 62, 259_200), ("Codex", 10_080, 78, 345_600)].iter().map(|(p, m, left, r)| serde_json::json!({"provider": p, "slot": "default", "bucket": p.to_lowercase(), "minutes": m, "remaining": left, "reset": t + r, "seen": t - 8, "history": []})).collect() }
+    fn reported(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); vec![
+        serde_json::json!({"id": "317ef1", "source": "Claude", "folder": "theguard", "state": "approval", "progress": t - 340, "since": t - 340, "seen": t - 8, "percent": 81, "used": 130_000, "window": 200_000}),
+        serde_json::json!({"id": "523c1c", "source": "Codex", "folder": "site", "used": 48_000, "window": 272_000, "state": "tool", "progress": t - 40, "seen": t - 30, "started": t - 660}),
+        serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4})] }
+    fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> {
+        use crate::insight::{Disk, Place, Port, Server, Shared, Tree, Work}; let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>(); let place = |n: &str, k: &str, mb, was: Option<u64>| Place { name: n.into(), kind: k.into(), mb, was, since: was.map(|_| when() - 90_000) };
+        Some((Work { trees: vec![Tree { pid: 812, name: "theguard \u{b7} Claude".into(), own: 640, kinds: vec![("rustc".into(), 8, 3900), ("node".into(), 3, 420)], grew: Some(1800) }, Tree { pid: 990, name: "site \u{b7} Codex".into(), own: 380, kinds: vec![("node".into(), 5, 1200)], grew: Some(40) }],
+            servers: vec![Server { name: "@playwright/mcp".into(), copies: 3, mb: 720, spare: 480, users: s(&["notes \u{b7} Amplifier", "site \u{b7} Codex", "theguard \u{b7} Claude"]) }, Server { name: "github-mcp-server".into(), copies: 1, mb: 60, spare: 0, users: s(&["theguard \u{b7} Claude"]) }],
+            shared: vec![Shared { name: "Emulator", users: s(&["qemu, from theguard \u{b7} Claude"]), holders: s(&["Codex"]), waiting: s(&["Copilot"]) }, Shared { name: "Graphics processor", users: s(&["Ollama, 62%"]), holders: vec![], waiting: vec![] }],
+            ports: vec![Port { port: 3000, owners: vec![(991, "node".into()), (1204, "node".into())], local: false }, Port { port: 5432, owners: vec![(640, "postgres".into())], local: true }, Port { port: 11434, owners: vec![(402, "ollama".into())], local: true }], folders: vec![] },
+            Disk { at: when() - 600, places: vec![place("theguard \u{b7} target", "Build output", 38_400, Some(31_200)), place("site \u{b7} node_modules", "Build output", 6100, Some(5900)), place("fix-menu", "Worktree", 2300, None), place("npm cache", "Cache", 1900, None)] }))
+    }
     fn report_text(&self, f: &str) -> Option<String> { Some(format!("{{\"file\":\"{f}\",\"signal\":\"SIGSEGV\"}}\n[The rest of the report the system wrote]")) }
     fn notices(&self) -> Vec<Notice> { self.notes.lock().unwrap().clone() }
     fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }

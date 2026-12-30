@@ -2,7 +2,7 @@
 use crate::ui::{wire, Tab, Which};
 use serde_json::Value;
 #[derive(Clone, Debug)] pub enum Act { Toggle(String), /** Someone is about to look, so the numbers should be new. */ #[allow(dead_code)] Look, Monitor, Ask(&'static str), Open(Which), Update, Updates, /** Keep what was changed from outside, or put it back. */ Outside(bool), /** Moves the keyboard to the open notice. */ Notice, Earlier, Feedback, Quit }
-#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool, pub outside: bool, pub waiting: bool }
+#[derive(Clone, Default)] pub struct Menu { pub rag: String, pub summary: String, pub figures: String, pub privacy: Vec<String>, pub apps: Vec<(String, String, bool, bool)>, pub agents: Vec<&'static str>, pub version: Option<String>, pub updates: bool, pub outside: bool, pub waiting: bool, /** Agents that wait for a person, each in a line. */ pub needs: Vec<String>, /** How many apps use the microphone, the camera or the screen. */ pub watching: usize }
 impl Menu {
     pub fn from(s: &Value, privacy: Vec<String>, agents: Vec<&'static str>) -> Menu {
         let t = |v: &Value| v.as_str().unwrap_or("").to_string();
@@ -12,8 +12,11 @@ impl Menu {
                 let dot = match (a["paused"] == true, a["rag"].as_str()) { (true, _) => "\u{23f8}", (_, Some("red")) => "\u{1f6d1}", (_, Some("amber")) => "\u{1f536}", _ => "\u{1f7e2}" };      // a shape each, not only a colour
                 let busy = a["cpu_percent"].as_u64().unwrap_or(0); let fig = if busy >= 50 { format!("{busy}% CPU") } else { size(a["memory_mb"].as_u64().unwrap_or(0)) };
                 let who = a["paused_by"].as_str().map(|w| format!(", paused by {w}")).unwrap_or_default();
-                (t(&a["name"]), format!("{dot} {}   {fig}{who}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true, outside: false, waiting: false }
+                (t(&a["name"]), format!("{dot} {}   {fig}{who}", t(&a["name"])), a["paused"] == true, a["can_pause"] == true) }).collect(), agents, privacy, version: None, updates: true, outside: false, waiting: false, needs: vec![], watching: 0 }
     }
+    /// How the computer is, then who waits, then who is watching.
+    fn title(&self) -> String { let mut v = vec![format!("TheGuard: {}", self.summary)]; if !self.needs.is_empty() { v.push(crate::insight::waiting(self.needs.len())) } match self.watching { 0 => {} 1 => v.push("1 app is using your microphone, camera or screen".into()), n => v.push(format!("{n} apps are using your microphone, camera or screen")) } v.join(". ") }
+    fn signs(&self) -> (bool, bool) { (!self.needs.is_empty(), self.watching > 0) }
 }
 /// Apps you can act on come first. System services only earn a place when they're heavy, plus the top two so nothing big is hidden.
 fn pick(s: &Value) -> Vec<&Value> {
@@ -25,12 +28,15 @@ fn pick(s: &Value) -> Vec<&Value> {
 fn talk(m: &Menu) -> Vec<(&'static str, Act)> { let mut v = vec![]; if m.waiting { v.push((if cfg!(windows) { "Go to the Notice (Ctrl+Alt+Win+G)" } else { "Go to the Notice" }, Act::Notice)) } v.push(("Earlier Today", Act::Earlier)); if wire::able() { v.push(("Send Feedback", Act::Feedback)) } v }
 /// What the windows add to the menu, when windows can open here. Without them the menu does everything, as it always has.
 fn doors() -> Vec<(&'static str, Which)> { if wire::able() { vec![("Open TheGuard", Which::Panel), ("Console", Which::Console(Tab::Now)), ("Settings", Which::Console(Tab::Settings))] } else { vec![] } }
-fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octagon, so it reads without colour
+/// 32 by 32 RGBA. A shield, triangle or octagon, so it reads without colour. A full dot at the lower right says an agent waits for you, and a ring at the lower left that an app is watching or listening.
+fn picture(rag: &str, (needs, watching): (bool, bool)) -> Vec<u8> {
     let c: [u8; 3] = match rag { "red" => [230, 60, 55], "amber" => [245, 150, 40], _ => [70, 190, 100] }; let mut o = Vec::with_capacity(4096);
     for y in 0..32i32 { for x in 0..32i32 {
         let dx = (x - 16).abs(); let dy = (y - 16).abs();
         let shape = match rag { "red" => dx <= 13 && dy <= 13 && dx + dy <= 19, "amber" => (3..29).contains(&y) && dx * 2 <= y - 2, _ => y >= 3 && y <= 29 && dx <= if y < 17 { 12 } else { 12 - (y - 16) * (y - 16) / 14 } };
         let mark = match rag { "red" | "amber" => dx <= 1 && ((11..20).contains(&y) || (22..25).contains(&y)), _ => (9..21).contains(&y) && (3..6).contains(&dx) };
+        let far = |cx: i32| (x - cx).pow(2) + (y - 25).pow(2); let (n, w) = (far(25), far(6)); let badge = |d: i32, full: bool| if d <= 36 && (full || d >= 9) { [255, 255, 255, 255] } else { [0, 0, 0, 0] };
+        if needs && n <= 56 { o.extend_from_slice(&badge(n, true)); continue } if watching && w <= 56 { o.extend_from_slice(&badge(w, false)); continue }
         o.extend_from_slice(&[c[0], c[1], c[2], if shape && !mark { 255 } else { 0 }]);
     } } o
 }
@@ -49,14 +55,14 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
     pub fn tell(title: &str, body: &str) { notify_rust::Notification::new().appname("TheGuard").summary(title).body(body).icon("security-high").show().ok(); }
     struct T { m: Menu, tx: Sender<Act> }
     impl ksni::Tray for T {
-        fn id(&self) -> String { "theguard".into() } fn title(&self) -> String { format!("TheGuard: {}", self.m.summary) }
-        fn icon_pixmap(&self) -> Vec<ksni::Icon> { let mut d = picture(&self.m.rag); for p in d.chunks_exact_mut(4) { p.rotate_right(1) } vec![ksni::Icon { width: 32, height: 32, data: d }] }
+        fn id(&self) -> String { "theguard".into() } fn title(&self) -> String { self.m.title() }
+        fn icon_pixmap(&self) -> Vec<ksni::Icon> { let mut d = picture(&self.m.rag, self.m.signs()); for p in d.chunks_exact_mut(4) { p.rotate_right(1) } vec![ksni::Icon { width: 32, height: 32, data: d }] }
         /// Not every desktop passes a click on; some only ever show the menu, which has the same door in it.
         fn activate(&mut self, x: i32, y: i32) { wire::open(Which::Panel, Some([x, y, 0, 0])); }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
             use ksni::menu::*; let say = |s: &str| StandardItem { label: s.replace('_', "__"), enabled: false, ..Default::default() }.into();
             let act = |l: String, a: Act| StandardItem { label: l.replace('_', "__"), activate: Box::new(move |t: &mut T| { t.tx.send(a.clone()).ok(); }), ..Default::default() }.into();
-            let mut v: Vec<MenuItem<T>> = doors().into_iter().map(|(l, w)| act(l.into(), Act::Open(w))).collect(); v.extend([say(&self.m.summary), say(&self.m.figures)]); v.extend(self.m.privacy.iter().map(|p| say(p))); v.push(MenuItem::Separator);
+            let mut v: Vec<MenuItem<T>> = doors().into_iter().map(|(l, w)| act(l.into(), Act::Open(w))).collect(); v.extend([say(&self.m.summary), say(&self.m.figures)]); v.extend(self.m.needs.iter().take(4).map(|n| if wire::able() { act(n.clone(), Act::Open(Which::Console(Tab::Agents))) } else { say(n) })); v.extend(self.m.privacy.iter().map(|p| say(p))); v.push(MenuItem::Separator);
             for (n, l, on, can) in &self.m.apps { v.push(if *on || *can { SubMenu { label: l.replace('_', "__"), submenu: vec![act(if *on { "Resume".into() } else { "Pause".into() }, Act::Toggle(n.clone()))], ..Default::default() }.into() } else { say(l) }) }
             v.push(MenuItem::Separator);
             if !self.m.agents.is_empty() { v.push(SubMenu { label: "Ask an Agent (sends app names and readings)".into(), submenu: self.m.agents.iter().map(|a| act(a.to_string(), Act::Ask(a))).collect(), ..Default::default() }.into()) }
@@ -107,7 +113,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
     pub fn tray(tx: Sender<Act>) -> Result<Tray, String> {
         // The same keys as on the Mac. If another program has them, the menu still does it.
         unsafe { use windows_sys::Win32::UI::Input::KeyboardAndMouse::*; RegisterHotKey(std::ptr::null_mut(), 1, MOD_CONTROL | MOD_ALT | MOD_WIN | MOD_NOREPEAT, b'G' as u32); }
-        let t = TrayIconBuilder::new().with_tooltip("TheGuard").with_icon(Icon::from_rgba(picture("green"), 32, 32).map_err(|e| e.to_string())?).build().map_err(|e| e.to_string())?;
+        let t = TrayIconBuilder::new().with_tooltip("TheGuard").with_icon(Icon::from_rgba(picture("green", (false, false)), 32, 32).map_err(|e| e.to_string())?).build().map_err(|e| e.to_string())?;
         Ok(Tray { t, acts: HashMap::new(), tx, last: String::new() })
     }
     impl Tray {
@@ -115,7 +121,7 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             let menu = M::new(); let mut acts = HashMap::new(); let esc = |s: &str| s.replace('&', "&&");
             let say = |s: &str| MenuItem::new(esc(s), false, None); let mut act = |l: &str, a: Act| { let i = MenuItem::new(esc(l), true, None); acts.insert(i.id().clone(), a); i };
             for (l, w) in doors() { menu.append(&act(l, Act::Open(w))).ok(); } self.t.set_show_menu_on_left_click(!wire::able());
-            for s in [&m.summary, &m.figures].into_iter().chain(&m.privacy) { menu.append(&say(s)).ok(); } menu.append(&Sep::separator()).ok();
+            for s in [&m.summary, &m.figures].into_iter().chain(&m.privacy) { menu.append(&say(s)).ok(); } for n in m.needs.iter().take(4) { if wire::able() { menu.append(&act(n, Act::Open(Which::Console(Tab::Agents)))).ok(); } else { menu.append(&say(n)).ok(); } } menu.append(&Sep::separator()).ok();
             for (n, l, on, can) in &m.apps { if *on || *can { let s = Submenu::new(esc(l), true); s.append(&act(if *on { "Resume" } else { "Pause" }, Act::Toggle(n.clone()))).ok(); menu.append(&s).ok(); } else { menu.append(&say(l)).ok(); } }
             menu.append(&Sep::separator()).ok();
             if !m.agents.is_empty() { let s = Submenu::new("Ask an Agent (sends app names and readings)", true); for a in &m.agents { s.append(&act(a, Act::Ask(a))).ok(); } menu.append(&s).ok(); }
@@ -123,8 +129,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
             if let Some(n) = &m.version { menu.append(&act(&format!("Install {n} and restart"), Act::Update)).ok(); }
             menu.append(&act(&format!("{}Look for New Versions", if m.updates { "\u{2713} " } else { "" }), Act::Updates)).ok();
             for (l, a) in talk(&m) { menu.append(&act(l, a)).ok(); } menu.append(&act("Open Task Manager", Act::Monitor)).ok(); menu.append(&act("Quit TheGuard", Act::Quit)).ok();
-            self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(format!("TheGuard: {}", m.summary))).ok(); self.acts = acts;
-            if self.last != m.rag { self.t.set_icon(Icon::from_rgba(picture(&m.rag), 32, 32).ok()).ok(); self.last = m.rag }
+            self.t.set_menu(Some(Box::new(menu))); self.t.set_tooltip(Some(m.title())).ok(); self.acts = acts;
+            let look = format!("{} {:?}", m.rag, m.signs()); if self.last != look { self.t.set_icon(Icon::from_rgba(picture(&m.rag, m.signs()), 32, 32).ok()).ok(); self.last = look }
         }
         /// Windows delivers menu clicks as messages to this thread, so waiting means listening.
         pub fn pump(&mut self, d: Duration) {
@@ -144,8 +150,8 @@ fn picture(rag: &str) -> Vec<u8> { // 32 by 32 RGBA. A shield, triangle or octag
 #[cfg(not(any(windows, target_os = "linux")))] mod imp { // macOS has its own app; this keeps the engine testable there
     use super::*; use std::{sync::mpsc::Sender, time::Duration};
     pub fn choose(_: &str, _: &str, _: &[(&str, &str)], _: u64) -> Option<String> { None } pub fn tell(t: &str, b: &str) { eprintln!("{t}. {b}") }
-    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture(""), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Outside(true), Act::Quit, talk(&Menu::default())); Ok(Tray) }
-    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates, m.outside, m.waiting); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
+    pub struct Tray; pub fn tray(_: Sender<Act>) -> Result<Tray, String> { let _ = (picture("", Menu::default().signs()), Menu::default().title(), Act::Toggle(String::new()), Act::Monitor, Act::Ask(""), Act::Open(Which::Panel), doors(), Act::Update, Act::Updates, Act::Outside(true), Act::Quit, talk(&Menu::default())); Ok(Tray) }
+    impl Tray { pub fn show(&mut self, m: Menu) { let _ = (m.rag, m.summary, m.figures, m.privacy, m.apps, m.agents, m.version, m.updates, m.outside, m.waiting, m.needs, m.watching); } pub fn pump(&mut self, d: Duration) { std::thread::sleep(d) } }
     pub fn monitor() {} pub fn terminal(_: &[String]) -> bool { false }
 }
 pub use imp::{monitor, terminal, tray};
@@ -235,6 +241,7 @@ impl Fronts {
         assert!(m.apps[0].1.ends_with("Big   9.6 GB") && m.apps[0].3); assert!(m.apps[1].1.starts_with('\u{23f8}') && m.apps[1].2);
     }
     #[test] fn the_menu_says_who_paused_it() { let m = Menu::from(&serde_json::json!({"apps": [{"name": "Music", "memory_mb": 300, "paused": true, "paused_by": "Codex"}]}), vec![], vec![]); assert!(m.apps[0].1.ends_with("Music   300 MB, paused by Codex")); }
+    #[test] fn it_says_who_waits_and_who_watches() { let m = Menu { summary: "Your PC is fine".into(), needs: vec!["a".into(), "b".into()], watching: 1, ..Default::default() }; assert_eq!(m.title(), "TheGuard: Your PC is fine. 2 agents need you. 1 app is using your microphone, camera or screen"); }
     #[test] fn finds_what_is_in_front() { let t = serde_json::json!({"nodes": [{"focused": false, "nodes": [{"focused": false, "pid": 4}], "floating_nodes": [{"focused": true, "pid": 7}]}]}); assert_eq!(focused(&t), Some(7)); }
     #[test] fn ten_minutes_since_it_was_used() {
         let mut f = Fronts::default(); let (a, b) = ((7, 1), (8, 1)); assert_eq!(f.used(&[a], 5), Used::CantTell); f.saw(Front::Unknown, None, 5); assert_eq!(f.used(&[a], 6), Used::CantTell, "a desktop that doesn't say");
@@ -246,5 +253,5 @@ impl Fronts {
         v.push(serde_json::json!({"name": "Mine", "rag": "green", "paused": false, "can_pause": true}));
         let m = Menu::from(&serde_json::json!({"apps": v}), vec![], vec![]); assert_eq!(m.apps.iter().map(|a| a.0.as_str()).collect::<Vec<_>>(), ["Mine", "service0", "service1", "service9"]);
     }
-    #[test] fn icon_is_the_right_size() { assert_eq!(picture("red").len(), 32 * 32 * 4); let a = |r| picture(r).chunks(4).map(|p| p[3]).collect::<Vec<_>>(); assert!(a("red") != a("amber") && a("amber") != a("green")); }
+    #[test] fn icon_is_the_right_size() { let no = (false, false); assert_eq!(picture("red", no).len(), 32 * 32 * 4); let all = [no, (true, false), (false, true), (true, true)].map(|s| picture("green", s)); assert!((0..4).all(|i| (0..i).all(|j| all[i] != all[j])), "who waits and who watches have a sign each"); let a = |r| picture(r, no).chunks(4).map(|p| p[3]).collect::<Vec<_>>(); assert!(a("red") != a("amber") && a("amber") != a("green")); }
 }

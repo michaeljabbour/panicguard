@@ -11,6 +11,8 @@ public struct Proc: Equatable, Sendable {
     public init(pid: Int32, ppid: Int32, uid: UInt32, path: String, memory: UInt64 = 0, cpu: Double = 0, start: UInt64 = 0) {
         self.pid = pid; self.ppid = ppid; self.uid = uid; self.path = path; self.memory = memory; self.cpu = cpu; self.start = start
     }
+    /// Whether it was already running at `by`, a time in seconds. A number is used again after its process ends, so a later start means another program.
+    public func began(by: Int) -> Bool { start > 0 && start / 1_000_000 <= UInt64(max(0, by)) + 5 }
 }
 public typealias ProcessTable = [Int32: Proc]
 

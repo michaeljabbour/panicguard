@@ -15,22 +15,49 @@ import TheGuardCore
     private(set) var using: [Access] = []
     private var fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
     @Published var today = DayLog()
     @Published var remaining: [Families.Survivor] = []
     @Published var families: [Family] = []
     var expectedHelpers = Set<UInt64>()
     @Published var agents = AgentsState()
+    let feed = Feed()
+    let resources = Resources()
     var turns: TurnTaking?                          // set in start(), so demos have none
     @Published var installing = false
+    @Published var downloadPercent = 0
+    @Published private(set) var checkingVersion = false
+    @Published private(set) var checkedVersion: Updates.Answer?
+    var updateTitle: String {
+        if installing {
+            if downloadPercent >= 100 { return "Verifying…" }
+            return downloadPercent == 0 ? "Downloading…" : "Downloading \(downloadPercent)%"
+        }
+        if let newer { return "Install " + newer + " and restart" }
+        if checkingVersion { return "Checking…" }
+        if checkedVersion == .unknown { return "Retry update check" }
+        if checkedVersion == .current { return "Up to date" }
+        return "Check for updates"
+    }
+    func updateFromMenu() {
+        guard !demo, !checkingVersion, !installing else { return }
+        if newer != nil { installUpdate() }
+        else { Task { _ = await checkForUpdates() } }
+    }
     var restart: () -> Void = {}
     func installUpdate() {
         guard !demo, !installing, let version = newer else { return }
+        downloadPercent = 0
         installing = true
         Task {
             do {
                 let app = Bundle.main.bundleURL
-                let candidate = try await MacRelease.prepare(version: version, mine: Self.version, app: app)
+                let candidate = try await MacRelease.prepare(version: version, mine: Self.version, app: app) { [self] percent in
+                    Task { @MainActor in
+                        guard self.installing, self.downloadPercent < percent else { return }
+                        self.downloadPercent = percent
+                    }
+                }
                 try MacRelease.replace(app, with: candidate)
                 restart()
             } catch {
@@ -67,10 +94,11 @@ import TheGuardCore
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
-    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage() }; pace() } } }
+    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
 
     let demo: Bool
     let folder: URL
+    var openAgentSettings: () -> Void = {}
     var openAgents: (AgentsView.Page) -> Void = { _ in }
     var openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
     private(set) var pauser: Pauser?
@@ -88,6 +116,7 @@ import TheGuardCore
     private var pressure: DispatchSourceMemoryPressure?
     private var interval = 0
     private(set) var recorder: Recorder?
+    private var sessions: SessionRecord?
     private var namedApps = Date.distantPast
     private var activity: NSObjectProtocol?
     private var past: [(Date, [String: UInt64])] = []
@@ -96,7 +125,7 @@ import TheGuardCore
 
     /// A test copy that may skip the first ten minutes of asking. See `Place.knowsUse`.
     var knowsUse = Place.knowsUse()
-    init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder }
+    init(demo: Bool = false, folder: URL = Place.folder) { self.demo = demo; self.folder = folder; feed.follow(resources) }
 
     func start() {
         guard !demo else { return }
@@ -108,8 +137,9 @@ import TheGuardCore
         if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath, clip: .released) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
         activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching for memory emergencies")
-        recorder = Recorder(folder: folder)
+        recorder = Recorder(folder: folder); sessions = SessionRecord(folder: folder)
         startTurns()
+        feed.watched = { [weak self] in self?.watched == true }; feed.start()
         let s = sensors, eyes = eyes, kin = turns!.desk.families, look: @Sendable () -> Void = { [weak self] in
             let r = s.read(who: eyes.open), g = s.busiestGPUProcess, share = s.gpuShare      // copied here, because the sensors belong to this queue
             let f = kin.sample(), used = Families.usedMB()      // free when no agent is known
@@ -171,11 +201,15 @@ import TheGuardCore
     }
     private func checkIfDue() async {
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
-        _ = await checkForUpdates()
+        _ = await checkForUpdates(showResult: false)
     }
-    func checkForUpdates() async -> Updates.Answer {
+    func checkForUpdates(showResult: Bool = true) async -> Updates.Answer {
+        guard !demo, !checkingVersion else { return checkedVersion ?? .unknown }
+        checkingVersion = true
+        defer { checkingVersion = false }
         Prefs.d.set(Date().timeIntervalSince1970, forKey: "lastVersionCheck")
         let answer = await Updates.check(Self.version)
+        checkedVersion = showResult ? answer : nil
         if case .newer(let v) = answer { newer = v } else if answer == .current { newer = nil }
         Prefs.d.set(newer, forKey: "availableVersion")
         return answer
@@ -188,7 +222,7 @@ import TheGuardCore
     private var drilled: URL?
 
     /// Letting go comes first. Everything else can wait, and might have to.
-    func stop() { pauser?.resumeAll(); if let f = drilled { try? FileManager.default.removeItem(at: f) }; updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
+    func stop() { feed.stop(); pauser?.resumeAll(); if let f = drilled { try? FileManager.default.removeItem(at: f) }; updates?.invalidate(); stopTurns(); if let r = recorder { work.sync { r.flush() } }; privacy?.stop(); if !demo { for f in ["access.json", "ask"] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(f)) } }; timer?.cancel(); if socket != nil { unlink(folder.appendingPathComponent("control.sock").path) } }
 
     // MARK: reacting
 
@@ -208,7 +242,11 @@ import TheGuardCore
         if tense { lastTense = r.time }
         guard Date().timeIntervalSince(namedApps) > (tense ? 20 : 60) else { work.async { rec.add(Sample(r), urgent: tense) }; return }
         namedApps = Date()
-        work.async { rec.add(Sample(r, apps: Processes.usage(Processes.snapshot(cpu: false))), urgent: tense) }
+        let seen = sessions
+        work.async {
+            let all = Processes.snapshot(cpu: false), s = Sample(r, apps: Processes.usage(all)); rec.add(s, urgent: tense)
+            seen?.add(SessionMoment(t: s.t, x: SessionNote.from(SessionRow.read(), all, now: s.t)))       // the same moment, so they line up
+        }
     }
 
     func take(_ r: Reading, gpuPid: Int32? = nil) {

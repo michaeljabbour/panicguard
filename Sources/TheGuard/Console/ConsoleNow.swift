@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TheGuardCore
 
-/// How much is left, what holds the rest, who is watching, and any moment of the last three days.
+/// How much is left, what holds the rest, who is watching, and any moment of the last week.
 struct ConsoleNow: View {
     @ObservedObject var model: ConsoleModel
     @ObservedObject var watch: Watch
@@ -15,7 +15,7 @@ struct ConsoleNow: View {
     @FocusState private var focus: String?
     @Environment(\.palette) private var p
     @Environment(\.accessibilityReduceMotion) private var still
-    static let record = 256.0
+    static let record = 256.0, side = 268.0
 
     private var totalMB: Int { Int(watch.reading.totalBytes >> 20) }
     private var usedMB: Int { totalMB - Int(watch.reading.freeBytes >> 20) }
@@ -27,13 +27,16 @@ struct ConsoleNow: View {
 
     var body: some View {
         GeometryReader { g in
-            let area = CGSize(width: g.size.width, height: g.size.height - Self.record), then = model.pos.map { model.moment($0, totalMB: totalMB) }
+            let area = CGSize(width: g.size.width - Self.side, height: g.size.height - Self.record), then = model.pos.map { model.moment($0, totalMB: totalMB) }
             // One arrangement for the whole period, so nothing jumps while moving through it.
             let roomy = ([Bundle256.group(watch.apps.map { ($0.name, $0.memory_mb) }, usedMB: usedMB, totalMB: totalMB)] + probes).allSatisfy { HarpPlan.fits(area, $0, width: width) }
             let most = HarpPlan.rows(area, crowded: !roomy), b = then.map { $0?.bundles(most) ?? [] } ?? Bundle256.group(watch.apps.map { ($0.name, $0.memory_mb) }, usedMB: usedMB, totalMB: totalMB, most: most)
             let plan = HarpPlan(area, b, crowded: !roomy, width: width)
             VStack(spacing: 0) {
-                top(area, b, plan, then).frame(width: area.width, height: area.height, alignment: .topLeading)
+                HStack(spacing: 0) {
+                    top(area, b, plan, then).frame(width: area.width, height: area.height, alignment: .topLeading).clipped()
+                    NowSide(watch: watch, notes: model.pos.map { SessionMoment.at($0, model.sessions) }, at: model.pos).frame(width: Self.side, height: area.height)
+                }
                 ConsoleRecord(model: model, watch: watch, totalMB: totalMB).frame(height: Self.record)
             }
         }
@@ -65,7 +68,6 @@ struct ConsoleNow: View {
                 Text(free.map(size) ?? "Not recorded").font(.system(size: free == nil ? plan.font * 0.5 : plan.font, weight: .light)).tracking(free == nil ? -1 : -plan.font * 0.035).monospacedDigit().lineLimit(1).fixedSize().offset(x: -4).accessibilityIdentifier("console.free")
                 Text(free == nil ? "Your Mac was asleep or off." : "free of \(size(totalMB)). Each line is \(Self.each(totalMB)).").font(.system(size: 14.5)).foregroundStyle(p.quiet).lineLimit(1).fixedSize()
             }.accessibilityElement(children: .combine).offset(x: plan.number.minX, y: plan.number.minY - plan.font * 0.12).allowsHitTesting(false)
-            ConsoleSenses(watch: watch, at: model.pos).frame(width: plan.senses.width).offset(x: plan.senses.minX, y: plan.senses.minY)
             if let n = tip, let i = b.firstIndex(where: { $0.name == n }) { note(b[i]).offset(x: min(plan.left + Double(b[i].at + b[i].count) * plan.pitch + 8, area.width - 288), y: plan.ends[i] > 180 ? plan.ends[i] - 122 : plan.ends[i] + 10).transition(.opacity) }
         }
         .task(id: over) { guard over != tip else { return }; try? await Task.sleep(for: .milliseconds(over == nil ? 90 : tip == nil ? 260 : 40)); if !Task.isCancelled { withAnimation(still ? nil : .easeOut(duration: 0.15)) { tip = over } } }
@@ -163,7 +165,10 @@ struct ConsoleSenses: View {
     let at: Date?
     @Environment(\.palette) private var p
     var body: some View {
-        HStack(spacing: 6) { ForEach([Sense.microphone, .screen, .camera, .keyboard], id: \.self) { tile($0).frame(maxWidth: .infinity, alignment: .leading) } }
+        Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 8) {
+            GridRow { tile(.microphone).frame(maxWidth: .infinity, alignment: .leading); tile(.screen).frame(maxWidth: .infinity, alignment: .leading) }
+            GridRow { tile(.camera).frame(maxWidth: .infinity, alignment: .leading); tile(.keyboard).frame(maxWidth: .infinity, alignment: .leading) }
+        }
     }
     private func text(_ s: Sense) -> (who: String, how: String, on: Bool) {
         let verb = s == .microphone ? "listening" : s == .keyboard ? "following it" : "watching"

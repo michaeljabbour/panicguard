@@ -1,12 +1,15 @@
 //! The console: how much is free, every quarter gigabyte as a line, the record of the last days, and what crashed.
+use crate::{insight::{self, Slowdown, Story}, sessions::{self, Moment, Note}};
 use super::{finish::{self, clock, light, medium, regular, size}, lines::{self, Felt, Line}, panel::load, *};
 
 #[derive(Default)]
-pub struct State { pub tab: Option<Tab>, pub period: usize, pub at: Option<u64>, pub playing: Option<(f64, u64)>, pub follow: Option<String>, pub report: usize, pub raw: bool, pub day: Option<usize>, pub snapped: Option<f64>, rec: Option<Rec> }
+pub struct State { pub tab: Option<Tab>, pub period: usize, pub at: Option<u64>, pub playing: Option<(f64, u64)>, pub follow: Option<String>, pub report: usize, pub raw: bool, pub day: Option<usize>, pub snapped: Option<f64>, rec: Option<Rec>, /** Whether the sessions of the moment looked at are shown. */ pub sessions: bool, /** History shows the crash reports. */ pub crashes: bool, /** History has been open, and its time was chosen. */ pub visited: bool, kept: Option<((usize, u64), Vec<Moment>)>, told: Option<((usize, u64), Vec<Story>, Vec<Slowdown>)> }
 /// The chosen period in 251 steps, worked out once for each new reading.
 struct Rec { key: (usize, u64), from: u64, to: u64, c: Vec<f32>, g: Vec<f32>, m: Vec<f32>, all: Vec<Sample> }
-const SPAN: [u64; 3] = [3600, 86_400, 3 * 86_400];
+const SPAN: [u64; 4] = [3600, 86_400, 3 * 86_400, 7 * 86_400];
 const STEPS: usize = 251;
+/// How wide the part beside the lines is: who needs you, the contexts, the subscription and who is watching.
+const SIDE: f32 = 272.0;
 pub const LINES: usize = 256;
 /// One app's share of the lines.
 #[derive(Clone, Debug, PartialEq)] pub struct Bundle { pub name: String, pub mb: u64, pub first: usize, pub n: usize, pub one: bool }
@@ -23,7 +26,7 @@ impl Ui {
     fn span(&self) -> (u64, u64) { (self.v.time.saturating_sub(SPAN[self.console.period]), self.v.time) }
     fn record(&mut self) {
         let (from, to) = self.span(); let key = (self.console.period, if self.console.period == 0 { to } else { to / 300 }); if self.console.rec.as_ref().is_some_and(|r| r.key == key) { return }
-        let all: Vec<Sample> = if self.console.period == 2 { self.act.history(from, to) } else { self.v.history.iter().filter(|s| s.t >= from).cloned().collect() }; let (mut c, mut g, mut m) = (vec![f32::NAN; STEPS], vec![f32::NAN; STEPS], vec![f32::NAN; STEPS]);
+        let all: Vec<Sample> = if self.console.period >= 2 { self.act.history(from, to) } else { self.v.history.iter().filter(|s| s.t >= from).cloned().collect() }; let (mut c, mut g, mut m) = (vec![f32::NAN; STEPS], vec![f32::NAN; STEPS], vec![f32::NAN; STEPS]);
         for s in &all { let i = ((s.t - from) as f64 / (to - from).max(1) as f64 * (STEPS - 1) as f64).round() as usize; let i = i.min(STEPS - 1); for (v, x) in [(&mut c, s.c), (&mut g, s.g), (&mut m, s.m)] { v[i] = if v[i].is_nan() { x as f32 } else { v[i].max(x as f32) } } }
         for v in [&mut c, &mut g, &mut m] { let gap = (STEPS / 40).max(180 * STEPS / SPAN[self.console.period] as usize + 1); let mut last: Option<usize> = None; for i in 0..STEPS { if v[i].is_nan() { continue } if let Some(l) = last { if i - l <= gap { for j in l + 1..i { v[j] = v[l] } } } last = Some(i) } }      // short gaps are the time between readings; long ones mean it wasn't running
         self.console.rec = Some(Rec { key, from, to, c, g, m, all });
@@ -42,7 +45,7 @@ impl Ui {
     pub fn replay(&mut self, from: Option<u64>) {
         if from.is_none() && self.console.playing.take().is_some() { return } let (a, _) = self.span(); let from = from.or(self.console.at).unwrap_or(a); self.console.at = Some(from); self.console.playing = if self.still { None } else { Some((self.now, from)) };
     }
-    fn when(&self, t: u64) -> String { let (d, today) = (finish::day(t), finish::day(self.v.time)); if d == today { clock(t, self.os) } else { format!("{} {}", finish::weekday(d), clock(t, self.os)) } }
+    fn when(&self, t: u64) -> String { let (d, today) = (finish::day(t), finish::day(self.v.time)); if d == today { clock(t, self.os) } else if today - d > 6 { format!("{} {}", crate::keep::date((t as i64 + finish::offset(t)) as u64), clock(t, self.os)) } else { format!("{} {}", finish::weekday(d), clock(t, self.os)) } }
 
     pub fn console(&mut self, ui: &mut Egui, first: Tab) {
         let ctx = ui.ctx().clone(); let all = ui.max_rect(); let c = self.c; let p = ui.painter().clone(); let tab = *self.console.tab.get_or_insert(first);
@@ -55,14 +58,14 @@ impl Ui {
         if ours { let d = ui.interact(bar, Id::unique("bar"), Sense::click_and_drag()); if d.drag_started() { ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag) } if d.double_clicked() { let m = ctx.input(|i| i.viewport().maximized == Some(true)); ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!m)) } }
         let held = self.v.apps.iter().filter(|a| a.paused).count(); let title = if past { self.when(self.console.at.unwrap()) } else if held > 0 && self.v.level == Level::Fine { finish::count(held, "app is paused", "apps are paused") } else { self.v.headline.clone() };
         let w = fit(&p, all.left() + 24.0, mid, &title, medium(15.0), c.ink, 230.0); if past && self.sized(ui, pos2(all.left() + 34.0 + w, mid - 14.0), false, 28.0, "Back to now", Look::Plain).clicked() { self.console.at = None; self.console.playing = None }
-        let tabs = [(Tab::Now, "Now"), (Tab::Agents, "Agents"), (Tab::Reports, "Reports"), (Tab::Settings, "Settings")]; let ws: Vec<f32> = tabs.iter().map(|t| width(&p, t.1, medium(13.0)) + 28.0).collect(); let mut x = all.center().x - (ws.iter().sum::<f32>() + 6.0) / 2.0;
+        let tabs = [(Tab::Now, "Now"), (Tab::Agents, "Agents"), (Tab::History, "History"), (Tab::Settings, "Settings")]; let ws: Vec<f32> = tabs.iter().map(|t| width(&p, t.1, medium(13.0)) + 28.0).collect(); let mut x = all.center().x - (ws.iter().sum::<f32>() + 6.0) / 2.0;
         for (i, (t, name)) in tabs.into_iter().enumerate() { let r = Rect::from_min_size(pos2(x, mid - 15.0), vec2(ws[i], 30.0)); let on = t == tab; if on { p.rect_filled(r, 8.0, c.wash); } if self.hit(ui, r, ("tab", name), name, Role::Tab, Some(on), !on).clicked() { self.console.tab = Some(t); self.console.playing = None; self.console.snapped = None } p.text(r.center(), Align2::CENTER_CENTER, name, medium(13.0), if on { c.ink } else { c.quiet }); x += ws[i] + 2.0 }
         let mut right = all.right() - 20.0; if ours { right = self.buttons(ui, pos2(all.right() - 12.0, mid)) - 12.0 }
         if self.helper().is_some() { let b = self.sized(ui, pos2(right, mid - 15.0), true, 30.0, &self.ask_name(), Look::Edge); if b.clicked() { self.run(&ctx, Do::Ask) } self.right(&b, |s| s.ask_items()); right = b.rect.left() - 8.0 }
         if self.sized(ui, pos2(right, mid - 15.0), true, 30.0, "Feedback", if self.feedback.open { Look::Full } else { Look::Edge }).clicked() { if self.feedback.open { self.feedback.close() } else { self.open_feedback("") } }
         let mut body = Rect::from_min_max(pos2(all.left(), all.top() + 56.0), all.max);
         if let Some(n) = self.v.notice.clone() { let r = Rect::from_min_size(body.min, vec2(body.width(), 44.0)); body.min.y = r.bottom(); p.rect_filled(r, 0.0, c.deep); let a = self.sized(ui, pos2(r.right() - 20.0, r.top() + 7.0), true, 30.0, "Keep the change", Look::Edge); let b = self.sized(ui, pos2(a.rect.left() - 8.0, r.top() + 7.0), true, 30.0, "Put it back", Look::Full); if a.clicked() || b.clicked() { self.run(&ctx, Do::Outside(a.clicked())) } fit(&p, r.left() + 24.0, r.center().y, &n, regular(13.0), c.ink, b.rect.left() - r.left() - 40.0); }
-        match self.console.tab.unwrap_or(tab) { Tab::Now => self.now_view(ui, body), Tab::Agents => self.agents_view(ui, body), Tab::Reports => self.reports_view(ui, body), Tab::Settings => self.settings_view(ui, body) }
+        match self.console.tab.unwrap_or(tab) { Tab::Now => self.now_view(ui, body), Tab::Agents => self.agents_view(ui, body), Tab::History => self.history_view(ui, body), Tab::Settings => self.settings_view(ui, body) }
         if let Some(Which::Console(t)) = self.next { self.console.tab = Some(t); self.next = None; ctx.request_repaint() }
         if ours { self.edges(ui, all) }
     }
@@ -83,10 +86,10 @@ impl Ui {
     // ---- now, and any moment before
 
     fn now_view(&mut self, ui: &mut Egui, r: Rect) {
-        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let at = self.console.at; let past = at.is_some(); let deep = Rect::from_min_max(pos2(r.left(), r.bottom() - 256.0), r.max); let harp = Rect::from_min_max(r.min, pos2(r.right(), deep.top()));
+        let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); let at = self.console.at; let past = at.is_some(); let deep = Rect::from_min_max(pos2(r.left(), r.bottom() - 256.0), r.max); let side = Rect::from_min_max(pos2(r.right() - SIDE, r.top()), pos2(r.right(), deep.top())); let harp = Rect::from_min_max(r.min, pos2(side.left(), deep.top()));
         let (apps, used) = self.apps_at(at); let total = self.v.now.total_mb; let (list, lit) = bundles(apps, used, total); let pitch = (harp.width() - 48.0) / LINES as f32; let x0 = harp.left() + 26.0; let step = ((harp.height() - 60.0) / 12.0).min(29.0);
         // With most of the memory in use the names reach the large answer, so it moves to a row of its own underneath.
-        let tight = list.iter().enumerate().any(|(i, b)| harp.height() - 24.0 - i as f32 * step > 150.0 && x0 + (b.first + b.n) as f32 * pitch + width(&p, &b.name, medium(13.0)) + 96.0 > harp.right() - 480.0); let room = harp.height() - if tight { 104.0 } else { 24.0 }; let step = if tight { ((room - 36.0) / 12.0).min(29.0) } else { step }; let end = |i: usize| room - i as f32 * step; let shown = self.shown;
+        let tight = list.iter().enumerate().any(|(i, b)| harp.height() - 24.0 - i as f32 * step > 150.0 && x0 + (b.first + b.n) as f32 * pitch + width(&p, &b.name, medium(13.0)) + 96.0 > harp.right() - 380.0); let room = harp.height() - if tight { 104.0 } else { 24.0 }; let step = if tight { ((room - 36.0) / 12.0).min(29.0) } else { step }; let end = |i: usize| room - i as f32 * step; let shown = self.shown;
         let focus = list.iter().find(|b| lines::id(&b.name) == shown).map(|b| b.name.clone()).or(self.console.follow.clone()); let mut k = 0; let view = self.v.clone(); let app = |n: &str| view.apps.iter().find(|a| a.name == n); let busy = |n: &str| app(n).map_or(1.0, load); let held = |n: &str| !past && app(n).is_some_and(|a| a.paused);
         for i in 0..LINES {
             while k < list.len() && i >= list[k].first + list[k].n { k += 1 } let b = list.get(k).filter(|b| i < lit && i >= b.first); let x = x0 + i as f32 * pitch; let u = i.saturating_sub(lit) as f32 / (LINES - lit).max(1) as f32;
@@ -111,30 +114,51 @@ impl Ui {
         self.lines.extend(plates);
 
         // the one large answer
-        let free = match at { None => self.v.now.free_mb, Some(_) => total.saturating_sub(used) }; let words = if free >= 1024 * 10 { format!("{} GB", free / 1024) } else { size(free) }; let big = light((harp.width() / 10.4).clamp(64.0, 112.0)); let bw = width(&p, &words, big.clone()); let x = (reach + 28.0).max(harp.left() + 500.0).min(harp.right() - bw.max(330.0) - 24.0); let y = harp.bottom() - 184.0;
+        let free = match at { None => self.v.now.free_mb, Some(_) => total.saturating_sub(used) }; let words = if free >= 1024 * 10 { format!("{} GB", free / 1024) } else { size(free) }; let big = light((harp.width() / 10.4).clamp(64.0, 112.0)); let bw = width(&p, &words, big.clone()); let x = (reach + 28.0).max(harp.left() + 330.0).min(harp.right() - bw.max(330.0) - 24.0); let y = harp.bottom() - 140.0;
         let (x, big) = if tight { (harp.left() + 26.0, light(56.0)) } else { (x, big) }; let g = p.layout_no_wrap(words, big, c.ink); let gw = g.size().x; let gy = if tight { harp.bottom() - 40.0 } else { y + 34.0 }; p.galley(pos2(x - if tight { 2.0 } else { 5.0 }, gy - g.size().y / 2.0), g, c.ink);
         let each = total / LINES as u64; let each = if total == 65_536 { "a quarter of a gigabyte".to_string() } else if total % 256 == 0 && each >= 1024 { format!("{} GB", each / 1024) } else { format!("{each} MB") }; if tight { p.text(pos2(x + gw + 16.0, gy - 9.0), Align2::LEFT_CENTER, format!("free of {}.", size(total)), regular(13.5), c.quiet); p.text(pos2(x + gw + 16.0, gy + 10.0), Align2::LEFT_CENTER, format!("Each line is {each}."), regular(13.5), c.quiet); } else { p.text(pos2(x, y + 97.0), Align2::LEFT_CENTER, format!("free of {}. Each line is {each}.", size(total)), regular(14.5), c.quiet); }
-        let sx = if tight { harp.right() - 560.0 } else { x.min(harp.right() - 440.0) }; let sw = (harp.right() - 20.0 - sx) / 4.0;
-        for s in [Sense4::Mic, Sense4::Screen, Sense4::Cam, Sense4::Keys] { let i = [0, 2, 1, 3][s as usize]; let q = Rect::from_min_size(pos2(sx + i as f32 * sw, harp.bottom() - 54.0), vec2(28.0, 28.0)); let now = self.v.privacy.iter().flatten().find(|u| s.is(&u.uses)).map(|u| u.app.clone()).filter(|_| !past); let last = self.v.today.iter().filter(|u| s.is(&u.uses)).max_by_key(|u| u.last).cloned(); let unsaid = at.is_some_and(|t| finish::day(t) != finish::day(self.v.time) || last.as_ref().is_some_and(|u| u.last > t));
-            let (who, when) = match (&now, last) { _ if unsaid => ("Not known".to_string(), "at that time".to_string()), (Some(a), _) => (a.clone(), ["listening now", "using it now", "watching now", "following it"][s as usize].into()), (_, Some(u)) => (u.app, format!("last at {}", clock(u.last, self.os))), _ if s == Sense4::Keys || self.v.privacy.is_none() => ("Not known".into(), "on this system".into()), _ => ("Not used".into(), "today".into()) };
+        self.now_side(ui, side, at);
+        self.time(ui, deep);
+    }
+
+    /// Beside the memory: who needs you, how full the contexts are, what is left of the subscription, and who is watching. In the past it shows what was recorded then.
+    fn now_side(&mut self, ui: &mut Egui, r: Rect, at: Option<u64>) {
+        let c = self.c; ui.painter().line_segment([r.left_top(), r.left_bottom()], Stroke::new(1.0, c.edge)); let foot = r.bottom() - 100.0; ui.painter().line_segment([pos2(r.left() + 18.0, foot), pos2(r.right() - 20.0, foot)], Stroke::new(1.0, c.edge));
+        let then = at.map(|t| self.sessions_at(t)); let inner = Rect::from_min_max(r.min + vec2(18.0, 6.0), pos2(r.right() - 20.0, foot - 4.0)); let mut u = ui.new_child(egui::UiBuilder::new().max_rect(inner));
+        egui::ScrollArea::vertical().id_salt("now-side").auto_shrink([false, false]).show(&mut u, |ui| match &then {
+            None => { self.needs_strip(ui, 2); let short = r.height() < 440.0 && !insight::needs(&self.feed.live).is_empty(); self.contexts(ui, if short { 2 } else { 4 }); ui.add_space(4.0); self.subscription(ui, true); let a = &self.v.agents; if !short && a.sharing && a.room_mb > 0 { ui.add_space(6.0); self.words(ui, &format!("Room for {} more. {} is always kept free.", size(a.room_mb), size(a.kept_free_mb)), regular(12.5), c.quiet); } }
+            Some(l) => { self.titled(ui, "Sessions then", ""); if l.is_empty() { self.words(ui, "None was reporting.", regular(12.5), c.quiet); } for n in l.iter().take(5) { match n.c { Some(v) => self.meter(ui, &n.name(), v as f64, &format!("{v}% used"), &n.state(), None, false), None => { self.pair(ui, &n.name(), "", true); self.words(ui, &n.state(), regular(12.0), c.quiet) } } ui.add_space(8.0) } if l.len() > 5 { self.words(ui, &format!("and {} more", l.len() - 5), regular(12.0), c.quiet) } self.words(ui, "Subscription use isn\u{2019}t recorded.", regular(12.0), c.quiet) }
+        });
+        self.senses(ui, r, at);
+    }
+    fn senses(&mut self, ui: &mut Egui, r: Rect, at: Option<u64>) {
+        let p = ui.painter().clone(); let c = self.c; let sw = (r.width() - 38.0) / 2.0; let past = at.is_some();
+        for s in [Sense4::Mic, Sense4::Screen, Sense4::Cam, Sense4::Keys] { let i = [0, 2, 1, 3][s as usize]; let q = Rect::from_min_size(pos2(r.left() + 18.0 + (i % 2) as f32 * sw, r.bottom() - 88.0 + (i / 2) as f32 * 42.0), vec2(28.0, 28.0)); let now = self.v.privacy.iter().flatten().find(|u| s.is(&u.uses)).map(|u| u.app.clone()).filter(|_| !past); let last = self.v.today.iter().filter(|u| s.is(&u.uses)).max_by_key(|u| u.last).cloned(); let unsaid = at.is_some_and(|t| finish::day(t) != finish::day(self.v.time) || last.as_ref().is_some_and(|u| u.last > t));
+            let (who, when) = match (&now, last) { _ if unsaid => ("Not known".to_string(), "at that time".to_string()), (Some(a), _) => (a.clone(), ["listening", "using it", "watching", "following it"][s as usize].into()), (_, Some(u)) => (u.app, format!("at {}", clock(u.last, self.os))), _ if s == Sense4::Keys || self.v.privacy.is_none() => ("Not known".into(), "here".into()), _ => ("Not used".into(), "today".into()) };
             let on = now.is_some(); p.rect_filled(q, 8.0, if on { c.ink } else { c.wash }); let z = self.hit(ui, q, ("console-sense", s as usize), &format!("{}: {who}, {when}", s.name()), Role::Button, None, false); sense_icon(&p, Rect::from_center_size(q.center(), vec2(16.0, 16.0)), s, if on { c.ground } else { c.ink }); self.right(&z, |u| u.sense_items(s)); let line = format!("{who}, {when}"); self.explain(&z, 140 + s as u64, q, |_| Tip { near: q, title: Some(s.name().into()), lines: vec![(TipLine::Plain, line)], act: "Right-click for more." });
             fit(&p, q.right() + 9.0, q.top() + 6.0, &who, medium(12.5), c.ink, sw - 44.0); fit(&p, q.right() + 9.0, q.top() + 22.0, &when, regular(12.5), c.quiet, sw - 44.0); }
-        self.time(ui, deep);
     }
 
     fn time(&mut self, ui: &mut Egui, r: Rect) {
         let (c, p, ctx) = (self.c, ui.painter().clone(), ui.ctx().clone()); p.rect_filled(r, 0.0, c.deep); let mid = r.top() + 25.0; let mut x = r.left() + 14.0; let Some(rec) = self.console.rec.take() else { return }; let (from, to) = (rec.from, rec.to);
-        for (i, n) in ["Hour", "Day", "3 days"].iter().enumerate() { let w = width(&p, n, medium(13.0)) + 20.0; let b = Rect::from_min_size(pos2(x, mid - 14.0), vec2(w, 28.0)); let on = self.console.period == i; if on { p.rect_filled(b, 7.0, c.wash); } if self.hit(ui, b, ("period", n), n, Role::RadioButton, Some(on), !on).clicked() { self.console.period = i; self.console.at = None; self.console.playing = None; ctx.request_repaint() } p.text(b.center(), Align2::CENTER_CENTER, n, medium(13.0), if on { c.ink } else { c.quiet }); x += w + 2.0 }
+        for (i, n) in ["Hour", "Day", "3 days", "Week"].iter().enumerate() { let w = width(&p, n, medium(13.0)) + 20.0; let b = Rect::from_min_size(pos2(x, mid - 14.0), vec2(w, 28.0)); let on = self.console.period == i; if on { p.rect_filled(b, 7.0, c.wash); } if self.hit(ui, b, ("period", n), n, Role::RadioButton, Some(on), !on).clicked() { self.console.period = i; self.console.at = None; self.console.playing = None; ctx.request_repaint() } p.text(b.center(), Align2::CENTER_CENTER, n, medium(13.0), if on { c.ink } else { c.quiet }); x += w + 2.0 }
         let word = if self.console.playing.is_some() { "Stop" } else { "Replay" }; let b = Rect::from_min_size(pos2(x + 8.0, mid - 14.0), vec2(width(&p, "Replay", medium(13.0)) + 37.0, 28.0)); if self.hit(ui, b, "replay", word, Role::Button, None, true).clicked() { self.replay(None); ctx.request_repaint() } let m = pos2(b.left() + 15.0, mid); if word == "Stop" { p.rect_filled(Rect::from_center_size(m, vec2(7.0, 7.0)), 0.5, c.ink); } else { play(&p, m, c.ink) } p.text(pos2(m.x + 12.0, mid), Align2::LEFT_CENTER, word, medium(13.0), c.ink);
+        if let Some(t) = self.console.at { let n = self.sessions_at(t).len(); let words = finish::count(n, "session", "sessions"); if self.sized(ui, pos2(b.right() + 8.0, mid - 14.0), false, 28.0, &words, if self.console.sessions { Look::Full } else { Look::Edge }).clicked() { self.console.sessions = !self.console.sessions; ctx.request_repaint() } if self.console.sessions { self.sessions_card(ui, pos2(b.right() + 8.0, r.top() - 8.0), t) } }
 
         let g = Rect::from_min_max(pos2(r.left() + 96.0, r.top() + 46.0), pos2(r.right() - 24.0, r.bottom() - 4.0)); let sx = |t: u64| g.left() + (t.saturating_sub(from)) as f32 / (to - from).max(1) as f32 * g.width();
-        for (n, y) in [("CPU", 79.5), ("GPU", 145.5), ("Memory", 193.5), ("Mic", 219.5)] { p.text(pos2(r.left() + 24.0, r.top() + y), Align2::LEFT_CENTER, n, regular(12.5), c.quiet); }
-        let gap = [900u64, 4 * 3600, 86_400][self.console.period]; let off = finish::offset(to); let mut t = ((from as i64 + off) as u64).div_ceil(gap) * gap; while (t as i64 - off) < to as i64 { let u = (t as i64 - off) as u64; t += gap; let x = sx(u); if x > g.right() - 60.0 || x < g.left() + 4.0 { continue } p.line_segment([pos2(x, g.top() + 6.0), pos2(x, g.top() + 184.0)], Stroke::new(1.0, c.edge)); p.text(pos2(x + 6.0, g.top() + 197.0), Align2::LEFT_CENTER, if self.console.period == 2 { finish::weekday(finish::day(u)).to_string() } else { clock(u, self.os) }, regular(11.5), c.quiet); }
-        for (v, y, h, w) in [(&rec.c, 8.0, 54.0, 1.3), (&rec.g, 72.0, 54.0, 1.3), (&rec.m, 136.0, 24.0, 2.2)] {
+        for (n, y) in [("CPU", 69.0), ("GPU", 109.0), ("Memory", 144.0), ("Mic", 163.5), ("Context", 182.0), ("Sessions", 207.0)] { p.text(pos2(r.left() + 24.0, r.top() + y), Align2::LEFT_CENTER, n, regular(12.5), c.quiet); }
+        let gap = [900u64, 4 * 3600, 86_400, 86_400][self.console.period]; let off = finish::offset(to); let mut t = ((from as i64 + off) as u64).div_ceil(gap) * gap; while (t as i64 - off) < to as i64 { let u = (t as i64 - off) as u64; t += gap; let x = sx(u); if x > g.right() - 60.0 || x < g.left() + 4.0 { continue } p.line_segment([pos2(x, g.top() + 6.0), pos2(x, g.top() + 184.0)], Stroke::new(1.0, c.edge)); p.text(pos2(x + 6.0, g.top() + 197.0), Align2::LEFT_CENTER, if self.console.period >= 2 { finish::weekday(finish::day(u)).to_string() } else { clock(u, self.os) }, regular(11.5), c.quiet); }
+        for (v, y, h, w) in [(&rec.c, 6.0, 34.0, 1.3), (&rec.g, 46.0, 34.0, 1.3), (&rec.m, 86.0, 24.0, 2.2)] {
             let base = g.top() + y + h; let pt = |i: usize| pos2(g.left() + i as f32 / (STEPS - 1) as f32 * g.width(), base - v[i].min(100.0) / 100.0 * h); let mut i = 0;
             while i < STEPS { if v[i].is_nan() { i += 1; continue } let a = i; while i < STEPS && !v[i].is_nan() { i += 1 } let pts: Vec<Pos2> = (a..i).map(pt).collect(); let mut fill = egui::Mesh::default(); for q in &pts { let n = fill.vertices.len() as u32; fill.colored_vertex(*q, c.wash); fill.colored_vertex(pos2(q.x, base), c.wash); if n > 0 { fill.add_triangle(n - 2, n - 1, n); fill.add_triangle(n - 1, n, n + 1); } } p.add(fill); if pts.len() > 1 { p.add(Shape::line(pts, Stroke::new(w, c.strong))); } }
         }
-        for u in self.v.today.iter().filter(|u| Sense4::Mic.is(&u.uses) && u.last >= from) { let x = sx(u.last); p.rect_filled(Rect::from_min_size(pos2((x - 4.0).max(g.left()), g.top() + 170.0), vec2(8.0, 7.0)), 3.5, c.ink); } if self.v.privacy.iter().flatten().any(|u| Sense4::Mic.is(&u.uses)) { p.rect_filled(Rect::from_min_size(pos2(g.right() - 9.0, g.top() + 170.0), vec2(9.0, 7.0)), 3.5, c.ink); }
+        for u in self.v.today.iter().filter(|u| Sense4::Mic.is(&u.uses) && u.last >= from) { let x = sx(u.last); p.rect_filled(Rect::from_min_size(pos2((x - 4.0).max(g.left()), g.top() + 114.0), vec2(8.0, 7.0)), 3.5, c.ink); } if self.v.privacy.iter().flatten().any(|u| Sense4::Mic.is(&u.uses)) { p.rect_filled(Rect::from_min_size(pos2(g.right() - 9.0, g.top() + 114.0), vec2(9.0, 7.0)), 3.5, c.ink); }
+
+        // The fullest context of any session, and how many there were. A stretch waiting for approval is the heavy part.
+        self.load_sessions(); if let Some((_, all)) = &self.console.kept { let crowd = all.iter().map(|m| m.x.len()).max().unwrap_or(0).max(4) as f32; let gap = ((to - from) / 40).max(150); let wide = (60.0 / (to - from).max(1) as f32 * g.width()).max(1.0) + 0.5; let mut line: Vec<Pos2> = vec![]; let mut last = 0; let mut shapes = vec![]; let mut done = |l: &mut Vec<Pos2>| if l.len() > 1 { shapes.push(Shape::line(std::mem::take(l), Stroke::new(1.3, c.strong))) } else { l.clear() };
+            for m in all.iter().filter(|m| (from..=to).contains(&m.t)) { let x = sx(m.t); match m.x.iter().filter_map(|n| n.c).max() { Some(v) => { if m.t - last > gap { done(&mut line) } line.push(pos2(x, g.top() + 146.0 - 20.0 * v.min(100) as f32 / 100.0)); last = m.t } None => done(&mut line) }
+                let n = m.x.len() as f32; let held = m.x.iter().filter(|n| n.e == "approval").count() as f32; for (n, col) in [(n, c.line), (held, c.heavy)] { if n > 0.0 { let h = 18.0 * n / crowd; p.rect_filled(Rect::from_min_size(pos2(x, g.top() + 170.0 - h), vec2(wide.min(g.right() - x).max(0.5), h)), 0.0, col); } } }
+            done(&mut line); p.extend(shapes) }
 
         // going to a moment
         let area = Rect::from_min_max(g.min, pos2(g.right(), g.bottom() - 20.0)); let q = ui.interact(area, Id::unique("time"), Sense::click_and_drag()); let here = self.console.at.unwrap_or(to); let t_at = |x: f32| from + (((x - g.left()) / g.width()).clamp(0.0, 1.0) as f64 * (to - from) as f64) as u64; let said = if self.console.at.is_none() { "now".to_string() } else { self.when(here) };
@@ -152,7 +176,45 @@ impl Ui {
         self.console.rec = Some(rec); let (word, cpu, gpu, mem) = match look.and_then(|t| Some((t, self.sample_at(t)?))) { Some((t, s)) => (self.when(t), s.c, Some(s.g), s.m), None => ("Now".into(), self.v.now.cpu_percent, self.v.now.gpu_percent, self.v.now.memory_percent) }; let mut x = r.right() - 24.0;
         for (s, f) in [(format!("Memory {mem}%"), regular(13.0)), (gpu.map_or("GPU \u{2013}".into(), |g| format!("GPU {g}%")), regular(13.0)), (format!("CPU {cpu}%"), regular(13.0)), (word, medium(13.0))] { x = p.text(pos2(x, mid), Align2::RIGHT_CENTER, s, f, c.ink).left() - 18.0 }
     }
+    /// What each agent session was doing at a moment, read once a minute at most.
+    fn sessions_at(&mut self, t: u64) -> Vec<Note> { self.load_sessions(); sessions::at(&self.console.kept.as_ref().unwrap().1, t).to_vec() }
+    fn load_sessions(&mut self) {
+        let (from, to) = self.span(); let key = (self.console.period, to / if self.console.period == 0 { 60 } else { 300 });
+        if self.console.kept.as_ref().is_none_or(|k| k.0 != key) { self.console.kept = Some((key, self.act.sessions(from.saturating_sub(150), to))) }
+    }
+    /// The sessions of that moment in a card, its lower left corner at `at`.
+    fn sessions_card(&mut self, ui: &Egui, at: Pos2, t: u64) {
+        let c = self.c; let list = self.sessions_at(t); let title = format!("Agent sessions, {}", self.when(t)); let w = 440.0; let row = 62.0; let h = 78.0 + (list.len().clamp(1, 4) as f32) * row; let card = Rect::from_min_size(pos2(at.x, at.y - h), vec2(w, h));
+        egui::Area::new(Id::unique("sessions")).order(egui::Order::Middle).fixed_pos(card.min).show(ui.ctx(), |ui| {
+            let p = ui.painter().clone(); let p = p.with_clip_rect(card.expand(40.0)); ui.interact(card, Id::unique("sessions-card"), Sense::click()); shade(&p, card); p.rect(card, 10.0, c.card, Stroke::new(1.0, c.edge), StrokeKind::Inside);
+            fit(&p, card.left() + 16.0, card.top() + 22.0, &title, medium(14.0), c.ink, w - 32.0); let inner = Rect::from_min_max(card.min + vec2(16.0, 40.0), card.max - vec2(8.0, 34.0));
+            if list.is_empty() { para(&p, inner.min, "No session was reporting then. docs/HEALTH.md says how to connect one.", regular(13.0), c.quiet, w - 32.0); }
+            let mut u = ui.new_child(egui::UiBuilder::new().max_rect(inner)); egui::ScrollArea::vertical().id_salt("sessions").show(&mut u, |ui| for n in &list {
+                let (r, x) = ui.allocate_exact_size(vec2(w - 36.0, row), Sense::hover()); let p = ui.painter(); let mb = n.mb.map_or("Memory unknown".to_string(), size); let shared = match n.o { 0 => String::new(), o => format!("shared with {} more", o) };
+                x.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("{}, {}, {}, {mb}{}{shared}", n.name(), n.state(), n.tokens(), if n.o > 0 { " " } else { "" })));
+                fit(p, r.left(), r.top() + 10.0, &n.name(), medium(13.0), c.ink, 270.0); p.text(pos2(r.right() - 6.0, r.top() + 10.0), Align2::RIGHT_CENTER, &mb, medium(13.0), c.ink); p.text(pos2(r.right() - 6.0, r.top() + 28.0), Align2::RIGHT_CENTER, &shared, regular(12.0), c.quiet);
+                fit(p, r.left(), r.top() + 28.0, &n.state(), regular(12.5), c.ink, 270.0); fit(p, r.left(), r.top() + 45.0, &n.tokens(), regular(12.5), c.quiet, w - 44.0);
+            });
+            p.text(pos2(card.left() + 16.0, card.bottom() - 18.0), Align2::LEFT_CENTER, "Memory is the agent\u{2019}s program and everything it started.", regular(12.0), c.quiet);
+        });
+    }
     fn go_to(&mut self, t: u64, to: u64) { self.console.playing = None; self.console.at = (t + (SPAN[self.console.period] / 400) < to).then_some(t) }
+
+    // ---- what happened while nobody looked, and what crashed
+
+    fn history_view(&mut self, ui: &mut Egui, r: Rect) {
+        let pick = self.pick(ui, pos2(r.right() - 40.0, r.top() + 27.0), "History", &[("Summary", None), ("Crash reports", None)], Some(self.console.crashes as usize)); if let Some(i) = pick { self.console.crashes = i == 1; self.console.snapped = None }
+        if self.console.crashes { return self.reports_view(ui, r) } if !std::mem::replace(&mut self.console.visited, true) && self.console.period == 0 { self.console.period = 1; self.record() }
+        self.load_sessions(); let key = self.console.kept.as_ref().unwrap().0; if self.console.told.as_ref().is_none_or(|t| t.0 != key) { let all = &self.console.kept.as_ref().unwrap().1; let from = self.span().0; let all: Vec<Moment> = all.iter().filter(|m| m.t >= from).cloned().collect(); let v = self.console.rec.as_ref().map_or(vec![], |r| r.all.clone()); self.console.told = Some((key, insight::stories(&all), insight::slowdowns(&v, &all))) }
+        let (_, stories, slow) = self.console.told.clone().unwrap(); let (from, to) = self.span(); let crashes = self.v.reports.iter().filter(|x| x.latest >= from && x.latest <= to).count() as u64; let (c, p) = (self.c, ui.painter().clone()); let deep = Rect::from_min_max(pos2(r.left(), r.bottom() - 256.0), r.max);
+        p.text(r.min + vec2(40.0, 44.0), Align2::LEFT_CENTER, ["In the last hour", "In the last day", "In the last three days", "In the last week"][self.console.period], light(29.0), c.ink); let h = para(&p, r.min + vec2(40.0, 66.0), &insight::summary(&stories, crashes), regular(14.0), c.quiet, (r.width() - 80.0).min(640.0)); let top = r.top() + 66.0 + h + 18.0; let half = (r.width() - 116.0) / 2.0;
+        for i in 0..2 { let x = r.left() + 40.0 + i as f32 * (half + 36.0); let b = Rect::from_min_max(pos2(x, top), pos2(x + half, deep.top() - 6.0)); if b.height() < 30.0 { continue } let mut u = ui.new_child(egui::UiBuilder::new().max_rect(b)); self.titled(&mut u, ["Slowdowns", "Sessions"][i], "");
+            egui::ScrollArea::vertical().id_salt(("history", i)).auto_shrink([false, false]).show(&mut u, |ui| if i == 0 {
+                if slow.is_empty() { self.words(ui, "The computer never ran short of memory or processor for long.", regular(13.0), c.quiet) } for s in &slow { let when = self.when(s.from); let y = ui.cursor().top(); self.pair(ui, &s.title, &when, true); self.words(ui, &s.detail, regular(12.5), c.quiet); let b = Rect::from_min_max(pos2(x - 6.0, y - 2.0), pos2(x + half - 4.0, ui.cursor().top() + 4.0)); if self.hit(ui, b, ("slow", s.from), &format!("{}, {when}. {}", s.title, s.detail), Role::Button, None, true).clicked() { self.go_to(s.from, to) } ui.add_space(10.0) }
+                if !slow.is_empty() { self.words(ui, "Growth just before is measured. That it was the cause is a guess.", regular(12.0), c.quiet) }
+            } else { if stories.is_empty() { self.words(ui, "No session reported in this time. docs/HEALTH.md says how to connect one.", regular(13.0), c.quiet) } for s in stories.iter().take(30) { self.pair(ui, &s.name, &insight::span((s.to - s.from).max(60)), true); self.words(ui, &s.words(), regular(12.5), c.quiet); ui.add_space(10.0) } }); }
+        self.time(ui, deep);
+    }
 
     // ---- what crashed
 

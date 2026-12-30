@@ -61,6 +61,7 @@ impl Ui {
         if let Some(n) = note { hy = y + 4.0; hy += para(&p, at(16.0, hy), &n, regular(13.0), c.quiet, W - 32.0) + 6.0; }
         if self.v.notice.is_some() { let w = (W - 40.0) / 2.0; hy += 4.0; for (i, (n, look)) in [("Put it back", Look::Full), ("Keep the change", Look::Edge)].into_iter().enumerate() { if self.button(ui, Rect::from_min_size(at(16.0 + i as f32 * (w + 8.0), hy), vec2(w, 32.0)), n, look).clicked() { self.run(&ctx, Do::Outside(i == 1)) } } hy += 42.0 }
         y = hy.max(54.0);
+        y = self.needing(ui, y, &ctx);
 
         // memory, processor, graphics, heat
         let n = self.v.now; let heat = match n.heat { "normal" => "Cool", "warm" => "Warm", "hot" => "Hot", "critical" => "Very hot", _ => "\u{2013}" };
@@ -75,12 +76,7 @@ impl Ui {
             self.explain(&x, 100 + i as u64, r, |_| Tip { near: r, title: None, lines: vec![(if i == 0 { TipLine::Thick(5.0) } else { TipLine::Plain }, tip)], act: if by.is_some() { "Click to rank apps by it. Right-click for more." } else { "Click for live readings. Right-click for more." } });
         }
         y += 58.0;
-        let mb: u64 = self.v.apps.iter().filter(|a| a.kind == Kind::Ai).map(|a| a.memory_mb).sum();
-        let pressure = format!("AI pressure   {} · {} turns", size(mb), self.v.agents.turns.len());
-        if self.sized(ui, at(8., y), false, 28., &pressure, Look::Plain).clicked() {
-            self.run(&ctx, Do::Open(Which::Console(Tab::Agents)))
-        }
-        y += 30.;
+        y = self.pressure(ui, y, &ctx);
 
         // who is listening or watching
         let using = |s: Sense4| self.v.privacy.iter().flatten().find(|u| s.is(&u.uses)).map(|u| u.app.clone()); let last = |s: Sense4| self.v.today.iter().filter(|u| s.is(&u.uses)).max_by_key(|u| u.last).cloned();
@@ -112,6 +108,21 @@ impl Ui {
         if self.sized(ui, pos2(q.rect.left() - 2.0, o.y + y), true, 28.0, "Settings", Look::Plain).clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Settings))) }
         self.height = y + 37.0;
     }
+    /// Agents that can't go on without you, before anything else.
+    fn needing(&mut self, ui: &mut Egui, y: f32, ctx: &egui::Context) -> f32 {
+        let all = crate::insight::needs(&self.feed.live); if all.is_empty() { return y } let o = ui.max_rect().min; let most = if self.limit < 640.0 { 1 } else { 2 }; let more = all.len() > most && self.limit >= 560.0; let h = all.len().min(most) as f32 * 42.0 + if more { 28.0 } else { 0.0 } + 8.0; let r = Rect::from_min_size(o + vec2(8.0, y), vec2(W - 16.0, h)); ui.painter().rect_filled(r, 10.0, self.c.wash);
+        for (i, n) in all.iter().take(most).enumerate() { let b = Rect::from_min_size(r.min + vec2(4.0, 4.0 + i as f32 * 42.0), vec2(r.width() - 8.0, 42.0)); if self.need_row(ui, b, n).clicked() { self.run(ctx, Do::Open(Which::Console(Tab::Agents))) } }
+        if more && self.sized(ui, pos2(r.left() + 4.0, r.bottom() - 30.0), false, 26.0, &format!("{} more", all.len() - most), Look::Plain).clicked() { self.run(ctx, Do::Open(Which::Console(Tab::Agents))) }
+        y + h + 8.0
+    }
+    /// The fullest context and the limit that runs out first, side by side. Clicking shows every session.
+    fn pressure(&mut self, ui: &mut Egui, y: f32, ctx: &egui::Context) -> f32 {
+        let o = ui.max_rect().min; let now = self.feed.now; let going = self.feed.live.iter().filter(|l| !l.over()).count(); let mb: u64 = self.v.apps.iter().filter(|a| a.kind == Kind::Ai).map(|a| a.memory_mb).sum(); let full = self.feed.live.iter().filter_map(|l| l.context.map(|c| (l, c))).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(l, c)| (l.name.clone(), c));
+        let limits = crate::insight::latest(self.feed.limits.clone(), now); let tight = limits.iter().max_by(|a, b| (a.used + if a.ahead(now) { 25.0 } else { 0.0 }).total_cmp(&(b.used + if b.ahead(now) { 25.0 } else { 0.0 }))).cloned(); let mut y = y;
+        if (full.is_some() || tight.is_some()) && self.limit >= 560.0 { let w = if full.is_some() && tight.is_some() { (W - 44.0) / 2.0 } else { W - 32.0 }; let mut x = o.x + 16.0; let mut put = |s: &Self, ui: &mut Egui, t: &str, v: f64, note: &str, tick: Option<f64>, ahead: bool| { let mut u = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x, o.y + y + 2.0), vec2(w, 44.0)))); s.meter(&mut u, t, v, &format!("{v:.0}%"), note, tick, ahead); x += w + 12.0 };
+            if let Some((n, c)) = &full { put(self, ui, "Context", *c, n, None, false) } if let Some(l) = &tight { put(self, ui, &format!("{} {}", l.source, l.title().trim_end_matches(" limit").to_lowercase()), l.used, &l.resets.map_or("Reset not reported".into(), |r| format!("Resets in {}", crate::insight::span(r.saturating_sub(now)))), l.elapsed(now), l.ahead(now)) } y += 52.0 }
+        let text = { let mut v = vec![]; match going { 0 => {} 1 => v.push("1 session".to_string()), n => v.push(format!("{n} sessions")) } if mb > 0 { v.push(format!("{} of AI apps", size(mb))) } format!("Agents   {}", v.join(", ")).trim_end().to_string() }; if self.sized(ui, o + vec2(8.0, y), false, 28.0, &text, Look::Plain).clicked() { self.run(ctx, Do::Open(Which::Console(Tab::Agents))) } y + 30.0
+    }
     fn whole_key(&self, p: &Painter, o: Pos2) -> f32 {
         let c = self.c; let rows = ["Thicker holds more memory", "Moving is working", "Heavy", "Very heavy", "Felt means paused", "A bead is watching or listening", "A twist is several apps of one kind"];
         for (i, s) in rows.iter().enumerate() { let y = o.y + i as f32 * 26.0 + 9.0; let (a, b) = (pos2(o.x + 2.0, y), pos2(o.x + 56.0, y));
@@ -126,7 +137,7 @@ impl Ui {
         let thick = |a: &AppView| lines::width(gb(a.memory_mb), gb(total)); let tall = |s: &Self, r: &Row| match r { Row::App(a, _) => 36.0 + (thick(a) - 7.0).max(0.0) + if s.panel.app.as_ref() == Some(&a.name) { 128.0 } else { 0.0 }, Row::Cord(..) => 36.0, Row::More(_) => 32.0 };
         let inside = |i: usize| matches!(rows.get(i), Some(Row::App(_, Some(_)))); let begins = |i: usize| matches!(rows[i], Row::Cord(..)) && inside(i + 1); let ends = |i: usize| inside(i) && !inside(i + 1);
         let lead = |i: usize| if !begins(i) || i > 0 && ends(i - 1) { 0.0 } else if i == 0 { LEAD / 2.0 } else { LEAD }; let after = |i: usize| if ends(i) { AFTER } else { 0.0 };
-        let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 80.0 - if self.v.new_version.is_some() { 30.0 } else { 0.0 }).max(180.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
+        let full: f32 = 6.0 + rows.iter().enumerate().map(|(i, r)| lead(i) + tall(self, r) + after(i)).sum::<f32>(); let room = (self.limit - y - 80.0 - if self.v.new_version.is_some() { 30.0 } else { 0.0 }).max(120.0); let view = full.min(room); let r = Rect::from_min_size(pos2(o.x, o.y + y), vec2(W, view)); self.panel.clip = Some(r.intersect(ui.max_rect()));
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(r)); inner.set_clip_rect(r.intersect(ui.clip_rect()));
         egui::ScrollArea::vertical().max_height(view).auto_shrink([false, false]).scroll_bar_visibility(if full > view + 1.0 { egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded } else { egui::scroll_area::ScrollBarVisibility::AlwaysHidden }).show(&mut inner, |ui| {
             let (space, _) = ui.allocate_exact_size(vec2(W, full), Sense::hover()); let mut top = 4.0; let mut order: Vec<Id> = vec![]; let mut cord = None; let shown = self.shown;

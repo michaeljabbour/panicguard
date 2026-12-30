@@ -1,67 +1,40 @@
 import SwiftUI
 import TheGuardCore
 
+/// The right side of the large menu: what is left of the subscription, every session's context, and what agents share.
 struct PressureMenu: View {
     @ObservedObject var watch: Watch
-    var wide = false
-    @State private var rows: [HealthRow] = []
-    @State private var live: [MCPConnection] = []
-    @State private var now = Int(Date().timeIntervalSince1970)
+    @ObservedObject var feed: Feed
+    @ObservedObject private var setup = MCPSetup.shared
     @Environment(\.palette) private var p
+    static let most = 4
 
-    init(watch: Watch, wide: Bool = false) {
-        self.watch = watch
-        self.wide = wide
-        if watch.demo && !watch.agents.turns.isEmpty {
-            _rows = State(initialValue: Array(HealthRow.sample().prefix(2)))
-        }
-    }
+    init(watch: Watch) { self.watch = watch; feed = watch.feed }
 
-    private func heading(_ title: String, _ detail: String) -> some View {
+    private func heading(_ title: String, _ detail: String = "") -> some View {
         HStack {
-            Text(title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
+            Text(title).partHeading()
             Spacer(minLength: 6)
             Text(detail).foregroundStyle(p.quiet).monospacedDigit()
         }
     }
 
-    private func metric(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(value).font(.system(size: 19, weight: .medium)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
-            Text(label).font(.system(size: 11)).foregroundStyle(p.quiet)
-        }.frame(maxWidth: .infinity, alignment: .leading).accessibilityElement(children: .combine)
-    }
-
-    private func usage(_ apps: [AppLoad]) -> some View {
-        let mb = apps.reduce(0) { $0 + $1.memory_mb }
-        let cpu = apps.reduce(0.0) { $0 + ($1.sampledCPU ?? Double($1.cpu_percent)) }
-        let percent = cpu > 0 && cpu < 0.1 ? "<0.1%" : String(format: "%.1f%%", cpu)
+    private var sessions: some View {
+        let all = feed.active, shown = all.prefix(Self.most)
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                metric("AI memory", apps.isEmpty ? "—" : AgentWords.size(mb))
-                metric("AI CPU", apps.isEmpty ? "—" : percent)
-                metric("AI apps", String(apps.count))
-            }.padding(12).background(p.wash, in: RoundedRectangle(cornerRadius: 10))
-            if apps.isEmpty {
-                Text("No recognized AI apps in this sample.").foregroundStyle(p.quiet)
-            } else {
-                HStack {
-                    Text("By app")
-                    Spacer()
-                    Text("CPU")
-                    Text("Memory").frame(width: 70, alignment: .trailing)
-                }.font(.system(size: 11)).foregroundStyle(p.quiet)
-                ForEach(apps) { app in
-                    HStack(spacing: 8) {
-                        AppPicture(path: app.bundlePath, size: 19)
-                        Text(app.name).lineLimit(1)
-                        Spacer(minLength: 0)
-                        Text(app.cpuLabel).foregroundStyle(p.quiet)
-                        Text(AgentWords.size(app.memory_mb)).frame(width: 70, alignment: .trailing)
-                    }.monospacedDigit().accessibilityElement(children: .combine)
-                }
-            }
-        }.help("CPU is each app’s share of the whole Mac. Idle apps can still hold memory.")
+            heading("Sessions", all.isEmpty ? "" : String(all.count))
+            if all.isEmpty { Text("No session is reporting. Setup says how to connect one.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+            ForEach(shown) { SessionLine(row: $0, now: feed.now) }
+            if all.count > shown.count { Text("\(all.count - shown.count) more in Agents").font(.system(size: 12)).foregroundStyle(p.quiet) }
+        }
+    }
+    private var memory: some View {
+        let ai = watch.apps.filter { Privacy.isAI($0.name) }, helpers = watch.remaining.filter { !watch.expectedHelpers.contains($0.id) }
+        return VStack(alignment: .leading, spacing: 9) {
+            heading("AI apps", ai.isEmpty ? "None" : "\(ai.count) · " + AgentWords.size(ai.reduce(0) { $0 + $1.memory_mb }))
+            if let issue = watch.agents.signals.first { Text(issue.title).foregroundStyle(p.heavy).fixedSize(horizontal: false, vertical: true) }
+            if !helpers.isEmpty { Text(helpers.count == 1 ? "1 helper is still running after its agent closed" : "\(helpers.count) helpers are still running after their agents closed").foregroundStyle(p.heavy).fixedSize(horizontal: false, vertical: true) }
+        }
     }
 
     private var turns: some View {
@@ -89,82 +62,63 @@ struct PressureMenu: View {
         let groups = Dictionary(grouping: bridges, by: \.name)
         return VStack(alignment: .leading, spacing: 9) {
             heading("MCP connections", bridges.isEmpty ? "None observed" : "\(bridges.count) live")
+            if !watch.demo, groups["Antigravity"] == nil, let profile = setup.profiles.first(where: { $0.name == "Antigravity" && $0.status != "Registered" }) {
+                Button("Antigravity · " + (profile.status == "Ready" ? "Review registration" : profile.status)) { watch.openAgents(.connections) }
+                    .buttonStyle(PlainWords())
+            }
             ForEach(groups.keys.sorted(), id: \.self) { name in
                 HStack {
-                    Circle().fill(Color.teal).frame(width: 6, height: 6)
+                    Circle().fill(p.strong).frame(width: 6, height: 6)
                     Text(name)
                     Spacer()
-                    Text(ConnectionsView.description(groups[name] ?? [])).foregroundStyle(p.quiet)
+                    Text(ConnectionsView.summary(groups[name] ?? [])).foregroundStyle(p.quiet)
                 }.accessibilityElement(children: .combine)
             }
         }
     }
 
-    private func reports(_ sessions: [HealthRow]) -> some View {
-        let estimates = sessions.compactMap { $0.context(now) }
-        let highlights = Self.highlights(sessions, now: now)
-        let helpers = watch.remaining.filter { !watch.expectedHelpers.contains($0.id) }
-        return VStack(alignment: .leading, spacing: 10) {
-            if let issue = watch.agents.signals.first { Text(issue.title).foregroundStyle(p.heavy) }
-            if !helpers.isEmpty { heading("Helpers left running", String(helpers.count)) }
-            if !estimates.isEmpty {
-                ContextMeter(rows: sessions, now: now)
-            } else {
-                heading("Context", "No recent estimate")
-                Text("A session needs to report its context usage.").font(.system(size: 12)).foregroundStyle(p.quiet)
-            }
-            ForEach(highlights) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    let status = row.status(now)
-                    Text(row.source + " · " + (row.model ?? String(row.id.prefix(6)))).fontWeight(.medium)
-                    if status != "Context reported" {
-                        Text(status).foregroundStyle(status == "Needs approval" || status.hasPrefix("Possible stall") ? p.heavy : p.ink)
-                    }
-                    if estimates.count > 1, let value = row.context(now) { ContextBar(value: value, label: "Context") }
-                    Text(row.detail(now)).font(.caption).foregroundStyle(p.quiet).lineLimit(2)
-                }
-            }
-            if sessions.count > highlights.count {
-                Text("\(sessions.count - highlights.count) more in Agents").font(.caption).foregroundStyle(p.quiet)
-            }
-        }.fixedSize(horizontal: false, vertical: true)
-    }
-
     /// A large backlog of finished sessions must not bury live connections.
-    static func highlights(_ rows: [HealthRow], now: Int) -> [HealthRow] {
+    static func highlights(_ rows: [HealthRow], now: Int) -> [HealthRow] { Array(sorted(rows, now: now).prefix(3)) }
+    static func sorted(_ rows: [HealthRow], now: Int) -> [HealthRow] {
         func priority(_ row: HealthRow) -> Int {
             let state = row.status(now)
             if state == "Needs approval" { return 0 }
-            if state.hasPrefix("Possible stall") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
+            if state.hasPrefix("Possible") || state == "Repeated failures or retries" || state == "Rate limited" { return 1 }
             if state == "Finished" || state.hasPrefix("Stale") { return 3 }
             return 2
         }
-        return Array(rows.sorted {
-            let a = priority($0), b = priority($1)
-            return a == b ? $0.seen > $1.seen : a < b
-        }.prefix(3))
+        let ranked = rows.map { (row: $0, rank: priority($0)) }
+        return ranked.sorted { a, b in a.rank != b.rank ? a.rank < b.rank : a.row.seen != b.row.seen ? a.row.seen > b.row.seen : a.row.id < b.row.id }.map(\.row)
     }
 
     var body: some View {
-        let apps = watch.apps.filter { Privacy.isAI($0.name) }.sorted { $0.memory_mb > $1.memory_mb }
-        let sessions = rows.filter { $0.seen > now - 86400 && $0.state != "online" }
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                usage(apps)
+                LaunchWarnings(resources: watch.resources, compact: true)
+                VStack(alignment: .leading, spacing: 10) { heading("Subscription"); Subscription(feed: feed) }
                 Divider()
-                reports(sessions)
+                sessions
                 Divider()
                 turns
                 Divider()
-                connections(watch.demo ? MCPConnection.sample : live)
-            }.padding(.vertical, 14)
-        }.font(.system(size: 13)).frame(height: wide ? nil : 318).task {
-            guard !watch.demo else { return }
-            while !Task.isCancelled {
-                (rows, live) = await Task.detached(priority: .utility) { (HealthRow.read(), MCPConnection.live()) }.value
-                now = Int(Date().timeIntervalSince1970)
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
+                memory
+                Divider()
+                connections(feed.live)
+            }.padding(.vertical, 12)
+        }.font(.system(size: 13)).scrollBounceBehavior(.basedOnSize)
+            .task { if !watch.demo, setup.profiles.isEmpty { setup.run(.inventory) } }
+    }
+}
+
+/// One session: where it works, how it is doing, and how full its context is.
+struct SessionLine: View {
+    let row: HealthRow, now: Int
+    @Environment(\.palette) private var p
+    var body: some View {
+        let status = row.status(now), need = row.need(now)
+        VStack(alignment: .leading, spacing: 3) {
+            if let v = row.context(now) { Meter(title: row.name, value: v, caption: "\(Int(v))% used") } else { HStack { Text(row.name).lineLimit(1).truncationMode(.middle); Spacer(minLength: 4); Text("Context not reported").foregroundStyle(p.quiet).fixedSize() }.font(.system(size: 12.5)) }
+            if status != "Context reported" { Text(need.map { $0.words(now) } ?? status).font(.system(size: 12)).foregroundStyle(need?.calls == true ? p.heavy : p.quiet).lineLimit(1) }
+        }.help(row.detail(now)).accessibilityElement(children: .combine)
     }
 }

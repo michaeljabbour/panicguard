@@ -38,6 +38,37 @@ final class ClaimTests: XCTestCase {
         XCTAssertEqual(a.state().turns.first { $0.agent == "Codex" }?.why, "Checking /Users/me/secret.swift in Login.swift for Node.js")       // the person sees all of it
         XCTAssertEqual(ClaimAsk(mb: 1, uses: ["/Applications/Xcode.app", "gpu\nx"]).uses, ["gpu x", "…"]); XCTAssertEqual(ClaimAsk(mb: 1, why: String(repeating: "x", count: 900)).why.count, 140)
     }
+    // MARK: the same files
+
+    private func edit(_ x: AgentID, _ root: String, _ paths: [String]) -> TurnReply { a.claim(x, ClaimAsk(mb: 100, files: paths.map { WorkFile(root: root, path: $0) }), now: now) }
+    func testTwoAgentsOnTheSameFilesAreBothWarned() {
+        let g = edit(codex, "/app", ["src", "docs/a.md"]); XCTAssertEqual(g.answer, "go"); XCTAssertNil(g.warning); XCTAssertNil(g.overlaps)
+        let w = edit(claude, "/app", ["src/Secret.swift", "tests"]); XCTAssertEqual(w.answer, "go", "a warning, not a wait"); XCTAssertEqual(w.overlaps, [Overlap(agent: "Codex", paths: ["src/Secret.swift"])]); XCTAssertEqual(w.warning?.hasPrefix("You are working on the same files as Codex."), true)
+        let r = a.renew(codex, g.claim!, now: now); XCTAssertEqual(r.answer, "go"); XCTAssertEqual(r.overlaps, [Overlap(agent: "Claude Code", paths: ["src"])], "the first one hears at its next renewal, in its own words")
+        XCTAssertEqual(a.state().overlaps, [SharedFiles(agents: ["Claude Code", "Codex"], paths: ["src", "src/Secret.swift"])], "the person sees the pair once")
+        XCTAssertFalse(AgentServer.json(r).contains("Secret")); XCTAssertFalse(AgentServer.json(a.notes(for: 1)).contains("Secret")); XCTAssertEqual(said.filter { $0 == "Claude Code and Codex are working on the same files." }.count, 1)
+        XCTAssertNil(edit(aider, "/app", ["src2", "docs/b.md"]).warning); XCTAssertEqual(edit(codex, "/app", ["src/secret.swift"]).overlaps?.count, 1, "its own claims are no surprise")
+        _ = a.release(claude, w.claim!, now: now); XCTAssertNil(a.renew(codex, g.claim!, now: now).warning)
+    }
+    func testAgentsInSeparateWorktreesAreLeftAlone() {
+        let g = edit(codex, "/app", ["src/a.swift", ""]), w = edit(claude, "/app/.claude/worktrees/fix", ["src/a.swift", ""]); XCTAssertNil(w.warning); XCTAssertNil(w.overlaps); XCTAssertNil(a.renew(codex, g.claim!, now: now).warning); XCTAssertFalse(said.contains { $0.contains("the same files") })
+    }
+    func testAWorktreeIsToldFromTheOneAroundIt() throws {
+        let f = FileManager.default, d = f.temporaryDirectory.appendingPathComponent("files-\(UUID().uuidString)").path, main = d + "/app", tree = main + "/.claude/worktrees/fix", sub = main + "/lib"; defer { try? f.removeItem(atPath: d) }
+        for x in [main + "/.git", main + "/src", tree + "/src", sub] { try f.createDirectory(atPath: x, withIntermediateDirectories: true) }
+        try "gitdir: /x/app/.git/worktrees/fix\n".write(toFile: tree + "/.git", atomically: true, encoding: .utf8); try "gitdir: ../.git/modules/lib\n".write(toFile: sub + "/.git", atomically: true, encoding: .utf8); try f.createSymbolicLink(atPath: d + "/link", withDestinationPath: main)
+        func one(_ t: String, _ p: String...) throws -> WorkFile { let r = WorkFile.find(p, worktree: t); XCTAssertEqual(r.missed, 0); return try XCTUnwrap(r.files.first) }
+        func meet(_ x: WorkFile, _ y: WorkFile) -> Bool { x.key.hasPrefix(y.key) || y.key.hasPrefix(x.key) }
+        XCTAssertTrue(meet(try one(main, "src"), try one(main, "src/new/Login.swift")), "a folder holds what is in it, there yet or not"); XCTAssertFalse(meet(try one(main, "src/app"), try one(main, "src/apple")))
+        XCTAssertTrue(meet(try one(main + "/src", "../src/./a.swift"), try one(main, "src/*.swift")), "however it is written"); XCTAssertTrue(meet(try one(d + "/link", "src/new.swift"), try one(main, main + "/src")), "a link leads to the same place")
+        XCTAssertFalse(meet(try one(main, "src/a.swift"), try one(tree, "src/a.swift")), "the same file in another worktree is another file"); XCTAssertFalse(meet(try one(main), try one(tree)), "even when one worktree is inside the other")
+        XCTAssertTrue(meet(try one(main), try one(sub, "b.swift")), "a submodule is part of its worktree")
+        try f.createDirectory(atPath: tree + "/lib", withIntermediateDirectories: true); try "gitdir: /x/app/.git/worktrees/fix/modules/lib\n".write(toFile: tree + "/lib/.git", atomically: true, encoding: .utf8); XCTAssertTrue(meet(try one(tree), try one(tree + "/lib", "b.swift")), "in a linked worktree too")
+        try "gitdir: /x/app/.git/modules/lib/worktrees/two\n".write(toFile: tree + "/lib/.git", atomically: true, encoding: .utf8); XCTAssertFalse(meet(try one(tree), try one(tree + "/lib", "b.swift")), "but a submodule's own worktree is separate")
+        try f.createDirectory(atPath: d + "/far/dir", withIntermediateDirectories: true); try f.createSymbolicLink(atPath: main + "/out", withDestinationPath: d + "/far/dir"); XCTAssertEqual(try one(main, "out/../a.txt"), try one(d, "far/a.txt"), "a link is followed before the step back")
+        XCTAssertEqual(try one(tree).shown, "."); XCTAssertEqual(try one(tree, "src/a.swift").shown, "src/a.swift")
+        XCTAssertEqual(WorkFile.find([], worktree: nil).missed, 0); XCTAssertEqual(WorkFile.find(["src/a.swift", ""], worktree: nil).missed, 2, "whose src?"); XCTAssertEqual(WorkFile.find([], worktree: "app").missed, 1); XCTAssertEqual(WorkFile.find(Array(repeating: "a", count: 40), worktree: main).missed, 8)
+    }
     func testAClaimNotRenewedEnds() {
         let g = claim(codex, 4_000), w = claim(claude, 60_000 - 6_553, least: 50_000); XCTAssertEqual(w.answer, "wait"); pass(60, renew: [(claude, w.claim!)]); XCTAssertEqual(signal("late")?.step, .less)
         pass(35, renew: [(claude, w.claim!)]); XCTAssertFalse(a.state().turns.contains { $0.agent == "Codex" }); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "stop"); XCTAssertEqual(a.renew(claude, w.claim!, now: now).answer, "go")

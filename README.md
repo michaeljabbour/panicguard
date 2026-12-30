@@ -9,11 +9,13 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 - **It keeps a runaway app from taking the computer down.** It names the app in plain words, and pauses it when memory is nearly gone. Pausing can be undone.
 - **It tells you who's watching.** You're told when an app uses your camera, microphone or screen, with AI apps marked.
 - **It makes AI agents take turns.** They claim memory before heavy work instead of all starting at once.
-- **It keeps to itself.** No account, no permissions on a Mac, and nothing about you leaves the computer unless you send it. [What it keeps and what it asks the internet](docs/PRIVACY.md).
+- **It keeps to itself.** No TheGuard account. Monitoring is local. Optional subscription refreshes use your signed-in provider tools. [What it keeps and what it asks the internet](docs/PRIVACY.md).
 
 ## Release status
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
+
+**0.6.1**, not yet released, starts the menu and console with the agents that need you, then context and subscription limits. It also adds History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
 
 **0.5.4** adds Small and Large menus on Mac. Open **Agents → Connections** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
@@ -30,7 +32,9 @@ git clone https://github.com/michaeljabbour/theguard.git && cd theguard
 
 Four small panels show what it does and what it will do by itself. Nothing is switched on at login until you press Start. `./scripts/uninstall.sh` removes the Mac app and its records. [Remove optional adapters separately](docs/HEALTH.md#privacy-and-removal).
 
-**Windows and Linux.** Needs Rust.
+**Linux download.** From 0.6.1, the archive also holds what AI agents need to connect. Unpack it somewhere it can stay and run `./theguard --guard`. [Its instructions](portable/DOWNLOAD.md) cover setup, moving and removal.
+
+**Windows and Linux from source.** Needs Rust.
 
 ```sh
 git clone https://github.com/michaeljabbour/theguard.git && cd theguard/portable
@@ -83,7 +87,7 @@ Choose **Install and restart** when a new stable GitHub release appears. TheGuar
 
 **[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI agents → MCP registration**. Reload each client and review its approval prompts. Session reporting and resource registration are independent.
 
-Open **Agents → Overview** to see measured work and helpers left after an agent exits. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
+Open **Agents → Sessions** to see what each agent is doing, how full its context is and what is left of your subscription. **Workload** shows what they started. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
 
 ![Agents overview with sample memory use, context pressure and approvals](docs/pictures/agents-overview.png)
 
@@ -97,7 +101,7 @@ It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or
 
 ![The console](docs/pictures/console.png)
 
-All of the memory is 256 lines, grouped by app at true scale, and the large number is what's left. Drag along the time record to see what was running at any moment of the last three days. Crash reports are explained in plain words. Agents and settings are in the same window.
+All of the memory is 256 lines, grouped by app at true scale, and the large number is what's left. Drag along the time record to see what was running at any moment of the last week. Crash reports are explained in plain words. Agents and settings are in the same window.
 
 ## What works where
 

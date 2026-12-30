@@ -35,12 +35,61 @@ final class InstallTests: XCTestCase {
         }
     }
 
+    func testSlowDownloadKeepsAnIdleLimitAndUsesReleaseSize() {
+        let config = MacRelease.transferConfiguration()
+        XCTAssertEqual(config.timeoutIntervalForRequest, 60)
+        XCTAssertGreaterThanOrEqual(config.timeoutIntervalForResource, 8_354_481.0 / 10_000)
+        let transfer = MacRelease.Transfer(size: 8_354_481, report: { _ in })
+        XCTAssertEqual(transfer.percent(0), 0)
+        XCTAssertEqual(transfer.percent(2_285_464), 27)
+        XCTAssertEqual(transfer.percent(9_000_000), 100)
+    }
+
     func testPublishedDownloadInTemporaryFolder() async throws {
         guard let version = ProcessInfo.processInfo.environment["TG_TEST_RELEASE"] else { throw XCTSkip("Opt-in release smoke test") }
         let dir = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let candidate = try await MacRelease.prepare(version: version, mine: "0", app: dir.appendingPathComponent("TheGuard.app"))
+        let candidate = try await MacRelease.prepare(version: version, mine: "0", app: dir.appendingPathComponent("TheGuard.app")) { percent in
+            if percent.isMultiple(of: 10) { print("Release download \(percent)%") }
+        }
         XCTAssertTrue(FileManager.default.isExecutableFile(atPath: candidate.appendingPathComponent("Contents/MacOS/TheGuard").path))
+    }
+
+    func testIsolatedUpdateFromInstalledMacBundle() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let previous = env["TG_TEST_OLD_APP"], let built = env["TG_TEST_NEW_APP"] else {
+            throw XCTSkip("Requires two signed test bundles")
+        }
+        let fm = FileManager.default
+        let old = URL(fileURLWithPath: previous)
+        let next = URL(fileURLWithPath: built)
+        let team = try XCTUnwrap(MacRelease.team(old))
+        XCTAssertEqual(MacRelease.team(next), team)
+        func version(_ app: URL) throws -> String {
+            let plist = try Data(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
+            let info = try XCTUnwrap(PropertyListSerialization.propertyList(from: plist, format: nil) as? [String:Any])
+            XCTAssertEqual(info["CFBundleIdentifier"] as? String, "io.github.michaeljabbour.theguard")
+            return try XCTUnwrap(info["CFBundleShortVersionString"] as? String)
+        }
+        let from = try version(old), to = try version(next)
+        XCTAssertTrue(Updates.isNewer(to, than: from))
+        for rollback in [false, true] {
+            let dir = fm.temporaryDirectory.appendingPathComponent("isolated upgrade " + UUID().uuidString)
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? fm.removeItem(at: dir) }
+            let a = dir.appendingPathComponent("TheGuard.app")
+            let stage = dir.appendingPathComponent("stage")
+            try fm.createDirectory(at: stage, withIntermediateDirectories: false)
+            let b = stage.appendingPathComponent("TheGuard.app")
+            try fm.copyItem(at: old, to: a)
+            try fm.copyItem(at: next, to: b)
+            try MacRelease.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", b.path])
+            let proc = try MacRelease.exchange(a, b, waitingFor: Int32.max, launcher: rollback ? "/usr/bin/false" : "/usr/bin/true")
+            proc.waitUntilExit()
+            XCTAssertEqual(try version(a), rollback ? from : to)
+            try MacRelease.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", a.path])
+            print("Verified signed test copy \(from) to \(to) · \(rollback ? "rollback" : "replacement")")
+        }
     }
 }

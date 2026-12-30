@@ -6,7 +6,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-**Upgrading from 0.5.1?** Open **Settings → AI agents → MCP registration → Review clients**. Updating the app leaves existing client settings alone. If you are staying on 0.5.1, use the registration script below.
+Choose **Connections** on Now, **Setup** in the Large menu, or **Settings → AI agents → Connections**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone.
 
 | Setting | What it does |
 | --- | --- |
@@ -14,11 +14,11 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 | MCP registration | Adds a local command to existing client profiles. The command exposes only `claim`, `renew` and `release`. |
 | Session reporting | Optional [activity hooks](HEALTH.md) for context and progress. Installing hooks alone does not register MCP. |
 
-### Mac setup in 0.5.4
+### Mac setup in 0.6.1
 
-1. Move TheGuard into Applications before opening it. Registration needs Python 3.11 or later.
-2. Keep **Register MCP for bidding in existing agent profiles** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
-3. For an existing installation, open **Settings → AI agents → MCP registration → Review clients**. Review the list, then choose **Register all**. Repeat after adding another client. **Refresh** only inspects files.
+1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later for JSON profiles. Codex uses TOML and needs Python 3.11 or later.
+2. Keep **Register MCP and add an Antigravity rule if present** selected and choose **Start**. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
+3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Refresh** checks existing profiles without editing them.
 4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
 
 **Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
@@ -27,32 +27,58 @@ To confirm participation, open **Agents → Turns** during a request. An agent c
 
 ### Check connections on Mac
 
-Open **Console → Agents → Connections**, or choose **Connections** in the Large menu. **Refresh** reads the supported local profiles. **Review clients** opens registration and removal controls.
+Open **Console → Agents → Setup**. Agent apps on the left can request resources. [AI sources](USAGE.md) on the right can report usage whether or not the agent participates in bidding.
 
-![Sample connection list with separate profile and live session columns](pictures/agents-connections.png)
+![Agent apps and AI sources with sample connections](pictures/agents-connections.png)
 
-| Column | How to read it |
+| Status | How to read it |
 | --- | --- |
 | Profile | **Registered** points to this installation. **Ready** has no TheGuard entry. **Disabled**, **Custom entry** and **Other command** need review in the client. **Check profile** means the file could not be inspected safely. |
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
-| Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. A dash means no session was observed. |
+| Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. Registered alone means no session was observed. |
 
-Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Overview** for context reports.
+Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Turns** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
 
 ### Registration script for all platforms
 
-From the repository, with Python 3.11 or later, run the first command to preview. Run the second to apply.
+From the repository or the unpacked Linux download, with Python 3.11 or later, run the first command to preview. Run the second to apply.
 
 ```sh
 python3 scripts/connect-agents.py
-python3 scripts/connect-agents.py --apply
+python3 scripts/connect-agents.py --apply --client "Antigravity" --rule
 ```
 
-The helper checks existing user profiles for Claude Code, Codex, Amplifier, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. On Windows use your Python launcher and the full executable path.
+Omit the client selector to apply to all supported profiles. The helper checks existing user profiles for Claude Code, Codex, Amplifier, Antigravity, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
 
-Before moving or uninstalling the app, use **Review clients → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. Client approvals, custom server entries and session hooks are separate.
+Before moving or uninstalling the app, use **Manage → Disconnect** for individual clients, **Manage all → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. Client approvals, custom server entries and session hooks are separate.
+
+### Antigravity
+
+The [global MCP file](https://antigravity.google/docs/mcp/) is `~/.gemini/config/mcp_config.json`. Gemini CLI uses its own settings. The helper accepts an empty Antigravity file and skips linked profiles. Choose **Connect** beside Antigravity and decide whether to add a [global coordination rule](https://antigravity.google/docs/rules/). The matching command-line option is `--apply --rule`. The rule lives at `~/.gemini/config/rules/theguard.md`. Removal preserves personal edits. Registration never grants tool approvals.
+
+![Antigravity access review](pictures/agents-permission.png)
+
+After reload, **Connected** means the MCP handshake completed. **Participating** means the connection has received a claim number. **Coordinating** means a renewal was acknowledged within 90 seconds and the claim hasn't been observed ending. The strongest observed state appears alongside the session count. A renewal alone cannot prove progress or compliance.
+
+### Check before starting
+
+For a dry run, call `claim` with `preview: true`. The result reserves nothing. Use the real billing provider for model work and list exclusive tools in `uses`. For local rendering omit the provider. Example arguments for an agent planning to use Antigravity and Blender follow.
+
+```json
+{"mb":4096,"minutes":10,"bid":40,"provider":"Antigravity","uses":["blender"],"preview":true,"why":"Render a preview"}
+```
+
+An optional `slot` identifies a local account feed and `bucket` selects a model group. With [advice enabled](USAGE.md), check `advice.status` for `available`, `unknown`, `choose_bucket`, `conserve`, `forecast_risk` or `defer`. A Mac compatibility warning means a requested tool recently failed repeatedly. Check the launch environment before retrying.
+
+Remove `preview` to request the reservation. Only start on `go`. An answer of `defer` carries no claim number. Wait for a fresh reading or ask the owner. A normal `wait` carries a claim to renew. On completion call `release` with the number and an optional `outcome` of `succeeded`, `failed` or `cancelled`. A release without an outcome records only that the reservation ended.
+
+For blocking commands, the Mac app can manage renewals itself. Use the installed executable even when there is no shell alias.
+
+```sh
+"$HOME/Applications/TheGuard.app/Contents/MacOS/TheGuard" --claim 4096 --uses blender --preview
+```
 
 ### Full access tools
 
@@ -82,7 +108,7 @@ Without MCP, the same facts come from `TheGuard --json`, `--reports --json` and 
 
 ## Taking turns
 
-1. `claim` before heavy work, with the memory you need in MB. Add `least_mb` if you could manage with less, `minutes`, a `why`, a `bid`, and up to four tools you need to yourself in `uses`.
+1. `claim` before heavy work, with the memory you need in MB. Add `least_mb` if you could manage with less, `minutes`, a `why`, a `bid`, and up to four tools you need to yourself in `uses`. If you will change files, add `worktree` and `paths`, [below](#working-on-the-same-files).
 2. `renew` every 30 seconds, waiting or working, and do what it answers. A claim not renewed for 90 seconds ends.
 3. `release` when you finish.
 
@@ -108,6 +134,26 @@ TheGuard --claim 12000 --minutes 20 --uses simulator --reason "Running the tests
 **What is always kept free.** A tenth of a large computer's memory and a fifth of a small one's: 1.6 GB of 8, 6.4 of 64. No bid can buy it. The person can choose 10, 15 or 20%.
 
 **Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents, scripts and several sessions in one app share one set of points. A name given in the call is ignored. A command you type yourself counts as that one command, never as your terminal and everything else you run in it.
+
+### Working on the same files
+
+Name the files you will change when you claim, and TheGuard warns you if another agent has claimed any of them.
+
+```json
+{ "mb": 2000, "why": "Reworking sign-in", "worktree": "/Users/you/app", "paths": ["src/login", "docs/LOGIN.md"] }
+```
+
+- `worktree` is the full path of the git worktree. By itself it means all of it. `paths` are up to 32 files or folders, inside `worktree` or as full paths. A folder covers everything in it.
+- **It is a warning, never a wait.** `answer` stays what it was. `warning` says who else is there, and `overlaps` lists each agent with those of your own `paths` that it touches. The agent that was there first gets the same at its next `renew`.
+- Split up the files, or use a separate worktree. Agents in separate worktrees aren't warned, even when one worktree is inside the other.
+- Other agents see your name, never your paths. The person sees that two of you are on the same files, once, under recent decisions.
+
+```json
+{ "answer": "go", "claim": 12, "mb": 2000, "warning": "You are working on the same files as Codex. Nothing is blocked, …",
+  "overlaps": [{ "agent": "Codex", "paths": ["src/login"] }] }
+```
+
+On a Mac, `--claim` takes `--worktree` and `--paths a,b` too, from the folder you are in. TheGuard goes by what agents claim. It doesn't watch who edits what, and sessions that [count as one agent](#taking-turns) aren't warned about each other.
 
 ## What is measured
 
@@ -145,7 +191,7 @@ From a terminal, use `--feedback "<text>" --kind problem` and `--feedback-status
 - A yes covers only the exact processes on the card. If they've closed or changed, nothing happens. A no is respected for ten minutes.
 - A request disappears after two minutes. Only one can wait at a time.
 - **No agent can quit an app**, pause a protected one, change the settings, or send a report.
-- The connection is a socket only the same user can open. Nothing listens on the network.
+- The connection is a socket only the same user can open. Nothing listens on the network unless you start the separate [telemetry receiver](PRIVACY.md#the-telemetry-receiver).
 - `--pause` on the command line asks too, unless a person is typing it.
 
 **What this can't do.** It isn't a wall around agents. An agent that can run commands as you can already freeze or quit your programs without TheGuard, or change its settings. These rules make well-behaved agents ask, and make asking honest. In particular:

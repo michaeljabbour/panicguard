@@ -1,4 +1,4 @@
-"""Opt-in local telemetry. No transcript reads, command arguments, paths or response text."""
+"""Opt-in local telemetry. No transcript reads, command arguments, full paths or response text."""
 import hashlib
 import http.client
 import json
@@ -12,6 +12,7 @@ import tempfile
 import time
 
 ROOT = Path.home() / ".theguard-health"
+SHELLS = ("sh", "bash", "zsh", "dash", "fish", "ksh", "tcsh", "csh", "env", "login")
 EVENTS = {
     "SessionStart": "ready", "UserPromptSubmit": "working", "PreToolUse": "tool",
     "PostToolUse": "progress", "PostToolUseFailure": "failure", "PermissionRequest": "approval",
@@ -27,7 +28,7 @@ EVENTS = {
     "thread/tokenUsage/updated": "usage", "serverRequest/resolved": "working",
 }
 SOURCES = ("Claude", "Codex", "Amplifier", "Generic", "Ollama", "llama.cpp")
-METRICS = ("window", "used", "percent", "quota", "tokens", "cached", "cost", "vram",
+METRICS = ("window", "used", "percent", "tokens", "output", "cached", "cost", "vram",
            "bytes", "expiry", "tps", "first_ms", "queue", "requests", "kv", "load_ms")
 
 
@@ -35,7 +36,72 @@ def number(x):
     return type(x) in (int, float) and 0 <= x <= 10**16 and math.isfinite(x)
 
 
-def decode(source, data):
+def folder(data):
+    """The name of the folder a session works in, never where that folder is. None when it isn't given."""
+    space = data.get("workspace")
+    path = (space.get("project_dir") if isinstance(space, dict) else None) or data.get("cwd")
+    if not isinstance(path, str) or not path.strip("/\\ "):
+        return None
+    path = path.rstrip("/\\")
+    # The home folder is named after the person, so it is never written down.
+    if os.path.normcase(path) == os.path.normcase(str(Path.home())):
+        return "Home folder"
+    name = re.split(r"[/\\]", path)[-1]
+    return "".join(c for c in name if c.isprintable())[:48].strip() or None
+
+
+def parent(pid):
+    """(parent's number, names it goes by) for one process, or None. Never its arguments."""
+    try:
+        if sys.platform == "linux":
+            text = Path(f"/proc/{pid}/stat").read_text()
+            name, rest = text[text.index("(") + 1:].rsplit(")", 1)
+            try:
+                path = os.readlink(f"/proc/{pid}/exe")
+            except OSError:
+                path = ""
+            return int(rest.split()[1]), (name, *path.split("/")[-3:])
+        if sys.platform == "darwin":
+            import ctypes
+            lib = ctypes.CDLL("/usr/lib/libproc.dylib")
+            info = ctypes.create_string_buffer(136)  # struct proc_bsdinfo, PROC_PIDTBSDINFO
+            if lib.proc_pidinfo(pid, 3, ctypes.c_uint64(0), info, 136) != 136:
+                return None
+            path = ctypes.create_string_buffer(4096)
+            lib.proc_pidpath(pid, path, 4096)
+            name = info.raw[48:64].split(b"\0")[0].decode(errors="replace")
+            return int.from_bytes(info.raw[16:20], sys.byteorder), (name, *path.value.decode(errors="replace").split("/")[-3:])
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def harness(source, look=parent, start=None):
+    """The process number of the client that ran this hook, so TheGuard can measure it. None when unsure."""
+    pid, first = os.getppid() if start is None else start, None
+    for _ in range(8):
+        found = look(pid) if pid > 1 else None
+        if not found:
+            break
+        up, names = found
+        # The client by its own name, however many shells or launchers are in between.
+        if any(source.lower() in n.lower() for n in names):
+            return pid
+        if first is None and names[0].lstrip("-") not in SHELLS and not names[0].lower().startswith("python"):
+            first = pid
+        pid = up
+    return first
+
+
+def decode(source, data, pid=None):
+    if (source == "Claude" and data.get("rate_limits")) or (
+            source == "Codex" and data.get("method") == "account/rateLimits/updated"):
+        # The app starts this script with -I. Load only the sibling shipped with it.
+        import runpy
+        try:
+            runpy.run_path(str(Path(__file__).with_name("budgets.py")))["ingest"](source, data, ROOT)
+        except (ValueError, TypeError, AttributeError, OSError, sqlite3.Error):
+            pass
     sid = data.get("session_id")
     event = EVENTS.get(data.get("hook_event_name", data.get("event")))
     metrics = {}
@@ -52,7 +118,6 @@ def decode(source, data):
             event = "usage"
             usage = c.get("current_usage") or {}
             metrics = dict(window=c.get("context_window_size"), percent=c.get("used_percentage"),
-                           quota=((data.get("rate_limits") or {}).get("five_hour") or {}).get("used_percentage"),
                            tokens=c.get("total_input_tokens"), cached=usage.get("cache_read_input_tokens"),
                            cost=(data.get("cost") or {}).get("total_cost_usd"))
             if usage:
@@ -83,13 +148,15 @@ def decode(source, data):
         metrics = data
         if source == "Generic":
             event = data.get("event")
+            pid = data.get("pid")
     if isinstance(sid, str) and sid and event in set(EVENTS.values()) | {"heartbeat"}:
-        record(source, sid, event, metrics)
+        record(source, sid, event, metrics, pid=pid, place=folder(data))
 
 
 def reduce_event(row, event, metrics, now):
     if event == "ready":
         row.clear()
+    row.pop("quota", None)
     row["seen"] = now
     row.setdefault("progress", now)
     row.setdefault("state", "unknown")
@@ -102,8 +169,11 @@ def reduce_event(row, event, metrics, now):
         row["compactions"] = row.get("compactions", 0) + 1
         for k in ("percent", "used", "growth"):
             row.pop(k, None)
+    was = row["state"]
     if event not in ("usage", "heartbeat"):
         row["state"] = "working" if event in ("progress", "compact") else event
+    if row["state"] != was or "since" not in row:
+        row["since"] = now
     if event == "tool" or (event == "working" and "started" not in row):
         row["started"] = now
     elif event not in ("usage", "heartbeat", "working"):
@@ -125,7 +195,34 @@ def reduce_event(row, event, metrics, now):
     return row
 
 
-def record(source, sid, event, metrics, model=None):
+def merge(row, event, metrics, add, now):
+    """One session can report through hooks, OpenTelemetry (add is then a dict) or both, and is counted once.
+
+    Hooks see more of the session, so where they report a state or a number it stands. OpenTelemetry reports each
+    request apart, so its numbers are summed here."""
+    sums = row.get("sums", {})
+    if add is None:
+        hooks = row.get("hooks") or event not in ("usage", "heartbeat")
+        told = set() if event == "ready" else set(row.get("told", []))
+        told.update(k for k in METRICS if number(metrics.get(k)))
+    else:
+        hooks, told = row.get("hooks"), set(row.get("told", []))
+        for k, v in add.items():
+            if number(v):
+                sums[k] = sums.get(k, 0) + v
+        metrics = {k: v for k, v in {**metrics, **{k: sums[k] for k in add if k in sums}}.items() if k not in told}
+        if "percent" in told:
+            metrics.pop("used", None)
+        if hooks:
+            event = "usage"
+    row = reduce_event(row, event, metrics, now)
+    for k, v in (("sums", sums), ("told", sorted(told)), ("hooks", hooks)):
+        if v:
+            row[k] = v
+    return row
+
+
+def record(source, sid, event, metrics, model=None, pid=None, add=None, place=None):
     assert source in SOURCES
     ROOT.mkdir(mode=0o700, exist_ok=True)
     key = hashlib.sha256((source + ":" + sid).encode()).hexdigest()[:16]
@@ -137,10 +234,21 @@ def record(source, sid, event, metrics, model=None):
         db.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, seen INTEGER, data TEXT)")
         db.execute("DELETE FROM sessions WHERE seen < ? OR seen > ?", (now - 86400, now + 60))
         old = db.execute("SELECT data FROM sessions WHERE id=?", (key,)).fetchone()
-        row = reduce_event(json.loads(old[0]) if old else {}, event, metrics, now)
+        was = json.loads(old[0]) if old else {}
+        place = place or was.get("folder")
+        row = merge(was, event, metrics, add, now)
         if source == "Ollama" and event == "loaded" and old and json.loads(old[0])["state"] == "unloaded":
             row["reloads"] = row.get("reloads", 0) + 1
         row.update(source=source, id=key)
+        # Only as true as the hook that gave it: a number can be used again after its process ends.
+        # Telemetry never says which process it is, so it leaves the last answer and its time alone.
+        if add is None:
+            row.pop("pid", None)
+            row.pop("pid_seen", None)
+        if type(pid) is int and 1 < pid < 2**31:
+            row.update(pid=pid, pid_seen=now)
+        if place:
+            row["folder"] = place
         if model:
             row["model"] = re.sub("[^a-zA-Z0-9_.:/-]", "", model)[:64]
         db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?)", (key, now, json.dumps(row)))
@@ -157,7 +265,7 @@ def record(source, sid, event, metrics, model=None):
         db.close()
 
 
-def ollama(previous):
+def ollama(previous, report=False):
     conn = http.client.HTTPConnection("127.0.0.1", 11434, timeout=2)
     try:
         conn.request("GET", "/api/ps")
@@ -186,10 +294,12 @@ def ollama(previous):
     for name in previous - loaded:
         record("Ollama", name, "unloaded", {}, name)
     record("Ollama", "runtime", "online" if loaded else "empty", {})
+    if report:
+        print("Updated")
     return loaded
 
 
-def llama():
+def llama(report=False):
     conn = http.client.HTTPConnection("127.0.0.1", 8080, timeout=2)
     fields = {"predicted_tokens_seconds": "tps", "requests_processing": "requests",
               "requests_deferred": "queue", "kv_cache_usage_ratio": "kv"}
@@ -206,6 +316,8 @@ def llama():
                 if key:
                     metrics[key] = float(pair[1]) * (100 if key == "kv" else 1)
         record("llama.cpp", "runtime", "serving" if metrics else "unavailable", metrics)
+        if metrics and report:
+            print("Updated")
     except (OSError, http.client.HTTPException, ValueError):
         record("llama.cpp", "runtime", "unavailable", {})
     finally:
@@ -265,7 +377,7 @@ async def mount(coordinator, config=None):
 
     def write(sid, state, metrics):
         try:
-            record("Amplifier", sid, state, metrics)
+            record("Amplifier", sid, state, metrics, pid=os.getpid())
         except Exception:
             pass
         finally:
@@ -308,9 +420,9 @@ if __name__ == "__main__":
         previous = set()
         while True:
             if source == "Ollama":
-                previous = ollama(previous)
+                previous = ollama(previous, "--check" in sys.argv)
             else:
-                llama()
+                llama("--check" in sys.argv)
             if "--watch" not in sys.argv:
                 break
             time.sleep(15)
@@ -318,7 +430,7 @@ if __name__ == "__main__":
         if source in ("Claude", "Codex") and "--stream" not in sys.argv:
             try:
                 payload = json.load(sys.stdin)
-                decode(source, payload)
+                decode(source, payload, harness(source))
                 if source == "Claude" and "--status-line" in sys.argv:
                     percent = (payload.get("context_window") or {}).get("used_percentage")
                     print(f"Context {percent:.0f}%" if number(percent) else "Context pending")

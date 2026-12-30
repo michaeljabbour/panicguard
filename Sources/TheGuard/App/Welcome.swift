@@ -29,7 +29,7 @@ import TheGuardCore
             store.set(true, forKey: "sessionHooks")
             SessionSetup.shared.apply(true)
         }
-        if choices.share && registerMCP && MCPSetup.available { MCPSetup.shared.run(.register) }
+        if choices.share && registerMCP && MCPSetup.available { MCPSetup.shared.run(.withRule) }
         started = true
         if choices.login != had, !setLogin(choices.login) { choices.login = had; problem = "macOS didn’t allow that. Try System Settings > General > Login Items."; return }
         close()
@@ -97,7 +97,7 @@ struct WelcomeView: View {
                 Toggle("Pause the biggest app if memory runs out", isOn: $model.choices.autoPause)
                 Toggle(model.choices.agents, isOn: $model.choices.share)
                 if MCPSetup.available {
-                    Toggle("Register MCP for bidding in existing agent profiles", isOn: Binding(
+                    Toggle("Register MCP and add an Antigravity rule if present", isOn: Binding(
                         get: { model.choices.share && model.registerMCP }, set: { model.registerMCP = $0 }
                     )).disabled(!model.choices.share)
                 }

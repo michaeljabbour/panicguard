@@ -88,6 +88,31 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [x] Keep portable recovery records when a program cannot resume or a saved record needs review.
 - [x] Reuse Cargo builds and run focused checks for documentation and website pull requests.
 
+## 0.6.1: people running many agents
+
+These are built and waiting to be released. Mac, Windows and Linux have all of them unless noted.
+
+- [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
+- [x] Show context and subscription limits, with reset times, in the menu and on Now.
+- [x] Warn when agents edit the same files, without collecting file contents.
+- [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
+- [x] Find MCP servers running more than once and estimate the memory in extra copies.
+- [x] Tell a struggling provider from one failing session by comparing sessions.
+- [x] Measure build output, caches, logs and worktrees on request, and say what grew.
+- [x] Trace programs and their growth back to the session that started them.
+- [x] Show open ports, their owners and ports held twice.
+- [x] Summarize what happened in a period: turns, waits, errors and, on Mac, leftover helpers.
+- [x] Name the session that changed most before a slowdown.
+- [x] Open Connections from Now, the menu and Settings.
+- [x] Authorize or disconnect individual clients, usage sources and session hooks. Import local quota files and preserve custom profiles.
+- [x] Check for updates from the menu at any time, and see the download's progress.
+- [x] Register Antigravity separately from Gemini CLI and optionally add coordination guidance.
+- [x] Distinguish live connections, participation and recent renewals on Mac.
+- [x] Show subscription windows, freshness, forecasts and history separately from context on Mac.
+- [x] Support quota advice, optional bid reductions, deferral and owner-selected alternatives.
+- [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
+- [x] Separate a released claim from reported success, failure, cancellation and expiration.
+
 ## Release and validation work
 
 - [ ] Verify client reload, approval and competing claims across supported clients.
@@ -97,24 +122,17 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 - [ ] Offer a Homebrew cask.
 - [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
 
-## Exploring for people running many agents
+## Exploring next
 
-| Next question | What works already | What remains |
+| Question | What works already | What remains |
 | --- | --- | --- |
-| Which approval should I handle first? | The overview counts reported approvals. | Build a queue that opens the right session. |
-| Are agents editing the same files? | Work is grouped by process family. | Detect workspace collisions without collecting file contents. |
-| Who is blocking the simulator or GPU? | Agents can reserve declared tools. | Explain contention from work outside those reservations. |
-| Do I need all these MCP servers? | Surviving helpers are visible. | Identify redundant servers and estimate reclaimable memory. |
-| Is the provider struggling? | A session can report retries and throttling. | Correlate failures across sessions using the same provider. |
-| What is filling the disk? | TheGuard bounds its own history. | Track growth in build output, caches, logs and worktrees. |
-| Which agent launched these workers? | Process families show grouped resource use. | Trace growth back to the spawning session. |
-| Why will my server not start? | Local process activity is visible. | Identify port conflicts and the owning process. |
-| What happened overnight? | The console keeps a system record and recent decisions. | Summarize completions, blocked work, errors and leftover helpers. |
-| What triggered the slowdown? | System history and session reports are available separately. | Align session events with the system timeline. |
+| Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
+| Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
+| Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 
 ## Longer-term milestones
 
-**0.6** — Investigate Linux screen-use coverage, Windows notification icons, translations, a VoiceOver review with daily users and usability testing of pause and resume.
+**Before 1.0** — Investigate Linux screen-use coverage, Windows notification icons, translations, a VoiceOver review with daily users and usability testing of pause and resume.
 
 **1.0** — Validate pressure limits against real emergency cases that people choose to share.
 

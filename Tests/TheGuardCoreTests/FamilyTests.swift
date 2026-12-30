@@ -130,6 +130,11 @@ final class TurnToolTests: XCTestCase {
         _ = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":1e300,"bid":"all","claim":-4,"agent":"Claude","uses":["a","b","c","d","e"],"why":"\#(String(repeating: "x", count: 900))"}}}"#)
         let q = try XCTUnwrap(fake.asked.last); XCTAssertNil(q.mb); XCTAssertNil(q.bid); XCTAssertNil(q.claim); XCTAssertEqual(q.uses?.count, 4); XCTAssertEqual(q.reason.count, 300); XCTAssertFalse(AgentServer.json(q).contains("Claude"))
     }
+    func testFilesAreWorkedOutBesideTheAgent() throws {
+        _ = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":100,"worktree":"/nowhere/app","paths":["src/a.swift",4]}}}"#); let q = try XCTUnwrap(fake.asked.last); XCTAssertEqual(q.files, [WorkFile(root: "", path: "/nowhere/app/src/a.swift")])
+        _ = try ask(#"{"id":1,"method":"tools/call","params":{"name":"claim","arguments":{"mb":100}}}"#); XCTAssertNil(fake.asked.last?.files)
+        var r = TurnReply("go", "Go.", claim: 1); r.missed(0); XCTAssertNil(r.warning); r.missed(2); XCTAssertEqual(r.warning?.hasPrefix("2 of your paths couldn't be checked."), true); XCTAssertEqual(try JSONDecoder().decode(TurnReply.self, from: Data(AgentServer.json(r).utf8)), r)
+    }
 }
 
 final class DeskTests: XCTestCase {

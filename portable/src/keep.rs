@@ -4,10 +4,11 @@ use crate::{now, rubric::Rubric, state::Settings, state_file, today};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap}, fs, io::{Read, Write}, path::{Path, PathBuf}, time::SystemTime};
 
-/// 100 MB in all. The oldest goes first.
+/// 110 MB in all. The oldest goes first.
 pub const RECORD: (&str, u64) = ("record", 60 << 20);
 pub const CRASHES: (&str, u64) = ("crashes", 20 << 20);
 pub const TURNS: (&str, u64) = ("turns", 15 << 20);
+pub const SESSIONS: (&str, u64) = ("sessions", 10 << 20);
 pub const LOGS: (&str, u64) = ("logs", 5 << 20);
 const PIECE: u64 = 1 << 20;      // a day's file is continued in another when it gets this big, so there is always something old to drop
 
@@ -40,7 +41,7 @@ impl Keep {
     /// For reading only, beside a guard that is writing. It judges nothing and changes nothing.
     pub fn peek(folder: PathBuf) -> Keep { Keep { folder, seals: BTreeMap::new(), seen: HashMap::new(), begun: true, deep: 0, peek: true } }
     pub fn open(folder: PathBuf) -> Keep {
-        for d in [RECORD, CRASHES, TURNS, LOGS] { fs::create_dir_all(folder.join(d.0)).ok(); }
+        for d in [RECORD, CRASHES, TURNS, SESSIONS, LOGS] { fs::create_dir_all(folder.join(d.0)).ok(); }
         let raw = fs::read(folder.join("seals.json")).ok(); let seals: Option<BTreeMap<String, Seal>> = raw.and_then(|b| serde_json::from_slice(&b).ok());
         // No seals and no files is a first run. No seals beside a rubric means someone took them away.
         let begun = seals.is_some() || !folder.join("rubric.json").exists() && !folder.join("settings.json").exists();
@@ -84,7 +85,7 @@ impl Keep {
         let mut v = vec![]; if !self.begun { v.push("seals.json".into()) }
         // Sealed but never written means the power went before the first write, and one that was being taken away is simply gone. That's nobody's doing.
         let all: Vec<String> = self.seals.keys().cloned().collect(); for f in all { let s = self.seals[&f]; let new = s.len == u64::MAX || s.len == 0 || s.going; if !self.fits(&f) { if new && !self.path(&f).exists() { self.seals.remove(&f); } else { v.push(f) } } }
-        if now().saturating_sub(self.deep) >= 60 || self.deep == 0 { self.deep = now(); for d in [RECORD, TURNS] { v.extend(self.files(d.0).into_iter().filter(|f| !self.seals.contains_key(f))) } }
+        if now().saturating_sub(self.deep) >= 60 || self.deep == 0 { self.deep = now(); for d in [RECORD, TURNS, SESSIONS] { v.extend(self.files(d.0).into_iter().filter(|f| !self.seals.contains_key(f))) } }
         v
     }
     /// Take these as they are now, because the person said so.
@@ -185,7 +186,7 @@ pub fn crash(k: &mut Keep, from: &Path, name: &str) {
         let d = at("full"); let mut k = Keep::open(d); let day = |n: u64| 1_700_000_000 + n * 86_400; let text = "x".repeat(99) + "\n";
         for n in 0..12 { for _ in 0..10 { assert!(k.line(("record", 5_000), day(n), &text)); } }
         let f = k.files("record"); let size: u64 = f.iter().map(|x| fs::metadata(k.path(x)).unwrap().len()).sum(); assert!(size <= 5_000, "{size}"); assert!(f.last().unwrap().contains(&date(day(11))) && !f.iter().any(|x| x.contains(&date(day(3))))); assert!(k.changed().is_empty(), "making room isn't an outside change");
-        assert!(RECORD.1 + CRASHES.1 + TURNS.1 + LOGS.1 <= 100 << 20);
+        assert!(RECORD.1 + CRASHES.1 + TURNS.1 + SESSIONS.1 + LOGS.1 <= 110 << 20);
     }
     #[test] fn dates() { assert_eq!(&date(1_700_000_000)[..8], "2023-11-"); assert_eq!(date(1_709_208_000), "2024-02-29"); assert!(built_in().signals.len() == 8); }
 }
