@@ -6,30 +6,35 @@ A developer starts a build, leaves two agents running and joins a call. The Mac 
 
 ## From the menu to the console
 
-![Mac menu with live access expanded and AI pressure beside the application list](../site/access.png)
+![Large menu with an agent that needs approval, the apps, context, subscription limits and sessions](../site/access.png)
 
-*Mac 0.5.1 with sample data. The two active apps are separate from the keyboard permission below them.*
+*Mac 0.6.1 with sample data.*
+
+Every surface keeps one order: **who needs you**, then **how much pressure there is** on the computer, the context and the subscription, then **what is running**, then **what happened before**.
 
 | Question | Start here | What to look for |
 | --- | --- | --- |
-| Who can see or hear me right now? | Mac menu → System access | The count covers distinct apps with detected live access. Expand it for the source and time. Permission alone does not establish current use. |
-| Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. Click the heat reading to see the thermal state. |
-| Which clients have connected to TheGuard? | Agents → Connections | Compare each profile with the sessions currently reporting that client name. |
-| Is an agent waiting for me? | Menu → Agents → Sessions | Check the latest reported approval, retry or progress time. |
+| Is an agent waiting for me? | The icon, then the first rows of the menu | A speech bubble counts agents that wait. Each has a row with the reason and how long. On Mac a click brings its window forward. |
+| Can I start a long job now? | Menu → Context and subscription | The bar shows what is used and the mark shows how much of the limit's time has gone. A bar past its mark runs out early. |
+| Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. **Agents → Workload** traces programs to the session that started them. |
+| Who can see or hear me right now? | The icon's eye, then the last row of the menu | The count covers distinct apps with detected live access. Permission alone does not establish current use. |
 | Can I start another build? | Agents → Turns | Check memory reservations and the queue for a shared tool. |
-| What happened while I was away? | Console → Now | Scrub back through readings and compare the apps running at that moment. |
+| Which clients have connected to TheGuard? | Agents → Setup | Compare each profile with the sessions currently reporting that client name. |
+| What happened while I was away? | Console → History | Turns finished, time spent waiting for you, failures, and the session that changed most before a slowdown. |
+
+### The icon
+
+It answers two questions without a click: does an agent need me, and is anyone watching? Each has its own sign and count, so neither number can be mistaken for the other. When nobody waits and a limit or context passes 90%, that shows instead. In an emergency the icon stands alone.
 
 ### Small and Large on Mac
 
-Small keeps system access and the four Mac readings above the five highest-ranked apps. Paused apps stay first. **Show more** expands the list. Grouped lists scroll without hiding a category permanently.
+Small shows the fullest context and the limit that runs out first, above the highest-ranked apps. Paused apps stay first. **Show more** expands the list. Grouped lists scroll without hiding a category permanently.
 
-Choose **Large** to keep the app list in view while inspecting AI pressure. Read down the flyout for measured use, reported session context, resource claims and live MCP sessions. A missing report leaves context unknown. An app holding memory can use almost no CPU.
+Large is one layout, not Small with a column attached. It keeps the app list in view beside every context, limit and session. A missing report leaves context unknown. An app holding memory can use almost no CPU.
 
-| Small | Large with AI pressure |
+| Small | Large |
 | --- | --- |
-| ![Short menu with five apps and the Large control](pictures/menu-small.png) | ![Expanded menu with app usage, an approval, a possible stall, claims and live connections](pictures/menu-large.png) |
-
-**Connections** opens the [client list](AGENTS.md#check-connections-on-mac). **Agents** opens the activity overview. These previews use sample data.
+| ![Small menu with agents that need you, one context, one limit and the top apps](pictures/menu-small.png) | ![Large menu with every limit and session beside the apps](pictures/menu-large.png) |
 
 ## Designed for AI Maximalists
 
