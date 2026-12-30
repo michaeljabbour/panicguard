@@ -59,7 +59,9 @@ fn reply(a: &Answer, pid: u32, line: &[u8], mut out: impl Write) { if let Ok(q) 
     pub fn listen(a: Answer) -> std::io::Result<()> {
         let e = || std::io::Error::other("this account couldn't be read"); let (n, s) = (wide(&name().ok_or_else(e)?), sid().ok_or_else(e)?);
         let mut sd: PSECURITY_DESCRIPTOR = null_mut(); if unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(wide(&format!("D:P(A;;GA;;;{s})")).as_ptr(), SDDL_REVISION_1, &mut sd, null_mut()) } == 0 { return Err(std::io::Error::last_os_error()) }      // this person, and nobody else
-        let mut next = make(&n, sd, true)?; let sd = sd as usize;      // kept for as long as the program runs. "First" fails if someone else already has the name
+        // "First" fails if someone else already has the name. After an update that is the old program, which keeps it until it has ended.
+        let end = Instant::now() + Duration::from_secs(5); let mut next = loop { match make(&n, sd, true) { Ok(f) => break f, Err(e) if Instant::now() >= end => return Err(e), Err(_) => thread::sleep(Duration::from_millis(50)) } };
+        let sd = sd as usize;      // kept for as long as the program runs
         thread::Builder::new().name("line".into()).spawn(move || loop {
             let ok = unsafe { ConnectNamedPipe(next.as_raw_handle().cast(), null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
             let new = loop { match make(&n, sd as PSECURITY_DESCRIPTOR, false) { Ok(f) => break f, Err(_) => thread::sleep(Duration::from_millis(200)) } }; let mut c = std::mem::replace(&mut next, new); if !ok { continue }

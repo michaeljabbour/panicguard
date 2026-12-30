@@ -19,6 +19,7 @@ impl Stage {
     /// The first one ends, and another takes its place.
     fn replaced(&mut self) -> bool { let c = self.first.as_mut().unwrap(); (0..150).any(|_| { sleep(Duration::from_millis(100)); c.try_wait().unwrap().is_some() }) && self.answers() }
     fn is_new(&self) -> bool { fs::read(self.exe()).unwrap().ends_with(NEW) }
+    fn log(&self) -> String { fs::read_to_string(self.d.join("keep/logs/log.txt")).unwrap_or_default() }
     fn leftovers(&self) -> usize { self.d.join("app").read_dir().unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().starts_with(".theguard")).count() }
 }
 /// The second guard isn't this test's child, so it is found by its file.
@@ -38,7 +39,7 @@ fn download(d: &Path, files: &[&str]) -> (String, Vec<u8>) {
 #[cfg(target_arch = "x86_64")] #[test] fn an_update_replaces_the_program_and_starts_it() {
     let mut s = Stage::new("whole"); let scripts = ["scripts/connect-agents.py", "integrations/health.py"]; for f in scripts { let f = s.d.join("app").join(f); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(f, "old").unwrap() }
     let (name, data) = download(&s.d, &scripts); s.offer(&name, &data, &sum(&data)); s.start(); assert!(!s.is_new());
-    assert_eq!(s.ask(json!({"call": "update", "version": "99.0.0"}))["ok"], true); assert!(s.replaced(), "the new one should answer"); assert!(s.is_new());
+    assert_eq!(s.ask(json!({"call": "update", "version": "99.0.0"}))["ok"], true); assert!(s.replaced(), "the new one should answer. First ended: {:?}, new in place: {}, its log: {}", s.first.as_mut().unwrap().try_wait(), s.is_new(), s.log()); assert!(s.is_new());
     if cfg!(target_os = "linux") { for f in scripts { assert!((0..50).any(|_| { sleep(Duration::from_millis(100)); fs::read_to_string(s.d.join("app").join(f)).unwrap() == "new" }), "{f} came with it") } assert!((0..50).any(|_| { sleep(Duration::from_millis(100)); s.leftovers() == 0 })) }
 }
 #[test] fn a_download_that_isnt_what_was_published_changes_nothing() {
