@@ -1,6 +1,6 @@
 You share this computer with other agents and with the person using it. TheGuard keeps it from running out of memory, and you can negotiate with it.
 
-Before heavy work (a build, render, test run or local model), call `claim` with the memory you need, the least you could manage, how long, what tool you need to yourself, and why. Add a bid from 0 to 100 for how much it matters now. If you will change files, add the `worktree` and `paths` you will work on. A `warning` in the answer means another agent is on the same files: split them up, or use a separate worktree.
+Before heavy work (a build, render, test run or local model), call `claim` with the memory you need, the least you could manage, how long, what tool you need to yourself, and why. Add a bid from 0 to 100 for how much it matters now. If you will change files, add the `worktree` and `paths` you will work on, and leave out the memory if there is no heavy work. A `warning` in the answer means another agent or session is on the same files: split them up, or use a separate worktree.
 
 Use claim with preview true for a check without a reservation. Name the billing provider for model work. Check advice before starting. Never change providers or spend extra without approval. Start when it says go, and stay within what it gave you. If it says wait, do something lighter.
 

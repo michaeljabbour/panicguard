@@ -48,6 +48,27 @@ impl App {
     let r = on(json!(d.join("app")), json!(["src/new.rs"])); assert_eq!(r["overlaps"][0]["paths"], json!(["src/new.rs"]), "{r}"); assert!(r["overlaps"][0]["agent"].as_str().unwrap().starts_with(&name)); assert!(r["warning"].as_str().unwrap().contains(&name));
     let r = on(json!(d.join("fix")), json!(["src/new.rs"])); assert!(r["warning"].is_null() && r["overlaps"].is_null(), "another worktree: {r}"); let r = on(Value::Null, json!(["src"])); assert!(r["warning"].as_str().unwrap().contains("couldn't be checked"), "{r}");
 }
+/// This test is one agent. Each connection it opens is a session of its own.
+#[test] fn two_sessions_of_one_agent_hear_about_each_other() {
+    let d = folder("sessions"); std::fs::create_dir_all(d.join("app/.git")).unwrap(); let _g = guard(&d); let (mut a, mut b) = (Agent::new(&d), Agent::new(&d)); let on = |p: &str| json!({"worktree": d.join("app"), "paths": [p], "why": "Editing"});
+    let (ok, r) = a.call("claim", on("src")); assert!(ok); assert_eq!((&r["answer"], &r["mb"], &r["warning"]), (&json!("go"), &Value::Null, &Value::Null), "files alone need no memory: {r}"); assert!(a.call("claim", on("src/a.rs")).1["warning"].is_null(), "its own session");
+    let (_, w) = b.call("claim", on("src/b.rs")); assert!(w["warning"].as_str().unwrap().contains("(another session)"), "{w}"); let (_, r) = a.call("renew", json!({"claim": r["claim"]})); assert_eq!((&r["answer"], &r["overlaps"][0]["paths"]), (&json!("go"), &json!(["src"])), "{r}");
+    let (_, s) = b.call("mac_status", json!({"limit": 1})); assert_eq!(s["agents"]["turns"], json!([]), "nothing is reserved: {s}"); assert!(!b.call("claim", json!({"paths": ["nowhere"], "why": "x"})).0); assert_eq!(b.call("release", json!({"claim": w["claim"]})).1["answer"], "released");
+}
+fn does(code: u32) -> Vec<String> { if cfg!(windows) { vec!["cmd".into(), "/c".into(), format!("exit {code}")] } else { vec!["sh".into(), "-c".into(), format!("exit {code}")] } }
+fn under(d: &Path, claim: &[&str], command: &[String]) -> Command { let mut c = tg(d, claim); c.arg("--").args(command).stdout(Stdio::null()); c }
+fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"]).output().unwrap().stdout).unwrap()["turns"].clone() }
+#[test] fn a_command_runs_under_a_claim() {
+    let d = folder("run"); assert_eq!(under(&d, &["--claim", "50"], &does(3)).status().unwrap().code(), Some(3), "nobody is taking turns, so it just runs"); let _g = guard(&d); for n in [0, 3] { assert_eq!(under(&d, &["--claim", "50", "--reason", "A test"], &does(n)).status().unwrap().code(), Some(n as i32)) }
+    assert_eq!(under(&d, &["--claim", "90000000"], &does(0)).status().unwrap().code(), Some(75), "more than there is, so nothing was started"); assert_eq!(under(&d, &["--claim", "50"], &["no-such-program".into()]).status().unwrap().code(), Some(127)); assert_eq!(turns(&d), json!([]), "every claim was given back");
+    // It waits for whoever has the tool, and starts when they're done.
+    let mut a = Agent::new(&d); let id = a.call("claim", json!({"mb": 50, "uses": ["simulator"], "why": "First"})).1["claim"].clone(); let mut w = Kid(under(&d, &["--claim", "50", "--uses", "simulator"], &does(4)).spawn().unwrap()); ms(1500); assert!(w.0.try_wait().unwrap().is_none(), "it waits"); assert_eq!(turns(&d).as_array().unwrap().len(), 2);
+    a.call("release", json!({"claim": id})); assert_eq!(w.0.wait().unwrap().code(), Some(4)); assert_eq!(turns(&d), json!([]));
+}
+#[cfg(unix)] #[test] fn ending_a_run_ends_its_command_and_its_claim() {
+    let d = folder("term"); let _g = guard(&d); let mark = d.join("began"); let sh = format!("trap 'echo ended > {0}; exit 143' TERM; echo > {0}; while :; do sleep 0.1; done", mark.display()); let mut w = Kid(under(&d, &["--claim", "50"], &["sh".into(), "-c".into(), sh]).spawn().unwrap());
+    for _ in 0..100 { if mark.exists() { break } ms(100) } ms(300); assert_eq!(turns(&d).as_array().unwrap().len(), 1); unsafe { libc::kill(w.0.id() as i32, libc::SIGTERM); } assert_eq!(w.0.wait().unwrap().code(), Some(143)); assert_eq!(std::fs::read_to_string(&mark).unwrap(), "ended\n"); assert_eq!(turns(&d), json!([]));
+}
 #[test] fn an_agent_pauses_and_the_person_undoes_it() {
     let d = folder("pause"); set(&d, json!({"agentsPause": "tell"})); let app = App::new(&d, "idle"); let other = App::new(&d, "mine"); let _g = guard(&d); let mut a = Agent::new(&d); let q = |n: &str| json!({"app": n, "reason": "A build needs room"});
     // Both were started by this test, so they'd count as its own work. That needs nobody's leave.
@@ -61,7 +82,8 @@ impl App {
     let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());
     std::fs::write(&f, "2200").unwrap(); ms(2500); let (_, r) = a.call("claim", json!({"mb": 10, "why": "Another"})); assert_eq!(r["answer"], "wait", "nothing new starts: {r}"); assert!(r["message"].as_str().unwrap().contains("Memory is short")); let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!((&r["answer"], &r["mb"]), (&json!("use_less"), &json!(200)), "{r}"); assert!(app.moves(), "asked before it's held");
-    std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
+    // A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
+    std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); std::fs::read_to_string(d.join("paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
     std::fs::write(&f, "9000").unwrap(); assert!((0..40).any(|_| { ms(500); app.moves() }), "it carries on when there's room"); drop(g);
 }
 #[test] fn a_guard_that_was_killed_leaves_nothing_stuck() {

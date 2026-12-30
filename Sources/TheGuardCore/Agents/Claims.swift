@@ -5,9 +5,9 @@ import Foundation
 
 /// What an agent asks for. Everything here is its own word, so none of it is used to judge it.
 public struct ClaimAsk: Equatable, Sendable {
-    public var mb, leastMB: Int, minutes: Double, uses: [String], bid: Int, why: String, files: [WorkFile]
-    public init(mb: Int, leastMB: Int? = nil, minutes: Double = 10, uses: [String] = [], bid: Int = 0, why: String = "", files: [WorkFile] = []) {
-        self.files = files.prefix(WorkFile.most).filter(\.sound)
+    public var mb, leastMB: Int, minutes: Double, uses: [String], bid: Int, why: String, files: [WorkFile], session: Int32      // session: which of an agent's connections asks, or 0 when that isn't known
+    public init(mb: Int, leastMB: Int? = nil, minutes: Double = 10, uses: [String] = [], bid: Int = 0, why: String = "", files: [WorkFile] = [], session: Int32 = 0) {
+        self.files = files.prefix(WorkFile.most).filter(\.sound); self.session = session
         self.mb = min(4_000_000, max(1, mb)); self.leastMB = min(self.mb, max(1, leastMB ?? mb)); self.minutes = min(720, max(0.5, minutes.isFinite ? minutes : 10))
         self.uses = Array(Set(uses.prefix(4).map { Words.pathless(Words.clean($0, 40)).lowercased() }.filter { !$0.isEmpty })).sorted(); self.bid = min(100, max(0, bid)); self.why = Words.clean(why)
     }
@@ -56,18 +56,25 @@ public final class Agents {
     public static let renewWithin = 90, pointsAnHour = 100
     static let noise = 256, heavy = 512, answerWithin = 10       // MB, MB, seconds
 
+    /// Where a claim is working. `met` is whose overlap is written down.
+    struct At { var session: Int32 = 0, files: [WorkFile] = [], met: Set<Other> = [] }
+    struct Other: Hashable { var agent: UInt64, session: Int32 }
+    /// A claim on files alone. It holds no memory, waits for nobody and is never judged.
+    final class Mark { let id: UInt32; var renewed: Int, at: At; init(_ id: UInt32, _ at: At, _ now: Int) { self.id = id; self.at = at; renewed = now } }
+    static let marks = 20
     final class Turn {
-        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false, files: [(shown: String, key: String)] = [], met: Set<UInt64> = []      // met: whose overlap is written down
+        var c: Claim, wanted: Int, raw: Int, why: String, running = false, ends = 0, renewed: Int, price = 0, about = 0, behind: UInt32?, told: (mb: Int, by: Int)?, before = 0, cut = 0, covers = false, stopped = false, at = At()
         init(_ c: Claim, raw: Int, why: String, now: Int) { self.c = c; wanted = c.mb; self.raw = raw; self.why = why; renewed = now }
     }
     struct Hold { var by: By, since: Int, what: String? = nil, mb = 0, frozen = false }
     final class Party {
-        var id: AgentID, family: Family?, turns: [Turn] = [], hold: Hold?, findings: [Finding] = [], seen: Measured = [:], minute: Measured?, says: String?
+        var id: AgentID, family: Family?, turns: [Turn] = [], marks: [Mark] = [], hold: Hold?, findings: [Finding] = [], seen: Measured = [:], minute: Measured?, says: String?
         var before: [UInt64: UInt64] = [:], base: Int?, ended = Int.min / 2, paid: [(at: Int, points: Int)] = []
         /// Points paid in the hour before now, a sliding hour as on Windows and Linux, so none of it carries over a reset.
         func spent(_ now: Int) -> Int { paid.filter { now - $0.at < 3_600 }.reduce(0) { $0 + $1.points } }
         var noes: [(at: Int, key: String, mb: Int)] = [], repeats: [Int] = [], made: [Int] = [], undone: [Int] = [], excused: [String: Int] = [:], emergencies: [Int] = [], asked: Int?
         init(_ a: AgentID) { id = a }
+        var places: [At] { turns.map(\.at) + marks.map(\.at) }
         var run: [Turn] { turns.filter(\.running) }
         var claimed: Int { run.reduce(0) { $0 + $1.c.mb } }
         /// Memory it uses beyond what it had anyway, and how much of that no claim covers.
@@ -129,22 +136,34 @@ public final class Agents {
         func alike(_ mb: Int) -> Bool { abs(mb - q.mb) * 4 <= max(mb, q.mb) }
         // Asking for the same again isn't a new claim. It is answered, and counted.
         if p.noes.contains(where: { $0.key == key && alike($0.mb) && now - $0.at < 600 }) { p.repeats.append(now) }
-        if let t = p.turns.first(where: { !$0.running && $0.c.uses == q.uses && alike($0.c.mb) }) { t.raw = q.bid; t.renewed = now; t.why = q.why.isEmpty ? t.why : q.why; works(t, p, on: q.files); judge(p, now); turns(now); return reply(t, p, now) }
+        // Two sessions on files of their own keep a claim each, so each can be warned about the other.
+        let same = p.turns.filter { !$0.running && $0.c.uses == q.uses && alike($0.c.mb) }
+        if let t = same.first(where: { $0.at.session == q.session }) ?? same.first(where: { q.files.isEmpty && $0.at.files.isEmpty }) { t.raw = q.bid; t.renewed = now; t.why = q.why.isEmpty ? t.why : q.why; t.at.files = q.files; t.at = met(t.at, p); judge(p, now); turns(now); return reply(t, p, now) }
         guard p.turns.count < 20 else { p.noes.append((now, key, q.mb)); return TurnReply("wait", "You have twenty claims already. Release one first.") }
         next += 1; p.made.append(now)
-        let t = Turn(Claim(id: next, mb: q.mb, leastMB: q.leastMB, secs: Int(q.minutes * 60), bid: 0, asked: now, uses: q.uses), raw: q.bid, why: q.why, now: now)
+        let t = Turn(Claim(id: next, mb: q.mb, leastMB: q.leastMB, secs: Int(q.minutes * 60), bid: 0, asked: now, uses: q.uses), raw: q.bid, why: q.why, now: now); t.at = At(session: q.session, files: q.files)
         judge(p, now)
         // Already past a limit? Then this claim has to cover what it is using, and takes the place of the old ones.
         if p.findings.contains(where: { ["over", "unclaimed", "loose"].contains($0.signal) && $0.step >= .less && $0.measured != nil }) || p.hold?.by == .room { t.covers = true; p.turns.removeAll { $0.running || $0.covers } }
-        p.turns.append(t); turns(now); judge(p, now); works(t, p, on: q.files); let r = reply(t, p, now)
+        p.turns.append(t); turns(now); judge(p, now); if p.turns.contains(where: { $0 === t }) { t.at = met(t.at, p) }; let r = reply(t, p, now)
         if r.answer != "go" { p.noes.append((now, key, q.mb)); p.noes.removeAll { now - $0.at > 600 } } else { p.noes.removeAll { $0.key == key } }
         dirty = true; return r
+    }
+
+    /// Files alone need no turn, so the answer is always go.
+    public func mark(_ a: AgentID, _ files: [WorkFile], session: Int32 = 0, now: Int) -> TurnReply {
+        guard sharing else { return Self.off }
+        last = max(last, now); let p = party(a), files = files.prefix(WorkFile.most).filter(\.sound)
+        if let m = p.marks.first(where: { $0.at.session == session && $0.at.files == files }) { m.renewed = now; return reply(m, p) }
+        if p.marks.count >= Self.marks { p.marks.removeFirst() }; next += 1        // the oldest makes room
+        let m = Mark(next, At(session: session, files: files), now); p.marks.append(m); m.at = met(m.at, p); dirty = true; return reply(m, p)
     }
 
     public func renew(_ a: AgentID, _ id: UInt32, why: String = "", now: Int) -> TurnReply {
         guard sharing else { return Self.off }
         last = max(last, now); let p = party(a); if !why.isEmpty { p.says = Words.clean(why) }
         if p.hold?.by == .signal("late") { p.hold = nil; deeds.append(.letGo(p.id.id)) }       // it is answering again
+        if let m = p.marks.first(where: { $0.id == id }) { m.renewed = now; return reply(m, p) }
         guard let t = p.turns.first(where: { $0.c.id == id }) else { return TurnReply("stop", "That claim has ended. Claim again before you carry on.", claim: id) }
         t.renewed = now; if !t.running { turns(now); judge(p, now) }
         return reply(t, p, now)
@@ -152,6 +171,7 @@ public final class Agents {
     public func release(_ a: AgentID, _ id: UInt32, now: Int, outcome: String? = nil) -> TurnReply {
         guard sharing else { return Self.off }
         last = max(last, now); let p = party(a)
+        if let i = p.marks.firstIndex(where: { $0.id == id }) { p.marks.remove(at: i); dirty = true; return TurnReply("released", "Thank you.", claim: id) }
         guard let i = p.turns.firstIndex(where: { $0.c.id == id }) else {
             return TurnReply("none", "That claim has ended or belongs to someone else.")
         }
@@ -178,21 +198,32 @@ public final class Agents {
 
     // MARK: the same files
 
-    private func works(_ t: Turn, _ p: Party, on files: [WorkFile]) {
-        guard p.turns.contains(where: { $0 === t }) else { return }; t.files = files.map { ($0.shown, $0.key) }
-        for (q, _) in shared(t, p) where t.met.insert(q.id.id).inserted { decide("\(p.id.name) and \(q.id.name) are working on the same files.") }
+    /// Writes down who else is on the same files, once.
+    private func met(_ was: At, _ p: Party) -> At {
+        var at = was
+        for (o, name, _) in shared(at, p) where at.met.insert(o).inserted { decide(o.agent == p.id.id ? "Two sessions of \(p.id.name) are working on the same files." : "\(p.id.name) and \(name) are working on the same files.") }
+        return at
     }
     /// Everyone else whose claims, waiting or running, name a file this one does, with this one's own words for it.
-    private func shared(_ t: Turn, _ p: Party) -> [(Party, [String])] {
-        guard !t.files.isEmpty else { return [] }
-        return parties.values.filter { $0 !== p }.sorted { $0.id.name < $1.id.name }.compactMap { q in
-            let theirs = q.turns.flatMap(\.files), mine = t.files.filter { m in theirs.contains { $0.key.hasPrefix(m.key) || m.key.hasPrefix($0.key) } }
-            return mine.isEmpty ? nil : (q, mine.map(\.shown))
+    /// Another session of the same agent counts too, when it's known that both are sessions.
+    private func shared(_ at: At, _ p: Party) -> [(Other, String, [String])] {
+        guard !at.files.isEmpty else { return [] }
+        var all = parties.values.filter { $0 !== p }.sorted { $0.id.name < $1.id.name }.map { (Other(agent: $0.id.id, session: 0), $0.id.name, $0.places.flatMap(\.files)) }
+        let own = at.session == 0 ? [:] : Dictionary(grouping: p.places.filter { $0.session != 0 && $0.session != at.session }, by: \.session)
+        all += own.sorted { $0.key < $1.key }.map { (Other(agent: p.id.id, session: $0.key), "\(p.id.name) (another session)", $0.value.flatMap(\.files)) }
+        return all.compactMap { o, name, files in
+            let theirs = files.map(\.key), mine = at.files.filter { m in let k = m.key; return theirs.contains { $0.hasPrefix(k) || k.hasPrefix($0) } }
+            return mine.isEmpty ? nil : (o, name, mine.map(\.shown))
         }
     }
-    private func reply(_ t: Turn, _ p: Party, _ now: Int) -> TurnReply {
-        var r = verdict(t, p, now); let o = r.claim == nil ? [] : shared(t, p).map { Overlap(agent: $0.0.id.name, paths: $0.1) }; guard !o.isEmpty else { return r }
-        r.overlaps = o; r.warning = "You are working on the same files as \(o.map(\.agent).joined(separator: " and ")). Nothing is blocked, but your changes could collide. Split up the files, or use a separate worktree."; return r
+    private func reply(_ t: Turn, _ p: Party, _ now: Int) -> TurnReply { warned(verdict(t, p, now), t.at, p) }
+    private func reply(_ m: Mark, _ p: Party) -> TurnReply {
+        var r = TurnReply("go", "Your files are noted, and no memory is set aside. Claim memory before heavy work.", claim: m.id); r.renew_within_seconds = Self.renewWithin; return warned(r, m.at, p)
+    }
+    private func warned(_ was: TurnReply, _ at: At, _ p: Party) -> TurnReply {
+        var r = was; let o = r.claim == nil ? [] : shared(at, p).map { Overlap(agent: $0.1, paths: $0.2) }; guard !o.isEmpty else { return r }
+        var names: [String] = []; for x in o where !names.contains(x.agent) { names.append(x.agent) }
+        r.overlaps = o; r.warning = "You are working on the same files as \(names.joined(separator: " and ")). Nothing is blocked, but your changes could collide. Split up the files, or use a separate worktree."; return r
     }
     private func verdict(_ t: Turn, _ p: Party, _ now: Int) -> TurnReply {
         var r = TurnReply("wait", "", claim: t.c.id)
@@ -272,7 +303,7 @@ public final class Agents {
     public func tick(_ now: Int, _ families: [UInt64: Family], _ w: World) {
         guard sharing else { return }
         // If the computer stalled, that is nobody's lateness.
-        let gap = now - last; if last > 0, gap > 30 { for p in parties.values { for t in p.turns { t.renewed += gap; t.ends += gap; t.c.asked += gap; if let d = t.told { t.told = (d.mb, d.by + gap) } }; if let a = p.asked { p.asked = a + gap } } }
+        let gap = now - last; if last > 0, gap > 30 { for p in parties.values { for m in p.marks { m.renewed += gap }; for t in p.turns { t.renewed += gap; t.ends += gap; t.c.asked += gap; if let d = t.told { t.told = (d.mb, d.by + gap) } }; if let a = p.asked { p.asked = a + gap } } }
         let since = last > 0 ? min(30, max(0, gap)) : 0
         for p in parties.values where p.hold != nil && p.hold?.by != .signal("late") { for t in p.run { t.renewed = now; t.ends += since } }        // work on hold isn't late
         last = max(last, now); let today = DayLog.name(date()); if today != day { day = today; worst = worst.filter { $0.value.live }; small = 0 }
@@ -286,6 +317,7 @@ public final class Agents {
         for p in parties.values { for t in p.turns where (p.hold == nil || p.hold?.by == .signal("late") || !t.running) && now - t.renewed >= Self.renewWithin {
             p.turns.removeAll { $0 === t }; if t.running { decide("\(p.id.name) didn't renew for \(Self.renewWithin) seconds, so its claim ended."); over(p, now) }
         } }
+        for p in parties.values { p.marks.removeAll { now - $0.renewed >= Self.renewWithin } }        // files alone hold nothing back, so they end quietly
         if w.short { giveWay(now) } else { shrink(now); for p in parties.values { p.asked = nil } }
         turns(now); keepMinutes(now); dirty = true
     }
@@ -512,8 +544,8 @@ public final class Agents {
             a.behind = t.behind.flatMap(find)?.0.id.name; a.tools = t.c.uses; a.first = t.c.first; a.mayBid = !neverBid.contains(p.id.name); a.load = p.family?.load; return a
         } }.sorted { a, b in let o: [AgentTurn.State] = [.running, .held, .waiting], x = o.firstIndex(of: a.state)!, y = o.firstIndex(of: b.state)!; return x != y ? x < y : a.startsIn != b.startsIn ? a.startsIn < b.startsIn : a.id < b.id }
         var pairs: [String: SharedFiles] = [:]
-        for p in parties.values { for t in p.turns { for (q, paths) in shared(t, p) {
-            let who = [p.id.name, q.id.name].sorted(), k = who.joined(separator: "\0"); pairs[k] = SharedFiles(agents: who, paths: Array(Set((pairs[k]?.paths ?? []) + paths)).sorted())
+        for p in parties.values { for at in p.places { for (_, name, paths) in shared(at, p) {
+            let who = [p.id.name, name].sorted(), k = who.joined(separator: "\0"); pairs[k] = SharedFiles(agents: who, paths: Array(Set((pairs[k]?.paths ?? []) + paths)).sorted())
         } } }
         s.overlaps = pairs.values.sorted { $0.id < $1.id }
         // What the person has already judged makes room for what they haven't.

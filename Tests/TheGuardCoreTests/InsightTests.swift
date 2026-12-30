@@ -51,6 +51,16 @@ final class InsightTests: XCTestCase {
         XCTAssertEqual(SessionStory.summary(s, helpers: 1, crashes: 0), "1 session worked and finished 2 turns. 1 reported failures or retries. 1 helper is still running after its agent closed.")
         XCTAssertEqual(SessionStory.summary([], helpers: 0, crashes: 0), "No agent session reported in this time.")
     }
+    func testWhetherALimitStoppedTheWork() {
+        let end = t + 1800
+        let m = (0..<60).map { i -> SessionMoment in
+            let at = t + i * 60, short = at < end ? LimitNote(s: "Claude", m: 300, u: min(100, 80 + i * 2), r: end + i % 3) : LimitNote(s: "Claude", m: 300, u: 3, r: end + 18_000)
+            return SessionMoment(t: at, x: [SessionNote(i: "a", s: "Claude", e: (11..<29).contains(i) ? "limited" : "tool"), SessionNote(i: "b", s: "Codex", e: "limited")], l: i % 2 == 1 ? nil : [LimitNote(s: "Claude", m: 10_080, u: 40 + i / 10, r: t + 400_000), short])
+        }
+        let c = LimitStory.all(m), clock = { "+\(($0 - self.t) / 60)" }; XCTAssertEqual(c.count, 2); XCTAssertEqual(c[0].full, t + 600); XCTAssertEqual(c[0].held, 1, "a Codex session isn't held up by Claude's limit"); XCTAssertEqual(c[0].title, "Claude · 5-hour limit")
+        XCTAssertEqual(c[0].words(now: t + 3600, clock: clock), "Used up by +10. Started again at +30. 1 session was rate limited meanwhile."); XCTAssertTrue(c[0].words(now: t + 700, clock: clock).contains("Starts again at"))
+        XCTAssertEqual(c[1].minutes, 10_080); XCTAssertEqual(c[1].words(now: t, clock: clock), "Highest recorded use was 45%."); XCTAssertTrue(SessionStory.summary(SessionStory.all(m), limits: c, helpers: 0, crashes: 0).contains("The Claude 5-hour limit was used up."))
+    }
     func testACalmReadingEndsASlowdownAndAMissingOneDoesNot() {
         func n(_ v: [(Int, Int)]) -> Int { Slowdown.find(v.map { Sample(t: t + $0.0, m: $0.1, p: 1, s: 0, c: 20, g: 0, h: 0, u: nil) }, []).count }
         XCTAssertEqual(n([(0, 95), (60, 10), (120, 95)]), 0); XCTAssertEqual(n([(0, 95), (120, 95)]), 1)
@@ -110,5 +120,14 @@ extension InsightTests {
         try (home + "/work/site-a/.git\n").write(toFile: home + "/work/site/.git/worktrees/a/gitdir", atomically: true, encoding: .utf8); try "gitdir: \(home)/work/site/.git/worktrees/a\n".write(toFile: home + "/work/site-a/.git", atomically: true, encoding: .utf8)
         XCTAssertEqual(DiskPlaces.list(home: home, folders: [home + "/work/site/src", home, "/"]).map(\.name), ["Tool caches", "site · node_modules", "site-a · worktree of site"], "the home folder itself is never taken for a project")
         XCTAssertEqual(DiskPlaces.trees(home + "/work/site-a", fm), [home + "/work/site-a"])
+    }
+}
+
+extension InsightTests {
+    func testOnlyWhatCanSlowAgentsIsMarked() {
+        let calm = Conditions(power: .plugged, saving: false, virtualMachine: false, processors: .init(8, of: 8), diskMB: .init(200_000, of: 500_000), proxy: false); XCTAssertFalse(calm.rows.contains { $0.matters || !$0.why.isEmpty })
+        let bad = Conditions(power: .battery, saving: true, virtualMachine: true, processors: .init(2, of: 8), diskMB: .init(3_000, of: 500_000), proxy: true).rows; XCTAssertTrue(bad.allSatisfy { $0.matters && !$0.why.isEmpty }); XCTAssertEqual(bad[1].is, "2 of 8")
+        XCTAssertTrue(Conditions(power: .unknown, saving: nil, virtualMachine: nil, processors: nil, diskMB: nil, proxy: nil).rows.allSatisfy { $0.is == "Unknown" && !$0.matters }, "not knowing is said, and isn't a no")
+        let here = Conditions.look().rows; XCTAssertEqual(here.count, 5); XCTAssertNotEqual(here.first { $0.name == "Free disk space" }?.is, "Unknown"); XCTAssertFalse(here.contains { $0.is.contains("://") })
     }
 }

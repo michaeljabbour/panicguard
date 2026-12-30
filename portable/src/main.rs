@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod claims; mod desk; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates;
+mod claims; mod desk; mod door; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates; mod voice;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use state::{AppView, Level, Readings};
@@ -357,12 +357,12 @@ fn tools() -> Value {
         tool("mac_status", "Memory, processor, who is using the camera or microphone, the busiest apps, and what other agents have claimed, with red/amber/green. Works on every system despite the name. Check this before starting heavy work such as builds, renders or local models.", json!({"limit": {"type": "integer", "minimum": 1, "maximum": 50}}), json!([]), true),
         tool("mac_reports", "Recent app and system crash reports.", json!({"days": {"type": "integer", "minimum": 1, "maximum": 30}}), json!([]), true),
         tool("mac_history", "Readings over time from the local record. m, c, g are percent of memory, processor and graphics; a is the biggest apps in MB.", json!({"hours": {"type": "number", "minimum": 0.1, "maximum": 72}}), json!([]), true),
-        tool("claim", "Ask for room before heavy work. Answers go, wait or too_big. Start only on go, stay within the mb it gives you, and call renew every 30 seconds. After wait, keep calling renew: it says go when it's your turn.", json!({
+        tool("claim", "Ask for room before heavy work, or say which files you are changing. Answers go, wait or too_big. Start only on go, stay within the mb it gives you, and call renew every 30 seconds. After wait, keep calling renew: it says go when it's your turn.", json!({
             "provider":{"type":"string","enum":["Codex","Claude","Gemini","Copilot","Antigravity"]},"slot":{"type":"string","enum":["default","personal","work"]},"bucket":{"type":"string"},"preview":{"type":"boolean"},
-            "mb": {"type": "integer", "minimum": 1, "description": "Memory you need, in MB."}, "least_mb": {"type": "integer", "minimum": 1, "description": "The least you could manage."}, "minutes": {"type": "integer", "minimum": 1, "maximum": 240, "description": "About how long."},
+            "mb": {"type": "integer", "minimum": 1, "description": "Memory you need, in MB. Leave it out only to name files without heavy work."}, "least_mb": {"type": "integer", "minimum": 1, "description": "The least you could manage."}, "minutes": {"type": "integer", "minimum": 1, "maximum": 240, "description": "About how long."},
             "uses": {"type": "array", "items": {"type": "string"}, "maxItems": 4, "description": "Tools you need to yourself, by plain name, such as simulator."}, "bid": {"type": "integer", "minimum": 0, "maximum": 100, "description": "How much it matters now. You have 100 points an hour, and the winner pays the best bid left waiting."},
             "why": {"type": "string", "description": "One short sentence, without paths or file names. The person and other agents see it."},
-            "worktree": {"type": "string", "description": "The full path of the git worktree you are changing files in. By itself it means all of it."}, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": files::MOST, "description": "Files or folders you will change, inside `worktree` or as full paths. Another agent on the same ones is a warning, never a wait. Other agents don't see them."}}), json!(["mb", "why"]), false),
+            "worktree": {"type": "string", "description": "The full path of the git worktree you are changing files in. By itself it means all of it."}, "paths": {"type": "array", "items": {"type": "string"}, "maxItems": files::MOST, "description": "Files or folders you will change, inside `worktree` or as full paths. Another agent or session on the same ones is a warning, never a wait. Other agents don't see them."}}), json!(["why"]), false),
         tool("renew", "Say you're still working or waiting, every 30 seconds. Answers go, wait, use_less or stop: do what it says. A claim not renewed for 90 seconds ends.", id.clone(), json!(["claim"]), false),
         tool("release", "Give the room back when you finish.", end, json!(["claim"]), false),
         tool("pause_app", "Freeze an app the person isn't using, if your work needs its memory. The person is told at once, or asked first if they prefer, which can take two minutes. Its connections may drop while it's paused.", app.clone(), json!(["app", "reason"]), false),
@@ -434,9 +434,8 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
             "send_feedback" | "feedback_status" => { let r = about_us(if name == "send_feedback" { json!({"call": name, "kind": a["kind"], "text": a["text"]}) } else { json!({"call": name}) }); let bad = r["ok"] != true; say(r, bad) }
             "claim" | "renew" | "release" => {
                 let mut q = json!({"call": name}); for k in ["mb", "least_mb", "minutes", "uses", "bid", "why", "claim", "provider", "slot", "bucket", "preview", "outcome"] { if let Some(v) = a.get(k) { q[k] = v.clone() } }
-                let (named, missed) = if name == "claim" { files::find(a) } else { (Value::Null, 0) }; q["files"] = named;
-                let mut r = match line::send(&q, 10) { None => json!({"answer": "none", "status": "not_running", "message": NOT_RUNNING}), Some(Value::Null) => json!({"answer": "none", "status": "no_answer", "message": "TheGuard didn't answer. Try again in a few seconds."}), Some(r) => r }; let bad = r["answer"] == "none";
-                if missed > 0 && r["claim"].is_number() { r["warning"] = json!(r["warning"].as_str().map(|w| format!("{w} ")).unwrap_or_default() + &files::missed(missed)) } say(r, bad)
+                let (named, missed) = if name == "claim" { files::find(a) } else { (Value::Null, 0) }; q["files"] = named; q["session"] = json!(true);      // this process lives as long as the session does
+                let r = run::noted(run::turn(&q), missed); let bad = r["answer"] == "none"; say(r, bad)
             }
             _ => return Some(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32602, "message": "No such tool."}})),
         } },
@@ -455,6 +454,7 @@ fn answer(line: &str, resources: bool) -> Option<Value> {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     #[cfg(windows)] if a.is_empty() && opened() { return }
+    if let Some(code) = run::cli(&a) { std::process::exit(code) }
     let after = |f: &str| a.iter().position(|x| x == f).and_then(|i| a.get(i + 1));
     if let Some(k) = after("--window") { // one window, started by the guard
         let at = after("--at").and_then(|s| s.split(',').map(|x| x.parse().ok()).collect::<Option<Vec<i32>>>()).and_then(|v| v.try_into().ok()); let w = ui::wire::which(k, after("--page").map_or("", |s| s)); let start = after("--page").cloned().unwrap_or_default();
@@ -487,8 +487,9 @@ fn main() {
     }
     else if a.iter().any(|x| x == "--export") { for s in record::export(after("--export").and_then(|h| h.parse().ok()).unwrap_or(24.0), a.iter().any(|x| x == "--with-names")) { if let Ok(l) = serde_json::to_string(&s) { println!("{l}") } } }
     else if a.iter().any(|x| x == "--reports") { println!("{:#}", json!(reports::recent(7))) }
+    else if a.iter().any(|x| x == "--check") { check::print(a.iter().any(|x| x == "--json")) }
     else if a.iter().any(|x| x == "--json") { println!("{:#}", snapshot(12)) }
-    else if a.iter().any(|x| x == "--help") { println!("TheGuard\n  (nothing)       what is using this computer\n  --guard         stay in the tray: watch, warn, and pause in an emergency\n  --status        one reading in plain words, the same as nothing\n  --export 24     the last 24 hours as raw data, app names removed. --with-names keeps them\n  --reports       this week's crash reports\n  --json          the same for programs\n  --pause <app>   freeze an app\n  --resume <app>  let it carry on\n  --feedback \"<text>\" --kind problem|idea|question\n                  write about TheGuard itself. You read it, and send it on GitHub or don't\n  --feedback-status  what came of it. Add --json for programs\n  --mcp           speak Model Context Protocol, for AI agents\n  --drill         check that every alarm still rings, on real programs\n  --forget        delete everything TheGuard has kept, before removing it") }
+    else if a.iter().any(|x| x == "--help") { println!("TheGuard\n  (nothing)       what is using this computer\n  --guard         stay in the tray: watch, warn, and pause in an emergency\n  --status        one reading in plain words, the same as nothing\n  --export 24     the last 24 hours as raw data, app names removed. --with-names keeps them\n  --reports       this week's crash reports\n  --check         what about this computer can slow agents, such as battery power, limits and low disk space\n  --json          the same for programs\n  --pause <app>   freeze an app\n  --resume <app>  let it carry on\n  --feedback \"<text>\" --kind problem|idea|question\n                  write about TheGuard itself. You read it, and send it on GitHub or don't\n  --feedback-status  what came of it. Add --json for programs\n  --claim <mb> --reason \"<text>\" -- <command>\n                  wait for room, run the command, and give the room back. Add --least, --minutes, --bid, --uses,\n                  or --worktree and --paths to hear if someone else is on the same files\n  --renew <claim>, --release <claim>, --turns\n                  the same by hand, and who is working now\n  --mcp           speak Model Context Protocol, for AI agents\n  --drill         check that every alarm still rings, on real programs\n  --forget        delete everything TheGuard has kept, before removing it") }
     else {
         let s = snapshot(8); println!("{}. Memory {}%, processor {}%.\n", s["summary"].as_str().unwrap_or(""), s["memory_percent"], s["cpu_percent"]);
         for x in s["privacy"].as_array().into_iter().flatten() { println!("  {} is using your {}{}", x["app"].as_str().unwrap_or(""), x["uses"].as_str().unwrap_or(""), if x["ai"] == true { " (AI app)" } else { "" }) }
@@ -514,5 +515,7 @@ fn main() {
 }
 mod health;
 mod budgets;
+mod check;
 mod insight;
+mod run;
 mod sessions;

@@ -54,6 +54,11 @@ final class CapacityTests: XCTestCase {
         XCTAssertNil(preview.claim)
         XCTAssertNotNil(preview.compatibility)
         XCTAssertEqual(preview.advice?.status, "defer")
+        var files = Line.Request(verb: "claim"); files.files = [WorkFile(root: "/r", path: "src")]; files.preview = true
+        let look = try XCTUnwrap(desk.answer(files, caller, now: now).turn)
+        XCTAssertEqual(look.answer, "preview", "files alone need no memory, in a preview too")
+        XCTAssertNil(look.claim)
+        XCTAssertEqual(agents.renew(caller.agent, 1, now: now).answer == "go", false, "and nothing was claimed")
         q.preview = false; desk.adjustBids = true
         XCTAssertEqual(desk.answer(q, caller, now: now).status, "defer")
         XCTAssertTrue(agents.notes(for: 13).isEmpty)

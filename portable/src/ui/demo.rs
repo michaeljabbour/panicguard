@@ -97,13 +97,14 @@ impl Act for Demo {
         let note = |i: &str, s: &str, e: &str| Note { i: i.into(), s: s.into(), e: e.into(), q: 8, f: Some(match i { "317ef19c02aa4d10" => "theguard", "523c1c77b0e94f31" => "site", _ => "notes" }.into()), ..Default::default() }; let half = from + (to - from) / 2;
         (from / 60..=to / 60).map(|m| m * 60).map(|t| { let k = t.saturating_sub(from) * 1000 / (to - from).max(1);
             let mut x = vec![Note { k: Some(400_000 + k * 1700), u: Some(60_000 + k * 90), w: Some(200_000), c: Some(30 + k * 45 / 1000), mb: Some(700 + k * 5), ..note("317ef19c02aa4d10", "Claude", "tool") }, Note { q: 540, u: Some(48_000), mb: Some(1300), o: 1, ..note("523c1c77b0e94f31", "Codex", "approval") }];
-            if t >= half { x.push(Note { k: Some(90_000), mb: Some(1300), o: 1, ..note("9be0215d6c3f8a44", "Codex", "working") }) } Moment { t, x } }).collect()
+            if t >= half { x.push(Note { k: Some(90_000), mb: Some(1300), o: 1, ..note("9be0215d6c3f8a44", "Codex", "working") }) } let mark = |s: &str, m, u, r| crate::sessions::Mark { s: s.into(), m, u, r: Some(r) }; let last = to - 7200; let l = vec![if t < last { mark("Claude", 300, (20 + (18_000 - (last - t) % 18_000) / 150).min(if t > last - 18_000 { 100 } else { 60 }), t + (last - t - 1) % 18_000 + 1) } else { mark("Claude", 300, 64, last + 18_000) }, mark("Claude", 10_080, 20 + k * 18 / 1000, to + 259_200)]; Moment { t, x, l } }).collect()
     }
     fn allowances(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); [("Claude", 300, 36, 8040), ("Claude", 10_080, 62, 259_200), ("Codex", 10_080, 78, 345_600)].iter().map(|(p, m, left, r)| serde_json::json!({"provider": p, "slot": "default", "bucket": p.to_lowercase(), "minutes": m, "remaining": left, "reset": t + r, "seen": t - 8, "history": []})).collect() }
     fn reported(&self) -> Vec<serde_json::Value> { let t = self.view().time.max(when()); vec![
         serde_json::json!({"id": "317ef1", "source": "Claude", "folder": "theguard", "state": "approval", "progress": t - 340, "since": t - 340, "seen": t - 8, "percent": 81, "used": 130_000, "window": 200_000}),
         serde_json::json!({"id": "523c1c", "source": "Codex", "folder": "site", "used": 48_000, "window": 272_000, "state": "tool", "progress": t - 40, "seen": t - 30, "started": t - 660}),
-        serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4})] }
+        serde_json::json!({"id": "263cc2", "source": "Amplifier", "folder": "notes", "state": "retry", "progress": t - 100, "seen": t - 12, "failures": 4, "pid": 523})] }
+    fn reveal(&self, pid: u32, _: u64, folder: Option<&str>) -> bool { self.note(format!("reveal {pid} {}", folder.unwrap_or("-"))); pid == 523 }
     fn made_up(&self) -> Option<(crate::insight::Work, crate::insight::Disk)> {
         use crate::insight::{Disk, Place, Port, Server, Shared, Tree, Work}; let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>(); let place = |n: &str, k: &str, mb, was: Option<u64>| Place { name: n.into(), kind: k.into(), mb, was, since: was.map(|_| when() - 90_000) };
         Some((Work { trees: vec![Tree { pid: 812, name: "theguard \u{b7} Claude".into(), own: 640, kinds: vec![("rustc".into(), 8, 3900), ("node".into(), 3, 420)], grew: Some(1800) }, Tree { pid: 990, name: "site \u{b7} Codex".into(), own: 380, kinds: vec![("node".into(), 5, 1200)], grew: Some(40) }],
@@ -117,6 +118,7 @@ impl Act for Demo {
     fn answer(&self, id: u64, seq: u64, what: &str) { let n = { let mut l = self.notes.lock().unwrap(); l.iter().position(|n| n.id == id && n.seq == seq).map(|i| l.remove(i)) }; if let Some(n) = n { self.note(format!("{} {what}", n.key)); } }
     fn earlier(&self) -> Vec<(u64, String)> { self.said.lock().unwrap().clone() }
     fn hear(&self, w: &str) { self.note(format!("hear {w}")); }
+    fn check_usage(&self, p: &str, keep: bool) { self.note(format!("usage {p} {keep}")); }
     fn feedback(&self) -> Arc<Shown> { self.shown.lock().unwrap().clone() }
     fn report(&self, a: Ask) -> Done { if let Ask::Decline(c) = &a { let mut s = self.shown.lock().unwrap(); Arc::make_mut(&mut s).book.decline(c, when()) } self.note(match a { Ask::Look(_) => return Done { ok: true, message: String::new() }, Ask::Send(n) => format!("send {}", feedback::address(&n)), a => format!("{a:?}") }) }
     fn helpers(&self) -> Vec<&'static str> { vec!["Claude Code", "Codex"] }

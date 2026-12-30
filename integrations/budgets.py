@@ -169,13 +169,29 @@ def ingest(source, payload, root=ROOT, slot="default"):
     return len(rows)
 
 
+def places():
+    home = Path.home()
+    yield from (home/".local/bin", home/".antigravity/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
+    if sys.platform != "darwin":
+        # Opened at login, a program sees less of PATH than a terminal does.
+        yield from (Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
+        yield from (home/".npm-global/bin", home/".volta/bin", home/".bun/bin")
+        yield from sorted(home.glob(".nvm/versions/node/*/bin"), key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def executable(name):
-    for base in (Path.home()/".local/bin", Path.home()/".antigravity/bin",
-                 Path("/opt/homebrew/bin"), Path("/usr/local/bin")):
-        file = base / name
-        if file.is_file() and os.access(file, os.X_OK):
-            return str(file)
+    names = [name + ".exe", name + ".cmd"] if os.name == "nt" else [name]
+    for base in places():
+        for file in (base / n for n in names):
+            if file.is_file() and os.access(file, os.X_OK):
+                return str(file)
     raise FileNotFoundError(name)
+
+
+def beside(program):
+    # A client installed with Node needs the node that sits next to it.
+    return dict(os.environ, GH_PROMPT_DISABLED="1",
+                PATH=os.pathsep.join((str(Path(program).parent), os.environ.get("PATH", os.defpath))))
 
 
 def codex():
@@ -183,7 +199,8 @@ def codex():
     import queue
     import threading
     replies = queue.Queue(4)
-    with subprocess.Popen([executable("codex"), "app-server", "--listen", "stdio://"],
+    program = executable("codex")
+    with subprocess.Popen([program, "app-server", "--listen", "stdio://"], env=beside(program),
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, cwd=Path.home()) as child:
         def read():
@@ -214,7 +231,7 @@ def codex():
 
         try:
             threading.Thread(target=read, daemon=True).start()
-            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.1"), capabilities={})))
+            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.2"), capabilities={})))
             send(dict(method="initialized"))
             return send(dict(id=2, method="account/rateLimits/read"))
         finally:
@@ -239,7 +256,7 @@ def fetch(source):
             raise ValueError("account")
         args[-1] = args[-1].replace("{owner}", login) + datetime.now(timezone.utc).strftime("?year=%Y&month=%m")
     raw = subprocess.check_output(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL,
-                                  stderr=subprocess.DEVNULL, env=dict(os.environ, GH_PROMPT_DISABLED="1"))
+                                  stderr=subprocess.DEVNULL, env=beside(args[0]))
     return json.loads(raw) if len(raw) <= MAX else {}
 
 

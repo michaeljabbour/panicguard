@@ -115,7 +115,10 @@ def decode(source, data, pid=None):
     elif source == "Claude":
         c = data.get("context_window") or {}
         if c:
-            event = "usage"
+            # The status line says nothing about what happened, whatever it calls itself. Newer clients also send
+            # the window's size with their hooks, and there the event is what counts.
+            if data.get("hook_event_name") not in EVENTS:
+                event = "usage"
             usage = c.get("current_usage") or {}
             metrics = dict(window=c.get("context_window_size"), percent=c.get("used_percentage"),
                            tokens=c.get("total_input_tokens"), cached=usage.get("cache_read_input_tokens"),

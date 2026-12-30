@@ -120,10 +120,26 @@ public final class Families: @unchecked Sendable {
     /// The app macOS holds responsible for a process. It needs no permission, but isn't in a header, so it's allowed to be missing.
     private static let responsible: (@convention(c) (Int32) -> Int32)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_get_pid_responsible_for_pid").map { unsafeBitCast($0, to: (@convention(c) (Int32) -> Int32).self) }
 
+    /// What the kernel checked a program's signature to be when it started. It still knows once the file is gone.
+    struct Seal: Equatable, Sendable { var id: String, team: String? }
+    // Not in a header either. Without it, nobody is taken for us by this.
+    private static let codeSigning: (@convention(c) (Int32, UInt32, UnsafeMutableRawPointer?, Int) -> Int32)? = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "csops").map { unsafeBitCast($0, to: (@convention(c) (Int32, UInt32, UnsafeMutableRawPointer?, Int) -> Int32).self) }
+    static func seal(_ pid: Int32) -> Seal? {
+        func text(_ what: UInt32) -> String? {
+            var b = [UInt8](repeating: 0, count: 1024); guard let f = codeSigning, f(pid, what, &b, b.count) == 0 else { return nil }
+            let s = String(decoding: b.dropFirst(8).prefix { $0 != 0 }, as: UTF8.self); return s.isEmpty ? nil : s       // a kind and a length come first
+        }
+        return text(11 /* CS_OPS_IDENTITY */).map { Seal(id: $0, team: text(14 /* CS_OPS_TEAMID */)) }
+    }
+    private static let mySeal = seal(getpid())
+    /// After an update, agents that were already connected still run the copy it replaced, and macOS no longer says where that was.
+    /// Only asked when there is no path: a program signed as this one, by whoever signed this one, is its line to us.
+    var ours: (Int32) -> Bool = { pid in mySeal != nil && short(pid)?.pbsi_uid == getuid() && seal(pid) == mySeal }
+
     private func look(_ pid: Int32, _ u: Unique) -> Kin? {
         guard let b = Self.short(pid) else { return nil }
         let path: String
-        if let p = paths[u.id], p.0 == u.version { path = p.1 } else if let p = Processes.path(pid) { path = p; paths[u.id] = (u.version, p) } else { return nil }       // the version changes when it becomes another program
+        if let p = paths[u.id], p.0 == u.version { path = p.1 } else if let p = Processes.path(pid) ?? (ours(pid) ? Self.me : nil) { path = p; paths[u.id] = (u.version, p) } else { return nil }       // the version changes when it becomes another program
         return Kin(pid: pid, ppid: Int32(b.pbsi_ppid), id: u.id, parent: u.parent, start: Processes.startTime(pid), uid: b.pbsi_uid, path: path)
     }
 

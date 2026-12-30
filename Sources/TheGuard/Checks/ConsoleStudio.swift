@@ -41,11 +41,13 @@ import TheGuardCore
         }
         m.sessions = stride(from: 0.0, through: long, by: 60).map { s in
             let x = s / long, t = Int(from.timeIntervalSince1970 + s)
+            let end = Int(now.timeIntervalSince1970) - 7200, left = t < end ? (end - t - 1) % 18_000 + 1 : end + 18_000 - t
             return SessionMoment(t: t, x: [SessionNote(i: "317ef19c02aa4d10", s: "Claude", e: "tool", q: 8, k: 400_000 + Int(x * 1_700_000), u: 60_000 + Int(x * 90_000), w: 200_000, c: 30 + Int(x * 45), mb: 700 + Int(x * 5000), f: "theguard"),
-                SessionNote(i: "523c1c77b0e94f31", s: "Codex", e: x > 0.6 && x < 0.85 ? "approval" : "tool", q: 540, u: 48_000, mb: 1300, o: 1, f: "site"), SessionNote(i: "9be0215d6c3f8a44", s: "Codex", e: "working", q: 4, k: 90_000, mb: 1300, o: 1, f: "notes")])
+                SessionNote(i: "523c1c77b0e94f31", s: "Codex", e: x > 0.6 && x < 0.85 ? "approval" : "tool", q: 540, u: 48_000, mb: 1300, o: 1, f: "site"), SessionNote(i: "9be0215d6c3f8a44", s: "Codex", e: "working", q: 4, k: 90_000, mb: 1300, o: 1, f: "notes")],
+                l: [LimitNote(s: "Claude", m: 300, u: t < end ? min(t > end - 18_000 ? 100 : 60, 20 + (18_000 - left) / 150) : 64, r: t + left), LimitNote(s: "Claude", m: 10_080, u: 20 + Int(x * 18), r: Int(now.timeIntervalSince1970) + 259_200)])
         }
         m.range = from...now; m.points = Moment.thin(v, from: from, to: now, n: 480); m.named = v; m.marks = m.crashes(m.reports); m.loaded = true
-        m.stories = SessionStory.all(m.sessions); m.slowdowns = Slowdown.find(v, m.sessions); return m
+        m.stories = SessionStory.all(m.sessions); m.limits = LimitStory.all(m.sessions); m.slowdowns = Slowdown.find(v, m.sessions); return m
     }
     /// Every tab, the past, and every section, in all four finishes, and the harder cases in two. No settings are saved.
     static func snapshots(to dir: URL) {

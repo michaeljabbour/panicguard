@@ -13,7 +13,7 @@ from pathlib import Path
 SITE = Path(__file__).resolve().parent.parent / "site"
 FILES = "https://github.com/michaeljabbour/theguard/releases/download/"
 SYSTEMS = {
-    "Mac": ("TheGuard-{version}.dmg", "Needs macOS 14 or later. Open it and drag TheGuard to Applications."),
+    "Mac": ("TheGuard-{version}.dmg", "Needs macOS 14 or later. Open it and drag TheGuard to Applications. With Homebrew: <code>brew install --cask michaeljabbour/tap/theguard</code>"),
     "Windows": ("theguard-{version}-windows-x64.exe", "For 64-bit Windows. Open it, and it sits in the tray."),
     "Linux": ("theguard-{version}-linux-x64.tar.gz", "For 64-bit PCs with tray icons. Unpack it and run <code>./theguard --guard</code>. On GNOME, add the AppIndicator extension."),
 }
@@ -23,8 +23,8 @@ def fill(page, release):
     version = str(release.get("tag_name", "")).removeprefix("v")
     if release.get("draft") or release.get("prerelease") or not re.fullmatch(r"\d+\.\d+\.\d+", version):
         return page, []
-    if tuple(map(int, version.split("."))) >= (0, 6, 1):
-        page = page.replace("data-preview>0.6.1 preview", "data-preview>0.6.1 release")
+    if tuple(map(int, version.split("."))) >= (0, 6, 2):
+        page = page.replace("data-preview>0.6.2 preview", "data-preview>0.6.2 release")
     given = []
     files = {a["name"]: a["browser_download_url"] for a in release.get("assets", []) if a["browser_download_url"].startswith(FILES)}
     for name, (template, note) in SYSTEMS.items():

@@ -94,7 +94,7 @@ The [0.5.0 release](https://github.com/michaeljabbour/theguard/releases/tag/v0.5
 
 Mac, Windows and Linux have all of these unless noted. Windows builds from source while signing is pending.
 
-- [x] Put who needs you first in the menu, in the console and on the icon. On Mac a click brings the session's window forward.
+- [x] Put who needs you first in the menu, in the console and on the icon.
 - [x] Show context and subscription limits, with reset times, in the menu and on Now.
 - [x] Warn when agents edit the same files, without collecting file contents.
 - [x] Explain who is using the simulator, an emulator or the GPU without having reserved it.
@@ -115,21 +115,28 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Classify repeated Mac startup failures and explain Blender Metal crashes.
 - [x] Separate a released claim from reported success, failure, cancellation and expiration.
 
+## 0.6.2: fewer missed moments
+
+- [x] Read the reports of Claude Code 2.1.345 and later, so approvals, failures and finished turns show again.
+- [x] Keep connected agents working while TheGuard updates.
+- [x] Keep subscription limits in the history, and say when one was used up and how many sessions it held up.
+- [x] Open the waiting session's window with a click on Mac, Windows and Linux, where the desktop allows it.
+- [x] Say emergencies in short sentences, one thing at a time.
+- [x] Make touched strings on Mac sound like a harp, nylon or steel.
+- [x] Let agents claim files without memory, and warn two sessions of one app on the same files.
+- [x] Run a command under a claim on Windows and Linux, as on Mac.
+- [x] Update the Linux agent scripts along with the program.
+- [x] Check limits by themselves on Windows and Linux when allowed, with the same bid forecasts as on Mac.
+- [x] Check a computer on request for what slows agents down, without identifying it.
+
 ## Release and validation work
 
-- [ ] Verify client reload, approval and competing claims across supported clients.
+- [x] Verify reload, approval and competing claims in Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Copilot CLI. `scripts/check-clients.py` repeats this on Linux with the real clients and a stand-in for the model.
+- [ ] Verify the same in Cursor, Antigravity and Amplifier, and on Mac and Windows.
 - [ ] Test the full update and restart from a prior installation on every supported platform.
 - [ ] Complete Windows signing before offering a Windows binary on the homepage.
-- [ ] Offer a Homebrew cask.
+- [x] Offer a Homebrew cask, from [a tap of its own](https://github.com/michaeljabbour/homebrew-tap).
 - [ ] Gather opt-in reports from a wider range of computers, especially machines with 8 GB of memory.
-
-## Exploring next
-
-| Question | What works already | What remains |
-| --- | --- | --- |
-| Can Windows and Linux ask providers by themselves? | They show limits that scripts collected. | Add the Mac's opt-in automatic checks and forecasts for bids. |
-| Can I open the waiting session on Windows and Linux? | A click opens Agents. | Bring the right window forward. |
-| Was my limit the reason work stopped last night? | Limits show for now. | Keep them in the history. |
 
 ## Longer-term milestones
 

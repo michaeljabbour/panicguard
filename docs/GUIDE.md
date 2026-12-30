@@ -2,13 +2,13 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide covers version 0.6.1. [Check the roadmap](ROADMAP.md) to see what is included.
+This guide covers version 0.6.2. [Check the roadmap](ROADMAP.md) to see what is included.
 
 ## Connecting agents
 
 Open **Connections** from Now, the menu or Settings. Choose an app on the left to [share resources](AGENTS.md#connect). Choose a source on the right for [usage](USAGE.md) or [session activity](HEALTH.md). Review the permissions and confirm. Each connection has its own **Manage** button.
 
-Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup.
+Repeated launch failures appear on Now, in the Large menu and under **Agents → Sessions**. Quota advice and the reserve are under **Bidding and quota advice** in Setup. On Windows and Linux they are in **Settings → Subscriptions**, with the limit checks.
 
 ## The menu
 
@@ -16,7 +16,7 @@ Click the icon in the menu bar, or press Control Option Command G.
 
 The icon carries two signs. A speech bubble with a number counts agents that wait for you: an approval, repeated failures, or no progress for ten minutes. An eye with a number counts apps using your microphone, camera, screen or location now. When nobody waits and a limit or a context passes 90%, that shows instead. In an emergency the icon stands alone. On Windows and Linux the icon gets a full dot for agents and a ring for apps, and pointing at it says both in words.
 
-- **Who needs you** comes first. Each agent that waits for you has a row. On Mac, a click brings its terminal or app forward if it can be found, and opens Agents if not. On Windows and Linux it opens Agents.
+- **Who needs you** comes first. Each agent that waits for you has a row. A click brings its terminal, editor or app forward if it can be found, and opens Agents if not. GNOME and KDE on Wayland don't let programs do that, so there it always opens Agents.
 - **Memory, CPU, GPU.** Click one to rank the apps by it.
 - **Context and subscription.** The session with the fullest context, and the limit that runs out first with the time it resets. The small mark on a limit shows how much of its time has passed, so a bar beyond the mark is being used faster than it lasts. [Session reporting](HEALTH.md) says which clients report them.
 - **Small and Large**, on Mac. Large puts context, every limit and the sessions beside the app list. TheGuard remembers your choice under **Settings → General → Menu size**. On narrow screens the menu stays small.
@@ -59,7 +59,7 @@ Open it from the menu, or right-click the icon.
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
   - **Turns**: who claimed memory or a tool. You can put one first, ask it to use less, or hold it.
-  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
+  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, what fills the disk, and what about this computer can slow agents. [How each is found](HEALTH.md#workload).
 
     ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
 
@@ -85,9 +85,9 @@ Choose **Report an issue or suggest an idea** to open the form beside the menu, 
 
 ## Sound and voice
 
-On Mac, turn on **Lines sound when you touch them** in Settings → Sound and movement. Drag across a few lines to try it. Thick lines play lower notes. Sweeping quickly softens overlapping notes. The Volume slider also controls these strings.
+On Mac, turn on **Lines sound when you touch them** in Settings → Sound and movement. Drag across a few lines to try it. Thick lines play lower notes, and lines close in thickness play neighbouring ones. Pull harder for a brighter note. **Strings** picks harp, nylon or steel. The strings stay quiet while an alert or a voice is playing. The Volume slider also controls these strings.
 
-Alerts use six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
+Alerts use six short recordings of plucked strings. In an emergency, a recorded voice can say so out loud: turn on Settings, Sound and movement, Say emergencies out loud, and pick Marshall, Kimberly or Chris. It never names an app. It says one thing at a time, says less when the same thing happens again, and stays quiet while your camera or microphone is in use. Lines can also sound when the pointer crosses them, which is off to begin with. On the Mac, the small speaker at the bottom of the menu turns it on and off.
 
 If movement distracts you, set Lines move to When touched. Reduce Motion in System Settings stops all of it.
 
@@ -109,6 +109,7 @@ G=~/Applications/TheGuard.app/Contents/MacOS/TheGuard
 | `$G --feedback-status` | What came of your reports. Add `--json` for programs |
 | `$G --claim 12000 -- swift test` | Waits for 12 GB of room, runs the command, and gives the room back |
 | `$G --turns` | Which agents have claimed what |
+| `$G --check` | What about this Mac can slow agents, such as battery power and low disk space |
 | `$G --console` | Opens the console |
 | `$G --demo all` | Every notice, made up |
 | `$G --drill` | Tries every known way round the agents' rules on throwaway programs |

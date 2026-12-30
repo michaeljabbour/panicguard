@@ -10,6 +10,7 @@ import TheGuardCore
     @Published var agentRequest = 0
     enum HistoryPage: String, CaseIterable { case summary = "Summary", crashes = "Crash reports" }
     @Published var historyPage = HistoryPage.summary
+    @Published var limits: [LimitStory] = []            // when a subscription limit was used up, or how close it came
     @Published var stories: [SessionStory] = []          // what each session got done in this period
     @Published var slowdowns: [Slowdown] = []            // when the Mac was short of something, and what grew before
     @Published var section = SettingsSection.general
@@ -87,10 +88,10 @@ import TheGuardCore
         if full { lastFull = Date() }
         Task.detached(priority: .userInitiated) {
             let now = Date(), from = now.addingTimeInterval(-long), rec = Recorder(folder: folder), all = rec.samples(since: from)
-            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }, sessions = SessionRecord(folder: folder).read(since: from), stories = SessionStory.all(sessions), slow = Slowdown.find(all, sessions)
+            let p = Moment.thin(all, from: from, to: now, n: 480), named = all.filter { $0.a != nil && $0.e == nil }, notable = Trend.find(all).first { $0.kind != .calm }, sessions = SessionRecord(folder: folder).read(since: from), stories = SessionStory.all(sessions), limits = LimitStory.all(sessions), slow = Slowdown.find(all, sessions)
             await MainActor.run {
                 guard mine == self.turn, self.pos == nil else { return }         // a newer choice was made, or someone is looking at the past
-                self.points = p; self.named = named; self.sessions = sessions; self.stories = stories; self.slowdowns = slow; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
+                self.points = p; self.named = named; self.sessions = sessions; self.stories = stories; self.limits = limits; self.slowdowns = slow; self.notable = notable; self.range = from...now; self.began = all.first.flatMap { $0.date.timeIntervalSince(from) > long / 20 ? $0.date : nil }; self.marks = self.crashes(old)
             }
             guard full else { return }
             let r = Diagnostic.all(since: now.addingTimeInterval(-7 * 86_400)), mac = r.filter { $0.kind == .macCrash }

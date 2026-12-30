@@ -39,11 +39,26 @@ use std::{
     },
 };
 
+#[cfg(unix)]
+use std::path::{Component, Path};
+
 static BUSY: AtomicBool = AtomicBool::new(false);
-static READY: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
+/// The program, its replacement, and what came with it.
+struct Update {
+    exe: PathBuf,
+    staged: PathBuf,
+    beside: Vec<PathBuf>,
+}
+static READY: Mutex<Option<Update>> = Mutex::new(None);
 const API: &str = "https://api.github.com/repos/michaeljabbour/theguard/releases/latest";
 
 fn download(url: &str, max: u64) -> Option<Vec<u8>> {
+    // For tests: a folder that stands in for GitHub. Never in a released build.
+    #[cfg(feature = "unattended")]
+    if let Some(d) = std::env::var_os("TG_RELEASE") {
+        let data = fs::read(PathBuf::from(d).join(url.rsplit('/').next()?)).ok()?;
+        return (data.len() as u64 <= max).then_some(data);
+    }
     let out = Command::new("curl")
         .args([
             "-q",
@@ -83,7 +98,81 @@ pub fn check() -> Option<String> {
     Some(version(&latest()?)?.to_owned())
 }
 
-fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
+/// Where the agent scripts are, if this program sits in an unpacked download. A copy of the repository looks after its own.
+#[cfg(unix)]
+fn unpacked(exe: &Path) -> Option<&Path> {
+    let root = exe.parent()?;
+    let file = |f: &str| fs::symlink_metadata(root.join(f)).is_ok_and(|m| m.is_file());
+    (file("scripts/connect-agents.py")
+        && file("integrations/health.py")
+        && fs::symlink_metadata(root.join(".git")).is_err())
+    .then_some(root)
+}
+/// What may be replaced beside the program. Archive names are never trusted to say where a file goes.
+#[cfg(unix)]
+fn beside(name: &str) -> Option<PathBuf> {
+    let p = Path::new(name);
+    let plain = name.len() < 200
+        && p.components().all(|c| matches!(c, Component::Normal(_)))
+        && !name.contains("//")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b));
+    let script = ["scripts", "integrations"].iter().any(|d| p.starts_with(d))
+        && p.extension().is_some_and(|e| e == "py" || e == "toml");
+    (plain && (script || name == "README.md" || name == "LICENSE")).then(|| p.into())
+}
+/// Copies the scripts out of a verified archive, one named member at a time, into `to`.
+#[cfg(unix)]
+fn stage(archive: &Path, inside: &str, to: &Path) -> Option<Vec<PathBuf>> {
+    use std::os::unix::fs::PermissionsExt;
+    let tar = |how: &str| {
+        let mut c = Command::new("tar");
+        c.env_remove("TAR_OPTIONS").arg(how).arg(archive);
+        c
+    };
+    let list = tar("-tzf").output().ok().filter(|o| o.status.success())?;
+    let list = String::from_utf8(list.stdout).ok()?;
+    let names: Vec<PathBuf> = list
+        .lines()
+        .filter_map(|l| beside(l.strip_prefix(inside)?.strip_prefix('/')?))
+        .collect();
+    if names.len() > 64 {
+        return None;
+    }
+    for name in &names {
+        let file = to.join(name);
+        fs::create_dir_all(file.parent()?).ok()?;
+        let ok = tar("-xOzf")
+            .arg(format!("{inside}/{}", name.display()))
+            .stdout(fs::File::create_new(&file).ok()?)
+            .status()
+            .ok()?
+            .success();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).ok()?;
+        if !ok {
+            return None;
+        }
+    }
+    Some(names)
+}
+/// Puts them in place, each at once, so an agent never meets half a script. Says how many it couldn't.
+#[cfg(unix)]
+fn put(names: &[PathBuf], from: &Path, root: &Path) -> usize {
+    let one = |name: &PathBuf| -> io::Result<()> {
+        // A link would lead the new file somewhere else, so it is left alone.
+        let mut at = root.to_path_buf();
+        for part in name.components() {
+            at.push(part);
+            if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err(io::Error::other("a link"));
+            }
+        }
+        fs::create_dir_all(at.parent().unwrap())?;
+        fs::rename(from.join(name), at)
+    };
+    names.iter().filter(|n| one(n).is_err()).count()
+}
+
+fn prepare(wanted: &str) -> Option<Update> {
     if !cfg!(target_arch = "x86_64") {
         return None;
     }
@@ -115,7 +204,8 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
     }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?.join(format!(
-        ".theguard-update-{}-{}",
+        "{}{}-{}",
+        crate::family::ASIDE,
         std::process::id(),
         crate::now()
     ));
@@ -132,10 +222,13 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
     let staged = dir.join(if cfg!(windows) { "new.exe" } else { "new" });
     let result = (|| {
         #[cfg(windows)]
+        let beside = vec![];
+        #[cfg(windows)]
         {
             fs::write(&staged, data).ok()?;
             let verify = r#"$a=Get-AuthenticodeSignature -LiteralPath $env:TG_OLD; $b=Get-AuthenticodeSignature -LiteralPath $env:TG_NEW; if ($b.Status -ne 'Valid' -or ($a.SignerCertificate -and $a.SignerCertificate.Subject -ne $b.SignerCertificate.Subject)) {exit 1}"#;
-            if !Command::new("powershell.exe")
+            // Test builds are never signed.
+            if !cfg!(feature = "unattended") && !Command::new("powershell.exe")
                 .args(["-NoProfile", "-NonInteractive", "-Command", verify])
                 .env("TG_OLD", &exe)
                 .env("TG_NEW", &staged)
@@ -147,7 +240,7 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
             }
         }
         #[cfg(unix)]
-        {
+        let beside = {
             use std::os::unix::fs::PermissionsExt;
             let archive = dir.join("download.tar.gz");
             fs::write(&archive, data).ok()?;
@@ -164,8 +257,12 @@ fn prepare(wanted: &str) -> Option<(PathBuf, PathBuf)> {
                 return None;
             }
             fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).ok()?;
-        }
-        Some((exe, staged))
+            match unpacked(&exe) {
+                Some(_) => stage(&archive, &format!("{stem}-linux-x64"), &dir.join("beside"))?,
+                None => vec![],
+            }
+        };
+        Some(Update { exe, staged, beside })
     })();
     if result.is_none() {
         let _ = fs::remove_dir_all(dir);
@@ -181,8 +278,8 @@ pub fn install(wanted: String) {
             "Updating TheGuard",
             "Downloading and verifying the new version…",
         );
-        if let Some(pair) = prepare(&wanted) {
-            *READY.lock().unwrap() = Some(pair);
+        if let Some(update) = prepare(&wanted) {
+            *READY.lock().unwrap() = Some(update);
             crate::guard::STOP.store(true, SeqCst);
         } else {
             BUSY.store(false, SeqCst);
@@ -194,7 +291,7 @@ pub fn install(wanted: String) {
     });
 }
 pub fn restart() {
-    let Some((exe, staged)) = READY.lock().unwrap().take() else {
+    let Some(Update { exe, staged, beside }) = READY.lock().unwrap().take() else {
         return;
     };
     let dir = staged.parent().unwrap();
@@ -220,8 +317,55 @@ pub fn restart() {
         );
         let _ = run();
     } else {
+        #[cfg(unix)]
+        let missed = put(&beside, &dir.join("beside"), exe.parent().unwrap());
+        #[cfg(windows)]
+        let missed = beside.len();
+        if missed > 0 {
+            crate::desk::tell(
+                "Some agent scripts weren't updated",
+                "TheGuard itself was. Unpack the new download over its folder to update the scripts too.",
+            );
+        }
         let _ = fs::remove_dir_all(dir);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn scripts_come_with_the_program() {
+    for bad in ["scripts/../x.py", "/scripts/a.py", "scripts/a.sh", "theguard", "other/a.py", "integrations//a.py", "scripts/a b.py", "./scripts/a.py", ""] {
+        assert!(beside(bad).is_none(), "{bad}");
+    }
+    let d = std::env::temp_dir().join(format!("tu-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    let write = |p: &str, s: &str| {
+        let f = d.join(p);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(f, s).unwrap();
+    };
+    for f in ["scripts/connect-agents.py", "integrations/health.py", "integrations/new/__init__.py", "integrations/linked.py", "notes.txt"] {
+        write(&format!("t-linux-x64/{f}"), "new");
+    }
+    assert!(Command::new("tar").arg("-C").arg(&d).arg("-czf").arg(d.join("a.tar.gz")).arg("t-linux-x64").status().unwrap().success());
+    for f in ["app/theguard", "app/scripts/connect-agents.py", "app/integrations/health.py", "app/mine.py", "app/notes.txt", "elsewhere"] {
+        write(f, "old");
+    }
+    std::os::unix::fs::symlink(d.join("elsewhere"), d.join("app/integrations/linked.py")).unwrap();
+    let app = d.join("app");
+    assert_eq!(unpacked(&app.join("theguard")), Some(app.as_path()));
+    let names = stage(&d.join("a.tar.gz"), "t-linux-x64", &d.join("staged")).unwrap();
+    assert_eq!((names.len(), put(&names, &d.join("staged"), &app)), (4, 1), "the link is left alone");
+    let read = |p: &str| fs::read_to_string(d.join(p)).unwrap();
+    for f in ["scripts/connect-agents.py", "integrations/health.py", "integrations/new/__init__.py"] {
+        assert_eq!(read(&format!("app/{f}")), "new", "{f}");
+    }
+    for f in ["elsewhere", "app/mine.py", "app/notes.txt", "app/theguard"] {
+        assert_eq!(read(f), "old", "{f}");
+    }
+    fs::create_dir(app.join(".git")).unwrap();
+    assert!(unpacked(&app.join("theguard")).is_none(), "a repository looks after its own");
+    fs::remove_dir_all(d).unwrap();
 }
 
 #[test]

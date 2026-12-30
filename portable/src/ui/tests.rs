@@ -98,8 +98,18 @@ impl W { fn v_apps(&self) -> Vec<String> { self.u().v.apps.iter().map(|a| a.name
     let mut w = W::new(Which::Welcome, Scene::Calm, |_, d| *d.set.lock().unwrap() = Settings::default()); w.key(Key::Escape); assert!(w.u().close); assert!(!w.d.settings().welcomed && w.did().is_empty(), "closing it starts nothing");
 }
 #[test] fn settings_fit_and_show_at_once() {
-    for i in 0..6 { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.h.state_mut().0.settings.section = i; w.go(3); let low = w.h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some()).map(|n| n.rect().bottom()).fold(0.0, f32::max); assert!(low < 720.0, "section {i} ends at {low}"); }
+    for i in 0..settings::SECTIONS.len() { let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |_, d| d.set.lock().unwrap().share_advice = true); w.h.state_mut().0.settings.section = i; w.go(3); let low = w.h.root().children_recursive().filter(|n| n.accesskit_node().label().is_some()).map(|n| n.rect().bottom()).fold(0.0, f32::max); assert!(low < 720.0, "section {i} ends at {low}"); }
     let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, N); w.click("Finish: Navy"); assert_eq!(w.u().finish, Finish::Navy); w.click("Sound and movement"); w.click("Lines move: When touched"); assert!(!w.d.settings().movement); w.go(30); assert!(w.u().lines.iter().all(|l| l.swing == 0.0));
+}
+#[test] fn a_short_window_reaches_every_setting() {
+    let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, d| { u.settings.section = 6; d.set.lock().unwrap().share_advice = true }); w.h.set_size(vec2(980.0, 620.0)); w.go(4); let n = "Copilot: Suggest instead"; assert!(w.rect(n).bottom() > 620.0, "it starts out of sight");
+    w.point(pos2(600.0, 400.0)); w.h.event(Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, -400.0), phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel, modifiers: Modifiers::NONE }); w.go(30); assert!(w.rect(n).bottom() <= 620.0, "{:?}", w.rect(n)); w.click(n); assert_eq!(w.d.settings().consider, ["Copilot"]);
+}
+#[test] fn limits_are_checked_only_when_allowed() {
+    let mut w = W::new(Which::Console(Tab::Settings), Scene::Calm, |u, _| u.settings.section = 6); assert!(w.did().is_empty() && w.d.settings().refresh.is_empty());
+    w.click("Check once: Codex"); w.click("Allow automatic: Copilot"); assert_eq!(w.did(), ["usage Codex false", "usage Copilot true"]); assert!(w.d.settings().refresh.is_empty(), "not before a reading has worked");
+    w.d.set.lock().unwrap().refresh = vec!["Copilot".into()]; w.go(3); w.click("Stop checking: Copilot"); assert!(w.d.settings().refresh.is_empty());
+    w.click("Give agents quota advice"); w.click("Claude: Suggest instead"); w.click("Go easy on the last: 20%"); let s = w.d.settings(); assert_eq!((s.share_advice, s.adjust_bids, s.consider, s.usage_reserve), (true, false, vec!["Claude".to_string()], 20));
 }
 #[test] fn a_limit_is_moved_in_the_console() {
     let mut w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Rules); assert_eq!(w.u().v.agents.rubric.as_ref().unwrap().signals.len(), 8);
@@ -169,7 +179,7 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 #[test] fn sessions_at_a_slowdown_last_week() {
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); assert!(!w.names().iter().any(|n| n.ends_with(" sessions")), "only for a moment that has passed"); w.click("Week"); let r = w.rect("Moment to look at"); let at = |x: f32| pos2(r.left() + r.width() * x, r.center().y);
     w.press(at(0.1), PointerButton::Primary); let t = w.u().console.at.unwrap(); assert!((6 * 86_400..7 * 86_400).contains(&(w.u().v.time - t))); w.click("Two sessions"); w.go(3); let n = w.names();
-    assert!(n.iter().any(|n| n.starts_with("theguard \u{b7} Claude, Running a tool, Context 69K of 200K tokens") && n.contains("input tokens so far, 1.2 GB")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("site \u{b7} Codex, Waiting for approval, last heard 9 min before, Context 48K tokens") && n.ends_with("1.3 GB shared with 1 more")), "{n:?}");
+    assert!(n.iter().any(|n| n.starts_with("theguard \u{b7} Claude, Running a tool, Context 69K of 200K tokens") && n.contains("input tokens so far, 1.2 GB")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("site \u{b7} Codex, Waiting for approval, last heard 9 min before, Context 48K tokens") && n.ends_with("1.3 GB shared with 1 more")), "{n:?}"); assert!(n.iter().any(|n| n.starts_with("Claude \u{b7} Weekly limit, ")), "{n:?}");
     w.press(at(0.8), PointerButton::Primary); w.go(3); assert!(w.find("Three sessions").is_some() && w.names().iter().any(|n| n.starts_with("notes \u{b7} Codex, ")), "it follows the moment");
     w.click("Three sessions"); w.go(3); assert!(!w.names().iter().any(|n| n.starts_with("notes \u{b7} Codex, "))); w.click("Back to now"); assert!(w.find("Three sessions").is_none());
 }
@@ -177,8 +187,11 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
 #[test] fn who_waits_comes_first_in_the_panel_and_in_the_console() {
     for which in [Which::Panel, Which::Console(Tab::Now), Which::Console(Tab::Agents)] { let mut w = W::new(which, Scene::Calm, N); let n = w.names().into_iter().find(|n| n.starts_with("theguard") && n.contains("for approval")).unwrap_or_else(|| panic!("{which:?}: {:?}", w.names())); if which == Which::Panel { assert!(w.rect(&n).bottom() < w.rect("Memory").top()); assert!(w.names().iter().any(|n| n.starts_with("Claude 5-hour, 64%")), "{:?}", w.names()); w.click(&n); assert_eq!(w.u().next, Some(Which::Console(Tab::Agents))) } }
 }
+#[test] fn a_click_opens_the_window_of_the_session_that_waits() {
+    for which in [Which::Panel, Which::Console(Tab::Now)] { let mut w = W::new(which, Scene::Calm, N); let n = w.names().into_iter().find(|n| n.starts_with("notes") && n.contains("failing")).unwrap_or_else(|| panic!("{which:?}: {:?}", w.names())); w.click(&n); assert_eq!(w.did(), ["reveal 523 notes"]); assert!(w.u().next.is_none()); assert_eq!(w.u().close, which == Which::Panel, "the panel makes room for it") }
+}
 #[test] fn work_and_history_say_what_was_found() {
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, |u, _| u.agents.sub = agents::Sub::Work); let all = w.names().join("\n"); for n in ["Workers by session", "@playwright/mcp", "Open ports, 1 held twice", "Disk use", "Nobody reserved it"] { assert!(all.contains(n), "{n} is missing from {all}") }
-    let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); assert!(w.names().iter().any(|n| n.starts_with("theguard"))); w.click("History: Crash reports"); assert!(w.u().console.crashes);
+    let mut w = W::new(Which::Console(Tab::History), Scene::Calm, N); assert_eq!(w.u().console.period, 1); let all = w.names().join("\n"); for n in ["theguard", "Subscription limits", "Claude \u{b7} 5-hour limit, ", "Used up by ", "Highest recorded use was"] { assert!(all.contains(n), "{n} is missing from {all}") } w.click("History: Crash reports"); assert!(w.u().console.crashes);
     let w = W::new(Which::Console(Tab::Agents), Scene::Calm, N); assert!(w.names().iter().any(|n| n.contains("are working on the same files")));
 }

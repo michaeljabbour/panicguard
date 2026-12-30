@@ -35,7 +35,7 @@ struct ConsoleNow: View {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     top(area, b, plan, then).frame(width: area.width, height: area.height, alignment: .topLeading).clipped()
-                    NowSide(watch: watch, notes: model.pos.map { SessionMoment.at($0, model.sessions) }, at: model.pos).frame(width: Self.side, height: area.height)
+                    NowSide(watch: watch, notes: model.pos.map { SessionMoment.at($0, model.sessions) }, limits: model.pos.map { SessionMoment.limits(at: $0, model.sessions) } ?? [], at: model.pos).frame(width: Self.side, height: area.height)
                 }
                 ConsoleRecord(model: model, watch: watch, totalMB: totalMB).frame(height: Self.record)
             }
@@ -100,7 +100,10 @@ struct ConsoleNow: View {
             let k = b.firstIndex { i >= $0.at && i < $0.at + $0.count }, x = plan.left + Double(i) * plan.pitch, mb = k.map { b[$0].mb } ?? 0
             return .init("\(i)", CGPoint(x: x, y: 0), CGPoint(x: x, y: k.map { plan.ends[$0] } ?? plan.freeEnd), Lines.width(gb: Double(mb) / 1024, total: Double(totalMB) / 1024))
         }
-        var seen = Set<Double>(); LineSound.strum(LineField.drag(lines, from: last, to: q, near, sounds: false).filter { seen.insert($0.width).inserted })
+        func app(_ s: LineModel.Slip) -> Int { Int(s.id).flatMap { i in b.firstIndex { i >= $0.at && i < $0.at + $0.count } } ?? -1 }
+        let slips = LineField.drag(lines, from: last, to: q, near, sounds: false); guard !slips.isEmpty else { return }
+        let notes = PluckedString.tune(b.map { Lines.width(gb: Double($0.mb) / 1024, total: Double(totalMB) / 1024) })
+        var seen = Set<Int>(); LineSound.strum(slips.filter { seen.insert(app($0)).inserted }) { let i = app($0); return i < 0 ? 0 : notes[i] }
     }
 
     // MARK: a bundle

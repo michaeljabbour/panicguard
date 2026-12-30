@@ -18,7 +18,7 @@ See [Subscription usage](USAGE.md) for billing windows, reset times, optional pr
 
 Claude Code's status line reports how much of the five-hour and weekly limits is used and when each resets. It does so on Pro, Max and Ultra plans, after the first answer in a session. TheGuard shows the newest figure any session sent. When a reset time passes, the figure is dropped until a new one arrives.
 
-A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex, Antigravity, Copilot and Gemini need [a usage source](USAGE.md). API keys have no limit to show. Limits aren't kept in the history, so an earlier moment can't show them.
+A limit turns amber at 75%, or earlier when it is being used well ahead of time. Codex, Antigravity, Copilot and Gemini need [a usage source](USAGE.md). API keys have no limit to show. While a session reports, limits are kept with the session history. **History** then says when one was used up, when it started again, and how many sessions were rate limited meanwhile. An earlier moment on **Now** shows the limits as they were.
 
 ## Workload
 
@@ -29,6 +29,7 @@ A limit turns amber at 75%, or earlier when it is being used well ahead of time.
 - **MCP servers** are recognized by the package or script in their command. The memory in extra copies is what running each only once would save. That is an estimate, because sessions can't always share a server.
 - **Open ports** lists programs of yours that listen. A port held twice means which program answers depends on the address.
 - **Disk use** is measured only when you press the button. It covers build output, caches, logs, agent records and the worktrees of your open sessions, and compares with the last time. TheGuard never deletes any of it.
+- **This computer** is checked only when you press the button, or run `--check`. It shows what can slow agents or stop them: battery power and power saving, limits on processors and, on Linux, on memory, low disk space, a virtual machine, and whether a proxy is set. Anything the system doesn't say is shown as unknown. [What it leaves alone](PRIVACY.md#this-computer).
 
 ## Looking back at a slowdown
 

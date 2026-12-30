@@ -6,6 +6,8 @@ A Mac can have ample memory while an account is almost out of credits. **Agents 
 
 Choose **Agents → Setup → AI sources**. **Connect** shows exactly what a source reads. For Codex, Antigravity or Copilot, choose **Check once** or **Allow automatic**. Both use your existing signed-in command-line client and may contact the provider. Automatic checks start only after a successful reading and repeat every 30 minutes while TheGuard runs. Local models use loopback every 15 seconds. **Manage → Disconnect** stops future checks and preserves earlier readings.
 
+On Windows and Linux, open **Settings → Subscriptions**. The same three providers have **Check once** and **Allow automatic**, with the same rules, and **Stop checking** ends it. This needs Python 3.9 or later. Everything else here arrives through [scripts](#use-a-local-report).
+
 ![Example of the Codex usage permission](pictures/agents-source.png)
 
 **Import JSON** reads one local quota report up to 1 MB without enabling automatic checks. Select a supported provider report, never a credential file. Gemini uses imports. Missing clients, expired sign-ins and approvals must be handled in the relevant provider or app. TheGuard does not install clients, grant trust, buy credits or collect passwords.
@@ -19,11 +21,11 @@ Choose **Agents → Setup → AI sources**. **Connect** shows exactly what a sou
 | Gemini | Import reported quota buckets locally. Token counts alone cannot establish a remaining allowance. |
 | Ollama and llama.cpp | Enable either loopback collector to sample local model activity roughly every 15 seconds. See [local models](HEALTH.md). These rows have no subscription charge estimate. |
 
-A **CLI unavailable** result means the helper couldn't find the executable in the user's local bin, Antigravity bin or standard Homebrew paths. Check the provider's Usage view before installing anything. If a service returns an unfamiliar format, the app reports missing data. A failed refresh leaves the previous reading and its original timestamp intact.
+A **CLI unavailable** result means the helper couldn't find the executable in the user's local bin, Antigravity bin or standard Homebrew paths. Windows and Linux also search PATH, and Linux the usual Node folders. Check the provider's Usage view before installing anything. If a service returns an unfamiliar format, the app reports missing data. A failed refresh leaves the previous reading and its original timestamp intact.
 
 ## Use a local report
 
-The portable builds can display local snapshots too. Run the helper from the checkout with Python 3.9 or newer. These examples use synthetic input or invoke a signed-in client on request.
+On Windows and Linux, other reports come in through the helper. Run the helper from the checkout with Python 3.9 or newer. These examples use synthetic input or invoke a signed-in client on request.
 
 ```sh
 python3 -I -B integrations/budgets.py Codex --refresh
@@ -35,19 +37,19 @@ printf '%s\n' '{"quota":{"gemini-weekly":{"remaining_fraction":0.8,"reset_in_sec
 
 The last example uses a temporary home for its test data. The collector accepts Claude status lines and Codex account updates independently of session events. It accepts Google quota maps and bucket lists with remaining fractions or amounts. It never treats token counts, used credits or elapsed time as an observed percentage.
 
-The account slots are **default**, **work** and **personal**. Normal Mac refreshes and forwarded health events use default. Assign separate slots to separately supplied account feeds. TheGuard does not inspect email addresses or detect account changes. Refresh after switching accounts. Reports for the same provider, slot, bucket and window replace one another, even when multiple agents use them.
+The account slots are **default**, **work** and **personal**. Normal refreshes and forwarded health events use default. Assign separate slots to separately supplied account feeds. TheGuard does not inspect email addresses or detect account changes. Refresh after switching accounts. Reports for the same provider, slot, bucket and window replace one another, even when multiple agents use them.
 
 ## Coordinate work
 
-With **Give connected agents quota advice and startup warnings** switched on, a [claim](AGENTS.md#check-before-starting) can ask about a named billing pool. Resource clients can learn a status, suggested bid, reset time, recommended alternative and whether a requested tool recently failed repeatedly. The exact balance stays out of the MCP response. Leave this switch off to keep those signals out of agent replies.
+With **Give connected agents quota advice and startup warnings** switched on (**Give agents quota advice** on Windows and Linux), a [claim](AGENTS.md#check-before-starting) can ask about a named billing pool. Resource clients can learn a status, suggested bid, reset time, recommended alternative and, on Mac, whether a requested tool recently failed repeatedly. The exact balance stays out of the MCP response. Leave this switch off to keep those signals out of agent replies.
 
-On Mac the default reserve is 10%. Pick a different reserve or select providers that can be suggested as alternatives. TheGuard never moves a job, changes a model, buys credits or enables paid overages. Confirm any switch yourself.
+The default reserve is 10%. Pick a different reserve or select providers that can be suggested as alternatives. TheGuard never moves a job, changes a model, buys credits or enables paid overages. Confirm any switch yourself.
 
-**Adjust bids** is a separate choice. New requests naming a provider at or below the reserve bid half as much. With zero remaining, they receive **defer** without a reservation. On Mac a forecast of exhaustion before reset also halves a bid. This applies to participating claims. It cannot intercept arbitrary model calls or stop a provider billing the account.
+**Adjust bids** is a separate choice. New requests naming a provider at or below the reserve bid half as much. With zero remaining, they receive **defer** without a reservation. A forecast of exhaustion before reset also halves a bid. This applies to participating claims. It cannot intercept arbitrary model calls or stop a provider billing the account.
 
-For bids, a reading expires after an hour or at reset, whichever comes first. The screens keep the last reading until its reset and say how old it is. An unknown allowance leaves bids unchanged. Supplying a model group avoids ambiguity when groups have independent quotas. The portable settings use a fixed 10% reserve, without forecast adjustments or provider suggestions.
+For bids, a reading expires after an hour or at reset, whichever comes first. The screens keep the last reading until its reset and say how old it is. An unknown allowance leaves bids unchanged. Supplying a model group avoids ambiguity when groups have independent quotas.
 
-**Earlier readings** displays recent samples from the same window. A Mac forecast requires a known reset and at least three non-increasing balance readings spanning 20 minutes with two percentage points of consumption. It projects the observed pace forward. Changes in workload, caching and provider accounting can invalidate that estimate.
+**Earlier readings**, on Mac, displays recent samples from the same window. A forecast requires a known reset and at least three non-increasing balance readings spanning 20 minutes with two percentage points of consumption. It projects the observed pace forward. Changes in workload, caching and provider accounting can invalidate that estimate.
 
 ## Investigate repeated failures
 

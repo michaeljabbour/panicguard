@@ -89,7 +89,7 @@ extension Watch {
     func agentsGiveWay() -> Bool {
         guard let t = turns, t.desk.agents.sharing else { return false }
         let now = Desk.uptime(), a = t.desk.emergency(now, everyone: t.pass > 0); t.pass += 1; paused = pauser?.paused ?? []
-        for p in a { show(.paused(p), Words.paused(p), saying: a.count == 1 ? .paused : .critical) }
+        for p in a { show(.paused(p), Words.paused(p), saying: .agentsPaused) }
         t.desk.perform(now); publish(); return !a.isEmpty
     }
     /// How long ago the person had this in front, or something that is using the camera, microphone or screen for them. A program run in a terminal counts as the terminal.

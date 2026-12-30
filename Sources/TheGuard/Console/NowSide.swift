@@ -5,9 +5,9 @@ import TheGuardCore
 struct NowSide: View {
     @ObservedObject var watch: Watch
     @ObservedObject var feed: Feed
-    let notes: [SessionNote]?, at: Date?         // nil is now
+    let notes: [SessionNote]?, limits: [LimitNote], at: Date?         // nil is now
     @Environment(\.palette) private var p
-    init(watch: Watch, notes: [SessionNote]?, at: Date?) { self.watch = watch; feed = watch.feed; self.notes = notes; self.at = at }
+    init(watch: Watch, notes: [SessionNote]?, limits: [LimitNote] = [], at: Date?) { self.watch = watch; feed = watch.feed; self.notes = notes; self.limits = limits; self.at = at }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -41,6 +41,7 @@ struct NowSide: View {
         if !feed.budgets.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }
         if s.sharing, s.roomMB > 0 || s.keptFreeMB > 0 { Text(AgentWords.room(s)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
     }
+    private func reset(_ l: LimitNote) -> String { guard let r = l.r, let at else { return "" }; return ", \(Insight.span(max(0, r - Int(at.timeIntervalSince1970)))) left" }
     @ViewBuilder private func past(_ notes: [SessionNote]) -> some View {
         Text("Sessions then").partHeading()
         if notes.isEmpty { Text("None was reporting.").foregroundStyle(p.quiet) }
@@ -51,6 +52,8 @@ struct NowSide: View {
             }.accessibilityElement(children: .combine)
         }
         if notes.count > 5 { Text("and \(notes.count - 5) more").foregroundStyle(p.quiet) }
-        Text("Subscription use isn\u{2019}t recorded.").font(.system(size: 12)).foregroundStyle(p.quiet)
+        Text("Subscription then").partHeading().padding(.top, 2)
+        if limits.isEmpty { Text("No limit was recorded.").foregroundStyle(p.quiet) }
+        ForEach(limits.prefix(4)) { l in Meter(title: "\(l.s) " + PlanLimit.term(l.m ?? 0).replacingOccurrences(of: " limit", with: "").lowercased(), value: Double(l.u), caption: "\(l.u)%" + reset(l)) }
     }
 }

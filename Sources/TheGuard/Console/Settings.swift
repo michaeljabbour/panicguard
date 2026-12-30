@@ -23,6 +23,7 @@ struct SettingsView: View {
     @AppStorage("speak") private var speak = false
     @AppStorage("voice") private var voice = "marshall"
     @AppStorage("lineSound") private var lineSound = false
+    @AppStorage("stringSound") private var strings = "harp"
     @AppStorage("movement") private var movement = true
     @State private var may = Prefs.agentsPause
     @State private var protected = Prefs.protected
@@ -68,8 +69,8 @@ struct SettingsView: View {
                 catch { problem = "macOS didn't allow that. Try System Settings > General > Login Items."; login = SMAppService.mainApp.status == .enabled }
             }
             row("Finish") { choose("Finish", $finish, [("system", "Match system"), ("black", "Black"), ("navy", "Navy"), ("rust", "Rust"), ("stone", "Stone")]) { v in Chip(finish: Finish(rawValue: v)) } }
-            row("AI pressure in the menu", "Side by side keeps apps and AI activity visible together.") {
-                choose("Menu size", $widePressure, [(false, "Small"), (true, "Large with AI pressure")])
+            row("Menu size", "Large shows context, limits and sessions beside your apps.") {
+                choose("Menu size", $widePressure, [(false, "Small"), (true, "Large")])
             }
             row("Look for new versions", "Checks GitHub at most once every 24 hours. You choose when to install.") { flip("Look for new versions", $updates) }
             row("Version \(Watch.version)", answer) { HStack(spacing: 6) {
@@ -100,10 +101,11 @@ struct SettingsView: View {
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)
             row("Listen") { HStack(spacing: 6) { ForEach([("Question", Sound.Clip.question, 1.4), ("Emergency", .emergency, 5), ("All clear", .allClear, 2.6)], id: \.0) { n, c, k in Button(n) { LineField.touch(lines, "a", at: 0.4, pull: k * 2.5); Sound.shared.play(c, force: true) }.buttonStyle(PillButton()) } } }
-            row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }
+            row("Say emergencies out loud", "A recorded voice. It never says the name of an app.") { flip("Say emergencies out loud", $speak) }.onChange(of: speak) { _, on in if !on { Sound.shared.quiet() } }
             // Choosing the one already chosen plays it again.
             row("Voice", "Choose one to hear it.") { choose("Voice", Binding(get: { Sound.voices.contains(voice) ? voice : Sound.voices[0] }, set: { voice = $0; LineField.touch(lines, "a", at: 0.4, pull: 5); Sound.shared.hear($0) }), Sound.voices.map { ($0, $0.capitalized) }) }
             row("Lines sound when you touch them", "Run the pointer across the line above to hear it.") { flip("Lines sound when you touch them", $lineSound) }.onChange(of: lineSound) { _, _ in LineSound.prepare() }
+            row("Strings", "Choose one to hear it.") { choose("Strings", Binding(get: { PluckedString.Kind.pick(strings) }, set: { strings = $0.rawValue; LineField.touch(lines, "a", at: 0.4, pull: 5); LineSound.choose() }), PluckedString.Kind.allCases.map { ($0, $0.rawValue.capitalized) }) }.disabled(!lineSound).opacity(lineSound ? 1 : 0.5)
             row("Lines move") { choose("Lines move", $movement, [(true, "Always"), (false, "When touched")]) }
         }
     }

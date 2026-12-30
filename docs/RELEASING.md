@@ -7,7 +7,7 @@ The keys below are optional. Without the Mac's, make that download on your own M
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
 # Date it in CHANGELOG.md, commit, then:
-git tag v0.6.1 && git push origin v0.6.1
+git tag v0.6.2 && git push origin v0.6.2
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
@@ -37,6 +37,8 @@ In the repository's settings, make an environment called `release`. Allow only t
 | `SIGNING_ENDPOINT` | The Artifact Signing address for your region, such as `https://eus.codesigning.azure.net/` |
 | `SIGNING_ACCOUNT`, `SIGNING_PROFILE` | The names of the account and its public-trust certificate profile |
 
+The app registration's federated credential must name this repository and the `release` environment. Its issuer is `https://token.actions.githubusercontent.com`, its audience `api://AzureADTokenExchange` and its subject `repo:michaeljabbour@51451/theguard@1513183713:environment:release`. GitHub puts the owner's and the repository's numbers in the subject for [repositories made after July 15, 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens). Add all of the Azure values at once: with only some of them, a release stops.
+
 The Mac side needs an Apple Developer Program membership. The Windows side needs a paid Azure subscription and an identity check that takes a few days, so start that first.
 
 ## On your own Mac
@@ -44,10 +46,20 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 `scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
 
 ```sh
-gh release upload v0.6.1 dist/TheGuard-0.6.1.dmg
+gh release upload v0.6.2 dist/TheGuard-0.6.2.dmg
 ```
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
+
+## Homebrew
+
+The cask is in [michaeljabbour/homebrew-tap](https://github.com/michaeljabbour/homebrew-tap). Once a day it looks for a new release, tries it on a Mac and then offers it. To do that right after you press Publish:
+
+```sh
+gh workflow run cask.yml --repo michaeljabbour/homebrew-tap
+```
+
+It needs the published Mac download under its usual name. Homebrew's main collection asks for a repository at least 30 days old and, from its own author, 225 stars, 90 forks or 90 watchers. [Its rules](https://docs.brew.sh/Package-Acceptance-Policy) may change, so check them before submitting.
 
 ## In-app updates
 

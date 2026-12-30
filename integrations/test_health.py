@@ -81,6 +81,25 @@ class HealthTests(unittest.TestCase):
         h.decode("Generic", dict(session_id="g", event="tool", pid=77))
         self.assertEqual([r["pid"] for r in self.rows() if "pid" in r], [77])
 
+    def test_a_hook_that_brings_the_window_is_still_that_hook(self):
+        # Claude Code sends context_window with its hooks since 2.1.345, not only with the status line.
+        window = dict(context_window={"context_window_size": 1000000})
+        for name, state in (("UserPromptSubmit", "working"), ("PreToolUse", "tool"), ("PostToolUse", "working"),
+                            ("PermissionRequest", "approval"), ("PostToolUseFailure", "failure"), ("Stop", "done")):
+            h.decode("Claude", dict(session_id="w", hook_event_name=name, **window))
+            row = self.rows()[0]
+            self.assertEqual((row["state"], row["window"]), (state, 1000000), name)
+        self.assertEqual(row["failures"], 0, "finishing clears them")
+        with patch.object(h.time, "time", return_value=h.time.time() + 30):
+            h.decode("Claude", dict(session_id="w", hook_event_name="Status", context_window={"context_window_size": 1000000, "used_percentage": 40}))
+        after = self.rows()[0]
+        self.assertEqual((after["state"], after["progress"], after["percent"]), ("done", row["progress"], 40), "the status line only adds its numbers")
+        with patch.object(h.time, "time", return_value=h.time.time() + 60):
+            h.decode("Claude", dict(session_id="w", hook_event_name="PostToolUse", **window))
+        after = self.rows()[0]
+        self.assertGreater(after["progress"], row["progress"])
+        self.assertEqual(after["percent"], 40, "and a hook without a reading leaves the last one")
+
     def test_heartbeat_and_usage_do_not_reset_work(self):
         row = h.reduce_event({}, "tool", {}, 1)
         for i in range(3):

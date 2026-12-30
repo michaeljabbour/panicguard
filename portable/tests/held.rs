@@ -35,6 +35,8 @@ impl Agent {
         let d = PathBuf::from(d); let mut a = Agent::new(&d); let r = a.call("claim", json!({"mb": 150, "minutes": 5, "uses": ["simulator"], "why": "Small tests"})); if r["answer"] != "go" { return } let _app = App::new(&d, "greedy", 400); put(&d, "began", "1"); ms(60_000); return
     }
     let Ok(f) = std::env::var("TT_TICK") else { return }; let mb: usize = std::env::var("TT_MB").ok().and_then(|m| m.parse().ok()).unwrap_or(0);
+    // The first count comes before any memory: once that is taken, it can be held at any moment, and would never have begun.
+    std::fs::write(&f, "0").ok();
     // Counting goes on beside it, because it can be held while it's still filling its memory.
     std::thread::spawn(move || { let mut x = 1u64; let mut v: Vec<u64> = (0..mb << 17).map(|_| { x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); x }).collect(); loop { for p in v.iter_mut().step_by(512) { *p = p.wrapping_add(1) } ms(200) } });
     for i in 0..6000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); }
@@ -56,6 +58,17 @@ impl App {
 }
 impl Drop for App { fn drop(&mut self) { if self.k.is_none() && self.pid > 1 { #[cfg(unix)] unsafe { libc::kill(self.pid as i32, libc::SIGKILL); } } } }
 
+/// A provider is asked only after the person allows it, and goes on being asked only if that worked.
+#[cfg(unix)] #[test] fn limits_are_asked_for_only_when_allowed() {
+    use std::os::unix::fs::PermissionsExt; if !Command::new("python3").arg("-V").output().is_ok_and(|o| o.status.success()) { assert!(std::env::var_os("CI").is_none(), "no Python"); return }
+    let _one = alone(); let d = folder("limits"); let bin = d.join(".local/bin"); std::fs::create_dir_all(&bin).unwrap(); let codex = bin.join("codex");
+    let answer = r#"{"id":1,"result":{}}\n{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":94,"windowDurationMins":300}}}}\n"#;
+    let does = |then: &str| { std::fs::write(&codex, format!("#!/bin/sh\necho x >> \"$HOME/calls\"\n{then}\n")).unwrap(); std::fs::set_permissions(&codex, std::fs::Permissions::from_mode(0o755)).unwrap() }; let calls = || std::fs::read_to_string(d.join("calls")).unwrap_or_default().lines().count();
+    let on = || line(&d, json!({"call": "settings"}))["refresh"] == json!(["Codex"]); does("exit 1"); let home = d.to_string_lossy().into_owned(); let _g = guard(&d, json!({"autoPause": false}), &[("HOME", &home)]); ms(3_000); assert_eq!(calls(), 0, "nothing is asked by itself");
+    line(&d, json!({"call": "usage", "provider": "Codex", "keep": true})); assert!(within(20, || calls() == 1)); ms(10_000); /* the collector gives a silent client eight seconds */ assert!(!on(), "it didn't work, so it isn't asked again");
+    does(&format!("printf '{answer}'; cat > /dev/null")); line(&d, json!({"call": "usage", "provider": "Codex", "keep": false})); assert!(within(20, || d.join(".theguard-health/budgets.json").exists())); ms(2_000); assert!(!on(), "once means once");
+    line(&d, json!({"call": "usage", "provider": "Codex", "keep": true})); assert!(within(20, on), "a reading worked, so it goes on"); ms(2_000); assert_eq!(calls(), 3, "not before half an hour has passed");
+}
 #[test] fn turning_sharing_off_lets_everything_go() {
     let _one = alone(); let d = folder("off"); let kept = App::new(&d, "asked", 0); let g = guard(&d, json!({"autoPause": false, "agentsPause": "tell"}), &[]); let mut a = Agent::new(&d); a.claim(150);
     let r = a.app("pause_app", &kept.name); assert_eq!(r["status"], "paused", "{r}"); assert!(kept.still()); let work = App::new(&d, "work", 400); assert!(within(20, || work.still()), "it uses far more than was claimed");
@@ -84,10 +97,16 @@ fn end(exe: &Path) {
     let more = App::new(&d, "more", 300); assert!(within(6, || more.still()), "it started this while on hold"); for x in [&first, &more] { let r = a.app("resume_app", &x.name); assert_eq!(r["ok"], false, "{r}"); assert!(x.still(), "it can't let itself go") }
     put(&d, "free", "9000"); assert!(within(40, || first.moves() && more.moves()), "there's room again");
 }
+/// Saying which files it is on starts no work, so what it starts between two renewals isn't taken for something older.
+#[test] fn renewing_a_claim_on_files_spares_nothing() {
+    let _one = alone(); let d = folder("files"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let r = a.call("claim", json!({"worktree": d.to_str().unwrap(), "paths": ["src"], "why": "Editing"})); assert_eq!(r["answer"], "go", "{r}");
+    let apps: Vec<App> = (0..3).map(|i| App::new(&d, &format!("small{i}"), 130)).collect(); ms(3_000); assert_eq!(a.call("renew", json!({"claim": r["claim"]}))["answer"], "go"); put(&d, "free", "300");
+    assert!(within(40, || apps.iter().all(App::still)), "together they're too much, and all of them are held");
+}
 #[test] fn the_biggest_app_is_paused_before_anything_is_written() {
     let _one = alone(); let d = folder("first"); let app = App::new(&d, "biggest", 0); let g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", &app.name)]); let mut a = Agent::new(&d); let id = a.claim(100); ms(1500);
-    // The disk is as slow as it gets when memory is moved out to it.
-    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
+    // The disk is as slow as it gets when memory is moved out to it. A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
+    put(&d, "slow", "60000"); put(&d, "free", "300"); assert!(within(16, || std::fs::read_to_string(d.join("kept/paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still()), "eight seconds to be sure, and then at once"); let t = Instant::now(); a.call("renew", json!({"claim": id})); a.call("mac_status", json!({"limit": 1})); assert!(t.elapsed().as_secs() < 4, "agents still get an answer: {:?}", t.elapsed());
     let r = a.app("resume_app", &app.name); assert_eq!(r["ok"], false); assert!(r["message"].as_str().unwrap().contains("Only the person can resume it"), "{r}"); assert!(app.still()); drop(g);
 }
 #[test] fn nothing_is_frozen_that_cant_be_written_down() {
@@ -115,10 +134,12 @@ fn notice(d: &Path, key: &str) -> Value { line(d, json!({"call": "notices"}))["n
 fn press(d: &Path, key: &str, what: &str) { assert!(within(10, || line(d, json!({"call": "press", "key": key, "what": what})) == true), "no {key} to press: {}", line(d, json!({"call": "notices"}))) }
 fn read(d: &Path, f: &str) -> String { std::fs::read_to_string(d.join(f)).unwrap_or_default() }
 /// Nothing is played in tests. What would have been is written down.
+/// What was heard, whichever phrasing it was.
+fn parts_heard(d: &std::path::Path) -> Vec<String> { read(d, "heard").lines().map(|l| l.trim_end_matches(|c: char| c == '-' || c.is_ascii_digit()).to_string()).collect() }
 #[test] fn an_emergency_is_shown_and_said_and_so_is_the_end_of_it() {
     let _one = alone(); let d = folder("loud"); let app = App::new(&d, "biggest", 0); let heard = d.join("heard"); let g = guard(&d, json!({"autoPause": true, "speak": true, "voice": "kimberly"}), &[("TG_ONLY", &app.name), ("TG_NOTICES", "1"), ("TG_HEARD", heard.to_str().unwrap()), ("TG_READER", "0"), ("TG_ENGLISH", "1")]);
-    put(&d, "free", "300"); assert!(within(20, || app.still())); assert!(within(5, || !notice(&d, "paused").is_null())); assert_eq!(notice(&d, "paused")["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]])); assert!(within(8, || read(&d, "heard") == "emergency\nkimberly-paused\n"), "{}", read(&d, "heard"));
-    put(&d, "free", "9000"); assert!(within(25, || !notice(&d, "safe").is_null())); assert!(notice(&d, "paused").is_null(), "no longer true"); assert!(within(8, || read(&d, "heard").ends_with("all-clear\nkimberly-clear\n")), "{}", read(&d, "heard")); assert!(app.still(), "only the person resumes it"); press(&d, "safe", "resume"); assert!(app.moves()); assert!(within(3, || notice(&d, "").is_null()), "{}", notice(&d, "")); 
+    put(&d, "free", "300"); assert!(within(20, || app.still())); assert!(within(5, || !notice(&d, "paused").is_null())); assert_eq!(notice(&d, "paused")["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]])); assert!(within(8, || parts_heard(&d) == ["emergency", "kimberly-memory-ran-low", "kimberly-app-paused", "kimberly-check-screen"]), "{}", read(&d, "heard"));
+    put(&d, "free", "9000"); assert!(within(25, || !notice(&d, "safe").is_null())); assert!(notice(&d, "paused").is_null(), "no longer true"); assert!(within(8, || parts_heard(&d)[4..] == ["all-clear", "kimberly-memory-normal", "kimberly-safe-to-resume"]), "{}", read(&d, "heard")); assert!(app.still(), "only the person resumes it"); press(&d, "safe", "resume"); assert!(app.moves()); assert!(within(3, || notice(&d, "").is_null()), "{}", notice(&d, "")); 
     drop(g); let _g = guard(&d, json!({}), &[("TG_NOTICES", "1")]); let v = line(&d, json!({"call": "notices"})); assert!(v["earlier"].to_string().contains("safe to resume"), "Earlier today outlasts a restart: {v}");
 }
 #[test] fn a_screen_reader_or_another_language_keeps_the_voice_quiet() {

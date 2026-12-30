@@ -6,7 +6,7 @@ TheGuard has no account, no analytics and no server. Monitoring runs locally. Op
 
 The optional collector stores numerical balances, usage amounts, provider and local slot labels, quota groups and timestamps in `~/.theguard-health/budgets.db` and `budgets.json`. Unknown group labels are hashed. It keeps up to seven days or 16,384 samples, pruning on new reports. Disable the sources and remove these two files to clear that history. The snapshots are excluded from issue summaries. The collector does not store prompts, original responses, credentials or user account names.
 
-The file picker passes the selected JSON report to the local collector. Importing a file does not turn on remote checks. Refresh uses the provider’s installed CLI with its existing authentication. The CLI may contact its service and keep its own logs. Mac automatic refresh is opt-in per provider, at most once every 30 minutes, independent of GitHub release checks. Claude status line and forwarded reports require no extra provider requests from TheGuard.
+The file picker passes the selected JSON report to the local collector. Importing a file does not turn on remote checks. Refresh uses the provider’s installed CLI with its existing authentication. The CLI may contact its service and keep its own logs. Automatic refresh is opt-in per provider on every system, at most once every 30 minutes, independent of GitHub release checks. Claude status line and forwarded reports require no extra provider requests from TheGuard.
 
 Connected clients get coarse quota and reset information only if you enable advice and agent sharing. The optional Antigravity rule is a separate plain text file in the client's global rules folder. Recent startup classifications use local macOS diagnostics. The resource-only server can report a repeated failure warning for a requested tool when advice is enabled. It never returns stack traces.
 
@@ -43,7 +43,7 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `feedback.json` | Your reports, and what came of them |
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
-| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Two weeks or more with five sessions at ten hours a day |
+| `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Beside them, how much of each subscription limit was used and when it starts again. Two weeks or more with five sessions at ten hours a day |
 | `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches and logs with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
@@ -71,6 +71,14 @@ An agent can name the files it is changing, to be warned when another agent is o
 ### Workload
 
 While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
+
+### This computer
+
+**Check** under Agents → Workload, and the `--check` command, read a few things about this computer that can slow agents down. They run only when you ask. No agent tool offers them, though a program that can run commands as you can run `--check` too.
+
+- **Read:** whether it runs on battery or saves power, how many processors may be used, any memory limit on Linux, free disk space, whether it is a virtual machine where that can be told, and whether a proxy is set.
+- **Never read:** serial numbers or any other identifier, accounts, language or region, installed security software, and how much you type or move the mouse. A proxy's address is never shown or kept.
+- **Kept:** nothing. The result is forgotten when you close the page, and it is never sent.
 
 ### Resource registration
 

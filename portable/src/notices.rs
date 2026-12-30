@@ -1,6 +1,6 @@
 //! Everything TheGuard has to say. The guard keeps the board here, so a notice outlives the window that shows it: one is open there, and the rest wait as lines.
 //! Where no window can open, each goes to the desktop's own notifications instead, as they always have.
-use crate::{desk, now, sound::{self, Clip, Line}, state_file, today, ui::{wire, Which}};
+use crate::{desk, now, sound::{self, Clip}, state_file, today, ui::{wire, Which}, voice::Cause};
 use serde::{Deserialize, Serialize};
 use std::{fs, sync::{mpsc::channel, Condvar, Mutex, MutexGuard}, thread, time::{Duration, Instant}};
 
@@ -92,17 +92,17 @@ fn system(n: Notice, f: Option<Answer>) {
     thread::spawn(move || { let b: Vec<(&str, &str)> = b.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect(); let r = desk::plain_choose(&n.title, &n.body, &b, if n.expires() { PATIENCE } else { 600 }); if let (Some(r), Some(f)) = (r, f) { f(&r) } });
 }
 
-fn put(n: Notice, saying: Option<Line>, f: Option<Answer>) {
+fn put(n: Notice, why: Option<Cause>, f: Option<Answer>) {
     desk::noted(&n.title, &n.body); let t = now(); let mut b = board(); b.note(t, &n.title); if !b.on { b.change += 1; drop(b); BELL.notify_all(); if !desk::quiet() { system(n, f) } return }
-    let (clip, quiet) = (n.clip(), n.sort == Sort::Update); let loud = b.put(n, f, t); drop(b); BELL.notify_all(); if loud && !quiet { sound::play(clip, saying) }
+    let (clip, quiet) = (n.clip(), n.sort == Sort::Update); let loud = b.put(n, f, t); drop(b); BELL.notify_all(); if loud && !quiet { sound::play(clip, why) }
 }
 /// Says it: on screen, in Earlier today, and with its sound. What the person answers comes back on a thread of its own.
 pub fn show(n: Notice, f: impl FnOnce(&str) + Send + 'static) { put(n, None, Some(Box::new(f))) }
 pub fn tell(n: Notice) { put(n, None, None) }
 /// Only written down, for Earlier today.
 pub fn note(what: &str) { board().note(now(), what); BELL.notify_all() }
-/// `saying` is the recorded line that is true of it. Most notices have none.
-pub fn saying(n: Notice, l: Line, f: impl FnOnce(&str) + Send + 'static) { put(n, Some(l), Some(Box::new(f))) }
+/// `why` is what the voice may add to it. Most notices have nothing.
+pub fn saying(n: Notice, l: Cause, f: impl FnOnce(&str) + Send + 'static) { put(n, Some(l), Some(Box::new(f))) }
 /// Asks, and waits for the answer. None if there was none.
 pub fn ask(n: Notice, secs: u64) -> Option<String> {
     if !board().on { let b: Vec<(&str, &str)> = n.buttons.iter().map(|x| (x.0.as_str(), x.1.as_str())).collect(); return desk::choose(&n.title, &n.body, &b, secs) }

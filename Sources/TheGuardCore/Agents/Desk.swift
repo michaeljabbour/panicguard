@@ -23,12 +23,12 @@ public final class Desk {
 
     // MARK: an agent asks
 
-    public struct Caller: Sendable { public var agent: AgentID, families: [UInt64: Family], usedMB: Int? }
+    public struct Caller: Sendable { public var agent: AgentID, families: [UInt64: Family], usedMB: Int?, session: Int32 = 0 }
     /// Who is asking, and how things stand. Call it off the main thread.
     public static let verbs: Set<String> = ["hello", "claim", "renew", "release", "turns"]
     public static func prepare(_ q: Line.Request, pid: Int32, _ f: Families) -> Caller? {
         guard let a = f.agent(of: pid, connects: q.verb == "hello", q.verb == "turns" ? .looks : .takesPart) else { return nil }
-        return Caller(agent: a, families: q.verb == "claim" ? f.sample() : [:], usedMB: q.verb == "claim" ? Families.usedMB() : nil)
+        return Caller(agent: a, families: q.verb == "claim" ? f.sample() : [:], usedMB: q.verb == "claim" ? Families.usedMB() : nil, session: q.session == true ? pid : 0)
     }
     public func answer(_ q: Line.Request, _ c: Caller, now: Int) -> Reply {
         var r: TurnReply?
@@ -36,7 +36,11 @@ public final class Desk {
         case "hello": agents.meet(c.agent)
         case "claim":
             if !c.families.isEmpty { agents.look(c.families, .init(usedMB: c.usedMB, short: agents.world?.short ?? false, freeMB: agents.world?.freeMB ?? 0)) }
-            guard let mb = q.mb, mb > 0 else { return Reply(false, "invalid", "Say how much memory you need, in MB.") }
+            if q.mb ?? 0 <= 0, q.uses?.isEmpty != false, let f = q.files, !f.isEmpty {        // files alone spend nothing
+                if q.preview == true { r = TurnReply("preview", "No reservation. Claim without preview to say you are on these files."); break }
+                r = agents.mark(c.agent, f, session: c.session, now: now); break
+            }
+            guard let mb = q.mb, mb > 0 else { return Reply(false, "invalid", "Say how much memory you need, in MB. Only a claim on files alone can leave it out.") }
             let advice = q.provider.flatMap { capacity?.advice(provider: $0, slot: q.slot ?? "default", bucket: q.bucket,
                 bid: q.bid ?? 0, now: Int(Date().timeIntervalSince1970)) }
             let warning = q.uses?.contains { startupWarnings.contains($0.lowercased()) } == true ?
@@ -52,7 +56,7 @@ public final class Desk {
                 reply.turn = result
                 return reply
             }
-            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: bid, why: q.reason, files: q.files ?? []), now: now)
+            r = agents.claim(c.agent, ClaimAsk(mb: mb, leastMB: q.least_mb, minutes: q.minutes ?? 10, uses: q.uses ?? [], bid: bid, why: q.reason, files: q.files ?? [], session: c.session), now: now)
             r?.advice = advice
             r?.compatibility = warning
         case "renew", "release":

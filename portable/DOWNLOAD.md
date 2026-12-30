@@ -38,7 +38,7 @@ python3 scripts/connect-agents.py --remove --apply
 python3 integrations/setup_sessions.py --remove
 ```
 
-If you moved it, run the setup commands again from the new place. **Install and restart** in the app replaces only the program. To update the scripts too, quit TheGuard and unpack the new download over this folder:
+If you moved it, run the setup commands again from the new place. **Install and restart** in the app replaces the program and the scripts beside it. Until 0.6.1 it replaced only the program. If you update from there, or the app says some scripts weren't updated, quit TheGuard and unpack the new download over this folder:
 
 ```sh
 tar -xzf theguard-NEW-linux-x64.tar.gz --strip-components=1 -C /path/to/this/folder
