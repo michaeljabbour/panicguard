@@ -61,7 +61,11 @@ final class ClaimTests: XCTestCase {
         XCTAssertTrue(meet(try one(main, "src"), try one(main, "src/new/Login.swift")), "a folder holds what is in it, there yet or not"); XCTAssertFalse(meet(try one(main, "src/app"), try one(main, "src/apple")))
         XCTAssertTrue(meet(try one(main + "/src", "../src/./a.swift"), try one(main, "src/*.swift")), "however it is written"); XCTAssertTrue(meet(try one(d + "/link", "src/new.swift"), try one(main, main + "/src")), "a link leads to the same place")
         XCTAssertFalse(meet(try one(main, "src/a.swift"), try one(tree, "src/a.swift")), "the same file in another worktree is another file"); XCTAssertFalse(meet(try one(main), try one(tree)), "even when one worktree is inside the other")
-        XCTAssertTrue(meet(try one(main), try one(sub, "b.swift")), "a submodule is part of its worktree"); XCTAssertEqual(try one(tree).shown, "."); XCTAssertEqual(try one(tree, "src/a.swift").shown, "src/a.swift")
+        XCTAssertTrue(meet(try one(main), try one(sub, "b.swift")), "a submodule is part of its worktree")
+        try f.createDirectory(atPath: tree + "/lib", withIntermediateDirectories: true); try "gitdir: /x/app/.git/worktrees/fix/modules/lib\n".write(toFile: tree + "/lib/.git", atomically: true, encoding: .utf8); XCTAssertTrue(meet(try one(tree), try one(tree + "/lib", "b.swift")), "in a linked worktree too")
+        try "gitdir: /x/app/.git/modules/lib/worktrees/two\n".write(toFile: tree + "/lib/.git", atomically: true, encoding: .utf8); XCTAssertFalse(meet(try one(tree), try one(tree + "/lib", "b.swift")), "but a submodule's own worktree is separate")
+        try f.createDirectory(atPath: d + "/far/dir", withIntermediateDirectories: true); try f.createSymbolicLink(atPath: main + "/out", withDestinationPath: d + "/far/dir"); XCTAssertEqual(try one(main, "out/../a.txt"), try one(d, "far/a.txt"), "a link is followed before the step back")
+        XCTAssertEqual(try one(tree).shown, "."); XCTAssertEqual(try one(tree, "src/a.swift").shown, "src/a.swift")
         XCTAssertEqual(WorkFile.find([], worktree: nil).missed, 0); XCTAssertEqual(WorkFile.find(["src/a.swift", ""], worktree: nil).missed, 2, "whose src?"); XCTAssertEqual(WorkFile.find([], worktree: "app").missed, 1); XCTAssertEqual(WorkFile.find(Array(repeating: "a", count: 40), worktree: main).missed, 8)
     }
     func testAClaimNotRenewedEnds() {

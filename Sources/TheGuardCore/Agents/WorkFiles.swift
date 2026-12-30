@@ -29,15 +29,12 @@ public struct WorkFile: Codable, Equatable, Sendable {
     private static func home(_ p: String) -> String { p == "~" || p.hasPrefix("~/") ? NSHomeDirectory() + p.dropFirst() : p }
     private static func place(_ p: String) -> WorkFile? {
         guard p.hasPrefix("/"), p.utf8.count <= longest, !p.contains("\0") else { return nil }
-        var parts: [String] = []
+        // One step at a time, so a link is followed before a `..` after it. What isn't there yet is taken as written. src/** is src.
+        var all: [String] = []
         for x in p.split(separator: "/").map(String.init) {
-            if x.contains("*") { break }        // src/** is src
-            if x == ".." { _ = parts.popLast() } else if x != "." { parts.append(x) }
+            if x.contains("*") { break }; if x == "." { continue }; if x == ".." { _ = all.popLast(); continue }
+            all.append(x); if let r = realpath("/" + all.joined(separator: "/"), nil) { all = String(cString: r).split(separator: "/").map(String.init); free(r) }
         }
-        // A file may not be there yet, so links are followed as far as the path exists.
-        var there = parts.count, real = "/"
-        while there > 0 { if let r = realpath("/" + parts[..<there].joined(separator: "/"), nil) { real = String(cString: r); free(r); break }; there -= 1 }
-        let all = real.split(separator: "/").map(String.init) + parts[there...]
         for n in stride(from: all.count, to: 0, by: -1) {
             let root = "/" + all[..<n].joined(separator: "/")
             if isWorktree(root) { let f = WorkFile(root: root, path: all[n...].joined(separator: "/")); return f.sound ? f : nil }
@@ -48,7 +45,9 @@ public struct WorkFile: Codable, Equatable, Sendable {
     private static func isWorktree(_ d: String) -> Bool {
         var folder: ObjCBool = false; guard FileManager.default.fileExists(atPath: d + "/.git", isDirectory: &folder) else { return false }
         guard !folder.boolValue, let s = try? String(contentsOfFile: d + "/.git", encoding: .utf8) else { return true }
-        return !s.contains("/modules/") || s.contains("/worktrees/")
+        // Whichever is last: a worktree can have submodules, and a submodule worktrees.
+        guard let m = s.range(of: "/modules/", options: .backwards) else { return true }
+        return s.range(of: "/worktrees/", options: .backwards).map { $0.lowerBound > m.lowerBound } ?? false
     }
 }
 /// Another agent on the same files. `paths` are the asking agent's own, so nobody learns what the other one named.
