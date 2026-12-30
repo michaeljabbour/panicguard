@@ -131,8 +131,9 @@ import TheGuardCore
         guard !demo else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         chmod(folder.path, 0o700); try? FileManager.default.removeItem(at: folder.appendingPathComponent("ask"))
+        Sound.shared.hushed = { [weak self] in self.map { w in !w.lit() || w.using.contains { $0.uses == .microphone || $0.uses == .camera } } ?? false }
         pauser = Pauser(file: folder.appendingPathComponent("paused.json"))
-        if pauser?.unreadable == true { show(.critical, Words.recordLost) }
+        if pauser?.unreadable == true { show(.critical, Words.recordLost, saying: .unsure) }
         if let d = try? Data(contentsOf: folder.appendingPathComponent("events.json")) { events = (try? JSONDecoder().decode([Event].self, from: d)) ?? [] }
         if let f = pauser?.freed, !f.isEmpty { show(.good, Words.back(f.map(\.name)), icon: f[0].bundlePath, clip: .released) }      // after the past is loaded, or saying this would replace it
         // Without this, macOS may slow a quiet background app exactly when it is needed.
@@ -270,7 +271,7 @@ import TheGuardCore
         case .memoryRecovered:
             turns?.pass = 0
             alerts.removeAll { switch $0.kind { case .critical, .paused: return true; default: return false } }        // no longer true, and it would stand in front of the good news
-            show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: .clear)
+            show(paused.isEmpty ? .good : .safe, Words.recovered(paused), icon: paused.first?.bundlePath, saying: paused.isEmpty ? .clear : .resume)
         case .memoryLow: withUsage(cpu: false) { u in let t = u.max { $0.memory < $1.memory }; self.warn(Words.low(t), t, about: AlertItem.memory) }
         case .memoryRunningOut(let sec): withUsage(cpu: false) { u in
             let g = self.grower(u), can = g.map { self.choice($0.name, Processes.snapshot(cpu: false)) != nil } ?? false
@@ -278,7 +279,7 @@ import TheGuardCore
         case .cpuBusy: withUsage(cpu: true) { u in let t = u.max { $0.cpu < $1.cpu }; self.warn(Words.cpu(t), t, about: "processor") }
         case .hot(let c): withUsage(cpu: true) { u in
             let t = u.max { $0.cpu < $1.cpu }, m = Words.hot(critical: c, t)
-            if c { self.show(.critical, m, icon: t?.bundlePath, about: "heat") } else { self.warn(m, t, about: "heat") } }
+            if c { self.show(.critical, m, icon: t?.bundlePath, about: "heat", saying: .hot) } else { self.warn(m, t, about: "heat") } }
         case .gpuBusy:
             work.async {
                 let all = Processes.snapshot(cpu: false)
@@ -306,10 +307,11 @@ import TheGuardCore
                 if Prefs.autoPause, self.paused.filter({ self.turns?.desk.isWork($0) != true }).count < 3, case .pause(let list) = plan { for c in list.prefix(3) where a == nil { a = self.pauser?.pause(c) } }
                 if let a {
                     self.paused = self.pauser!.paused
-                    self.show(.paused(a), Words.paused(a), icon: a.bundlePath, saying: .paused)
+                    self.show(.paused(a), Words.paused(a), icon: a.bundlePath, saying: .appPaused)
                 } else if !self.alerts.contains(where: { if case .critical = $0.kind { return true }; return false }) {
-                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil, saying: .critical) }
-                    else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath, saying: .critical) }
+                    let why: Speaker.Cause = self.paused.contains { self.turns?.desk.isWork($0) != true } ? .stillShort : .short
+                    if case .blame(let n) = plan { self.show(.critical, Words.blame(n), icon: top?.name == n ? top?.bundlePath : nil, saying: why) }
+                    else { self.show(.critical, Words.criticalNotPaused(top, automatic: Prefs.autoPause), icon: top?.bundlePath, saying: why) }
                 }
             }
         }
@@ -334,7 +336,7 @@ import TheGuardCore
 
     // MARK: what a person can do
 
-    func resume(_ a: PausedApp) { close(a); turns?.desk.personResumed(a, now: Desk.uptime()); pauser?.resume(a); paused = pauser?.paused ?? []; Sound.shared.play(.released); note("You resumed \(a.name)") }
+    func resume(_ a: PausedApp) { close(a); turns?.desk.personResumed(a, now: Desk.uptime()); pauser?.resume(a); paused = pauser?.paused ?? []; Sound.shared.answered(.released); note("You resumed \(a.name)") }
 
     /// Asks politely first, so apps can offer to save. Force is only offered if that fails.
     func quit(_ a: PausedApp) {
@@ -447,14 +449,14 @@ import TheGuardCore
     }
     func toggle(_ a: AppLoad) {
         guard !demo else { return pretend(a) }
-        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if r.ok { Sound.shared.play(.held) } else { note(r.message) } }
+        if let p = paused.first(where: { $0.name == a.name }) { resume(p) } else { let all = Processes.snapshot(cpu: false), r = choice(a.name, all).map { freeze($0, by: nil) } ?? refusal(a.name, all); if r.ok { Sound.shared.answered(.held) } else { note(r.message) } }
         mark(); lastUsage = .distantPast; refreshUsage()
     }
     /// From the notice that it is filling up memory.
     func pause(filling name: String, _ card: UUID) {
         guard !demo else { return dismiss(card) }
         let all = Processes.snapshot(cpu: false), r = choice(name, all).map { freeze($0, by: nil) } ?? refusal(name, all)
-        if r.ok { dismiss(card); Sound.shared.play(.held) } else if let i = alerts.firstIndex(where: { $0.id == card }) { alerts[i].kind = .filling(nil); alerts[i].message.body = r.message }
+        if r.ok { dismiss(card); Sound.shared.answered(.held) } else if let i = alerts.firstIndex(where: { $0.id == card }) { alerts[i].kind = .filling(nil); alerts[i].message.body = r.message }
     }
     func protect(_ n: String, _ on: Bool) { Prefs.protected = on ? Prefs.protected + [n] : Prefs.protected.filter { $0 != n }; lastUsage = .distantPast; refreshUsage() }
     /// Show the change at once, without waiting for the next look.

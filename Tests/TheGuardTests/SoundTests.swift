@@ -6,9 +6,14 @@ import XCTest
 @MainActor final class SoundTests: XCTestCase {
     /// Every recording is there and plays, in every voice, and only the chosen voice is loaded.
     func testEveryRecordingIsThere() throws {
-        for v in Sound.voices { let s = Sound(voice: v); XCTAssertEqual(s.clips.count, Sound.Clip.allCases.count); XCTAssertEqual(s.lines.count, 3)
-            for l in Sound.Line.allCases { let u = try XCTUnwrap(Sound.file("\(v)-\(l.rawValue)")); XCTAssertEqual(try XCTUnwrap(s.lines[l]).duration, try AVAudioPlayer(contentsOf: u).duration, accuracy: 0.01) } }
-        let marshall = Sound(voice: "marshall"), unknown = Sound(voice: "nobody"); XCTAssertEqual(unknown.lines[.clear]?.duration, marshall.lines[.clear]?.duration)
+        for v in Sound.voices { let s = Sound(voice: v); XCTAssertEqual(s.clips.count, Sound.Clip.allCases.count); XCTAssertEqual(s.lines.count, v == "chris" ? 3 : 75)
+            for (n, d) in s.lines { XCTAssertTrue((0.4..<5).contains(try AVAudioPlayer(data: d).duration), "\(v)-\(n)") }; for n in Sound.sample(v) { XCTAssertNotNil(s.lines[n]) } }
+        XCTAssertEqual(Sound(voice: "nobody").voice, "marshall")
+    }
+    /// While one thing is said, nothing else is heard over it.
+    func testOneThingIsHeardAtATime() {
+        let s = Sound(voice: "marshall"); XCTAssertFalse(s.busy); s.play(.emergency, force: true); XCTAssertTrue(s.busy); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 1)
+        s.play(.allClear, force: true); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 1); s.hear("kimberly"); XCTAssertTrue(s.busy); XCTAssertEqual(s.clips.values.filter(\.isPlaying).count, 0); s.quiet(); XCTAssertFalse(s.busy)
     }
     func testTheVoiceStaysQuietWhenItShould() {
         XCTAssertTrue(Sound.speaks(on: true, reader: false, language: "en-GB")); XCTAssertFalse(Sound.speaks(on: false, reader: false, language: "en-US"))

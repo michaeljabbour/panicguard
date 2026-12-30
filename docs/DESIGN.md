@@ -116,9 +116,21 @@ Six recordings of plucked strings and felt, all in D, told apart by rhythm as we
 | All clear | There is enough memory again |
 | Emergency | Look now. It plays twice and is the loudest |
 
-The voice is three recorded lines, in a choice of three voices: Marshall, Kimberly and Chris. It speaks only about running out of memory, and never names an app. The system's speech engine isn't used. The voice is off by default, and stays quiet when VoiceOver is on or the Mac isn't set to English. If a recording is missing, there's silence.
+The voice is recorded, in a choice of three: Marshall, Kimberly and Chris. It speaks only about emergencies, and never names an app. The system's speech engine isn't used. Marshall and Kimberly say short sentences that combine: what happened, what TheGuard did, what to do. Each sentence is recorded in five phrasings, and all five are used before one comes back. Chris has three whole lines.
 
-A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
+How it behaves, the same on every system:
+
+- The sound comes first, then the words. Nothing is ever said over something else. What happens during the sound is told as one message.
+- What matters more ends the message, but never in the middle of a sentence. The rest waits its turn, and after 20 seconds it's left to the screen.
+- What is no longer true isn't said. All clear is said only if the voice said there was trouble.
+- The same thing again within 10 minutes is said in fewer words. After three alarms in half an hour the voice rests, and only the sound plays. If nothing could be paused it still speaks, at most every 5 minutes, because only the person can help.
+- When the person pauses or resumes something, the voice finishes its sentence and stops. Turning it off stops it at once.
+- It's off by default. It stays quiet when a screen reader is on, the system isn't in English, or the camera or microphone is in use, and on the Mac when the screen is off. The sound still plays.
+- If a recording is missing, there's silence.
+
+The rules are in `Speaker.swift` and `voice.rs`. Change both.
+
+A line catches on the pointer, stretches and releases. Optional synthesized plucks follow the order of the sweep. Thicker lines sound lower, and every line in a view has its own note as far as the notes go, from a scale of five in D, so any sweep is in tune with itself and with the recordings. The timing and weight wander a little, as a hand does. Strings never sound over an alert or a voice. Keep overlapping notes quiet and playback off the main thread so fast movements stay responsive.
 
 ## Accessibility
 

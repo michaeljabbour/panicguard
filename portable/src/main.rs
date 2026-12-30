@@ -1,7 +1,7 @@
 //! TheGuard's portable engine. It speaks the same contract as the Mac app (docs/AGENTS.md):
 //! `--json` for one snapshot, `--mcp` for AI agents, `--pause` and `--resume` for people, `--guard` for the tray menu.
 #![cfg_attr(windows, windows_subsystem = "console")]
-mod claims; mod desk; mod door; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates;
+mod claims; mod desk; mod door; mod drill; mod family; mod feedback; mod files; mod guard; mod keep; mod line; mod notices; mod privacy; mod record; mod reports; mod rubric; mod sound; mod state; mod today; mod turns; mod ui; mod updates; mod voice;
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, fs, io::{BufRead, IsTerminal, Write}, path::PathBuf, thread, time::{Duration, SystemTime, UNIX_EPOCH}};
 use state::{AppView, Level, Readings};

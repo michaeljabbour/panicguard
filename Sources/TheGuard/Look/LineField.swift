@@ -147,7 +147,7 @@ struct LineField: View {
     @discardableResult static func drag(_ m: LineModel, from a: CGPoint?, to b: CGPoint?, _ wires: [LineModel.Wire], reach: Double = 6, sounds: Bool = true) -> [LineModel.Slip] {
         let had = m.holding, out = m.drag(from: a, to: b, wires, reach: reach)
         if had || m.holding || !out.isEmpty { NotificationCenter.default.post(name: touched, object: m, userInfo: ["slips": out.count]) }
-        if sounds { LineSound.strum(out) }; return out
+        if sounds, !out.isEmpty { let notes = PluckedString.tune(wires.map(\.width)); LineSound.strum(out) { s in wires.firstIndex { $0.id == s.id }.map { notes[$0] } ?? 0 } }; return out
     }
     private func rouse(_ s: Double) {
         guard !reduce else { return }

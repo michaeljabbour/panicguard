@@ -30,8 +30,8 @@ extension Watch {
         return b
     }
 
-    /// Says it: on screen, in Earlier today, and with its sound. `saying` is the recorded line that is true of it. Most notices have none.
-    func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil, about: String? = nil, clip: Sound.Clip? = nil, saying: Sound.Line? = nil, silent: Bool = false) {
+    /// Says it: on screen, in Earlier today, and with its sound. `saying` is what the voice may add to it. Most notices have nothing.
+    func show(_ k: AlertItem.Kind, _ m: Message, icon: String? = nil, about: String? = nil, clip: Sound.Clip? = nil, saying: Speaker.Cause? = nil, silent: Bool = false) {
         let a = AlertItem(kind: k, message: m, iconPath: icon, about: about), old = alerts.first { $0.key == a.key }
         put(a); note(m.title)
         // The same thing again isn't worth a second sound, unless it got worse.
