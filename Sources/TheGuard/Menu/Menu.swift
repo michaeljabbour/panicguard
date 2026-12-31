@@ -59,7 +59,7 @@ struct MenuBody: View {
 
     private var overview: some View {
         HStack {
-            button(.connections) { Label("Setup", systemImage: "link") }.accessibilityLabel(state.says(.connections))
+            button(.connections) { Label("AI tools", systemImage: "link") }.accessibilityLabel(state.says(.connections))
             Spacer(minLength: 0)
             button(.agents) { Label("Open Agents", systemImage: "arrow.up.right.square") }.accessibilityLabel(state.says(.agents))
         }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 8).padding(.vertical, 5).overlay(alignment: .top) { Divider() }
@@ -366,7 +366,7 @@ struct MenuBody: View {
         VStack(spacing: 0) {
             if state.linksSetup || watch.newer == nil {
                 HStack(spacing: 2) {
-                    if state.linksSetup { button(.connections) { Text("Setup") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
+                    if state.linksSetup { button(.connections) { Text("AI tools") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
                     Spacer(minLength: 0)
                     if watch.newer == nil { button(.update) { Text(watch.updateTitle) }.disabled(watch.checkingVersion).help("TheGuard " + Watch.version + ". Checks GitHub for a stable release").accessibilityLabel(watch.updateTitle + ", installed version " + Watch.version) }
                 }

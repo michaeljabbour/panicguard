@@ -14,6 +14,7 @@ import TheGuardCore
     @Published var stories: [SessionStory] = []          // what each session got done in this period
     @Published var slowdowns: [Slowdown] = []            // when the Mac was short of something, and what grew before
     @Published var section = SettingsSection.general
+    func showTools() { section = .tools; tab = .settings }
     func showAgents(_ page: AgentsView.Page) {
         agentPage = page
         agentRequest += 1
@@ -121,7 +122,7 @@ struct ConsoleView: View {
                 case .agents: AgentsView(watch: watch, page: model.agentPage, totalMB: Int(watch.reading.totalBytes >> 20)).id(model.agentRequest)
                 case .bids: AgentsView(watch: watch, page: model.agentPage == .turns ? .turns : .table, totalMB: Int(watch.reading.totalBytes >> 20)).id("bids \(model.agentRequest)")
                 case .history: ConsoleHistory(model: model, watch: watch)
-                case .settings: SettingsView(model: model, total: watch.reading.totalBytes)
+                case .settings: SettingsView(model: model, watch: watch)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }

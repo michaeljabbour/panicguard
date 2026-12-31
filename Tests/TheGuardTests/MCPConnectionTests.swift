@@ -40,6 +40,8 @@ final class MCPConnectionTests: XCTestCase {
         menu.grouped = false
         menu.canExpand = true
         var destination: AgentsView.Page?
+        var tools = false
+        watch.openTools = { tools = true }
         watch.openAgents = { destination = $0 }
         XCTAssertTrue(menu.spots().contains(.connections), "nothing reports yet, so the small menu says how to connect")
         watch.feed.pretend(HealthRow.sample())
@@ -51,7 +53,8 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertEqual(menu.rows().count, 10)
         XCTAssertTrue(menu.spots().contains(.connections))
         menu.click(.connections)
-        XCTAssertEqual(destination, .connections)
+        XCTAssertTrue(tools)
+        XCTAssertNil(destination)
         menu.click(.agents)
         XCTAssertEqual(destination, .health)
         watch.open = "Mail"
@@ -99,12 +102,13 @@ final class ParticipationTests: XCTestCase {
         let (w, state) = menu(.calm)
         let model = ConsoleModel(folder: nil)
         w.openAgents = { model.showAgents($0) }
+        w.openTools = { model.showTools() }
         XCTAssertFalse(state.spots().contains(.update)); state.extra = true
         XCTAssertTrue(state.spots().contains(.update))
         XCTAssertEqual(state.says(.update), "Check for updates")
         state.click(.connections)
-        XCTAssertEqual(model.tab, .agents)
-        XCTAssertEqual(model.agentPage, .connections)
+        XCTAssertEqual(model.tab, .settings)
+        XCTAssertEqual(model.section, .tools)
         model.showAgents(.health)
         XCTAssertEqual(model.agentPage, .health)
         w.newer = "0.6.0"

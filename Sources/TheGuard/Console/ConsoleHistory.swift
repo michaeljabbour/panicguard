@@ -63,7 +63,7 @@ struct HistorySummary: View {
     }
     private func clock(_ t: Int) -> String { Moment.clock(Date(timeIntervalSince1970: Double(t))) }
     @ViewBuilder private var sessions: some View {
-        if model.stories.isEmpty { Text("No session reported in this time. Agents → Setup says how to connect one.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+        if model.stories.isEmpty { Text("No session reported in this time. Open Settings → AI tools to connect one.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
         ForEach(model.stories.prefix(30)) { s in
             VStack(alignment: .leading, spacing: 3) {
                 HStack { Text(s.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle); Spacer(minLength: 8); Text(Insight.span(max(60, s.to - s.from))).foregroundStyle(p.quiet).fixedSize() }

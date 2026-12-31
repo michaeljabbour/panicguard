@@ -131,7 +131,7 @@ struct SessionsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("No session is reporting now.").font(.system(size: 15))
                 Text("Connect Claude Code, Codex or Amplifier to see what each one is doing, how full its context is and when it waits for you.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
-                Button("Open setup") { navigate(.connections) }.buttonStyle(PillButton())
+                Button("Open AI tools in Settings") { watch.openTools() }.buttonStyle(PillButton())
             }
         }
         ForEach(rows) { r in

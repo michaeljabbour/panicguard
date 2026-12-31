@@ -39,11 +39,16 @@ import TheGuardCore
 
         // C1
         let free = parts().first { $0.value.contains("free of") || $0.name.contains("free of") }; say("now: says how much is free", (free.map { $0.name + $0.value } ?? "").contains("46 GB"), "\(String(describing: free))")
-        say("now: opens agent connections", await press("console.connections") && m.tab == .agents && m.agentPage == .connections)
+        say("now: opens AI tools in Settings", await press("console.connections") && m.tab == .settings && m.section == .tools)
+        say("settings: both permissions are available", part("Connect Antigravity MCP") != nil && part("Connect Antigravity usage") != nil)
         m.tab = .now; await wait(0.5)
         say("now: opens AI activity", await press("console.activity") && m.tab == .agents && m.agentPage == .health)
+        say("agents: no second setup page", part("Setup") == nil && part("Manage all") == nil)
         m.tab = .now; await wait(0.5)
         say("now: opens this computer", await press("console.computer") && m.tab == .computer)
+        say("computer: readings without registration controls", parts().contains { ($0.name + $0.value).contains("Memory available") } && part("AI tools") == nil && part("Connect Antigravity MCP") == nil)
+        say("computer: container details", await press("Containers") && parts().contains { ($0.name + $0.value).contains("Docker") })
+        say("computer: hardware details", await press("Hardware") && part("How to read the gauges") != nil)
         m.tab = .now; await wait(0.5)
         // C2, and the action table's rows for a bundle and the record
         let bundle = part("Music"); say("bundle: offers everything without a mouse", bundle.map { Set(["Pause", "Show in Finder", "Never pause it", "Quit it…"]).isSubset(of: offers($0)) } ?? false, "\(bundle?.actions ?? [])")

@@ -58,7 +58,7 @@ struct WorkloadView: View {
 
     @ViewBuilder private var workers: some View {
         title("Workers by session")
-        if now.trees.isEmpty { quiet(!looked ? "Looking…" : "No session has said which program it runs in. Connect session reports in Setup.") }
+        if now.trees.isEmpty { quiet(!looked ? "Looking…" : "No session has said which program it runs in. Connect session reports in Settings under AI tools.") }
         ForEach(now.trees) { t in
             VStack(alignment: .leading, spacing: 3) {
                 HStack { Text(t.name).fontWeight(.medium).lineLimit(1); Spacer(minLength: 8); Text(size(t.totalMB)).monospacedDigit() }

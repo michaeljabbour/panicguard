@@ -19,7 +19,7 @@ Every surface keeps one order: **who needs you**, then **how much pressure there
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. **Agents → Workload** traces programs to the session that started them. |
 | Who can see or hear me right now? | The icon's eye, then the last row of the menu | The count covers distinct apps with detected live access. Permission alone does not establish current use. |
 | Can I start another build? | Bids | The table shows how much memory is up for bids, who is next and what each bid counts for. **Timeline** adds when each turn ends. |
-| Which clients have connected to TheGuard? | Agents → Setup | Compare each profile with the sessions currently reporting that client name. |
+| Which clients have connected to TheGuard? | Settings → AI tools | Compare each profile with the sessions currently reporting that client name. |
 | What happened while I was away? | Console → History | Turns finished, time spent waiting for you, failures, and the session that changed most before a slowdown. |
 
 ### The icon

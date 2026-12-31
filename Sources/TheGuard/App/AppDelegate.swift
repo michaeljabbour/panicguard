@@ -129,6 +129,12 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
+        Self.watch.openTools = { [weak self] in
+            self?.menu.performClose(nil)
+            self?.makeConsole()
+            self?.model?.showTools()
+            self?.openConsole()
+        }
         Self.watch.openAgentSettings = { [weak self] in
             self?.openConsole(.settings)
             self?.model?.section = .agents
@@ -228,7 +234,10 @@ import SwiftUI
     }
     func openConsole(_ tab: ConsoleModel.Tab? = nil) {
         makeConsole(); LineSound.prepare(); if let tab { model?.tab = tab }
-        model?.load(); NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
+        model?.load()
+        // Exercising deep links in the console check must leave the user's keyboard alone.
+        if Self.watch.demo && CommandLine.arguments.contains("--check-console") { return }
+        NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
     }
     func openSettings() { openConsole(.settings) }
 }

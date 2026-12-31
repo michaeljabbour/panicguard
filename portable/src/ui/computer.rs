@@ -1,4 +1,4 @@
-//! This computer: what about it is in the agents' way, which AI tools are connected, and what it is made of. The guard looks while a window is open.
+//! This computer: what about it is in the agents' way, and what it is made of. The guard looks while a window is open.
 use super::{finish::{light, regular}, *};
 use crate::{check::{Row, CHECKS}, insight, tools::Job};
 
@@ -27,7 +27,7 @@ impl Ui {
         p.text(r.min + vec2(40.0, 44.0), Align2::LEFT_CENTER, title, light(29.0), c.ink); p.text(r.min + vec2(40.0, 75.0), Align2::LEFT_CENTER, note, regular(14.0), c.quiet); if self.sized(ui, pos2(r.right() - 40.0, r.top() + 35.0), true, 30.0, "Look again", Look::Edge).clicked() { self.act.look_at_computer() }
         self.columns(ui, Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max), "computer-page", 0.48, |s, ui| {
             let mut l: Vec<&Row> = seen.rows.iter().filter(|r| r.group == CHECKS).collect(); l.sort_by_key(|r| !r.matters); s.titled(ui, CHECKS, ""); if l.is_empty() { s.words(ui, "What can slow agents or stop them: power, limits, disk space, a proxy, the clock, changed provider addresses, Intel translation and more.", regular(12.5), c.quiet) } for r in l { s.row(ui, r) }
-            s.rule(ui); s.tools(ui); s.rule(ui); let on = s.set.check_computer; let (q, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover()); ui.painter().text(q.left_center(), Align2::LEFT_CENTER, "Look by itself", finish::medium(13.0), c.ink); if s.toggle(ui, Rect::from_min_size(pos2(q.right() - 44.0, q.top()), vec2(44.0, 26.0)), q, on, "Look by itself") { let mut x = s.act.settings(); x.check_computer = !on; let d = s.act.set(x); s.say(d) }
+            s.rule(ui); let on = s.set.check_computer; let (q, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover()); ui.painter().text(q.left_center(), Align2::LEFT_CENTER, "Look by itself", finish::medium(13.0), c.ink); if s.toggle(ui, Rect::from_min_size(pos2(q.right() - 44.0, q.top()), vec2(44.0, 26.0)), q, on, "Look by itself") { let mut x = s.act.settings(); x.check_computer = !on; let d = s.act.set(x); s.say(d) }
             s.words(ui, "While a window of TheGuard is open. Nothing is saved or sent, and nothing that tells this computer from another is read.", regular(12.0), c.quiet);
             s.rule(ui); s.containers(ui, &engines, known);
         }, |s, ui| {
@@ -35,8 +35,8 @@ impl Ui {
         });
     }
     fn row(&self, ui: &mut Egui, r: &Row) { self.pair(ui, &r.name, &r.is, r.matters); if !r.why.is_empty() { self.words(ui, &r.why, regular(12.0), if r.matters { self.c.heavy } else { self.c.quiet }) } ui.add_space(6.0) }
-    fn tools(&mut self, ui: &mut Egui) {
-        let (t, c) = (self.v.tools.clone(), self.c); self.titled(ui, "AI tools", if t.busy { "Working\u{2026}" } else { "" }); let new = self.offered(); if !new.is_empty() { self.offer(ui, &new, false) }
+    pub(super) fn tool_settings(&mut self, ui: &mut Egui) {
+        let (t, c) = (self.v.tools.clone(), self.c); self.titled(ui, "Agent apps", if t.busy { "Working\u{2026}" } else { "" }); let new = self.offered(); if !new.is_empty() { self.offer(ui, &new, false) }
         if !t.said.is_empty() { self.words(ui, &t.said, regular(12.5), c.ink); ui.add_space(6.0) } if t.all.is_empty() && !t.busy && t.said.is_empty() { self.words(ui, if t.known { "None with a settings file was found." } else { "Looking for them needs Python 3.9 or later." }, regular(12.5), c.quiet) }
         for x in &t.all { let (q, _) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), Sense::hover()); let word = if x.managed { "Disconnect" } else if x.ready() && self.set.agents_share { "Connect" } else { "" }; let mut right = q.right();
             if !word.is_empty() && !t.busy { let w = width(ui.painter(), word, finish::medium(13.0)) + 24.0; let b = Rect::from_min_size(pos2(right - w, q.top() + 3.0), vec2(w, 28.0)); ui.painter().rect_stroke(b, 8.0, Stroke::new(1.0, c.edge), StrokeKind::Inside); if self.hit(ui, b, ("tool", &x.name), &format!("{word} {}", x.name), Role::Button, None, true).clicked() { self.act.tools(if x.managed { Job::Remove(x.name.clone()) } else { Job::Connect(Some(x.name.clone())) }) } ui.painter().text(b.center(), Align2::CENTER_CENTER, word, finish::medium(13.0), c.ink); right = b.left() - 12.0 }

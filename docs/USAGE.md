@@ -4,7 +4,7 @@ A Mac can have ample memory while an account is almost out of credits. **Agents 
 
 ## Choose a source
 
-Choose **Agents → Setup → AI sources**. **Connect** shows exactly what a source reads. For Codex, Antigravity or Copilot, choose **Check once** or **Allow automatic**. Both use your existing signed-in command-line client and may contact the provider. Automatic checks start only after a successful reading and repeat every 30 minutes while TheGuard runs. Local models use loopback every 15 seconds. **Manage → Disconnect** stops future checks and preserves earlier readings.
+Choose **Settings → AI tools → AI sources**. **Connect** shows exactly what a source reads. For Codex, Antigravity or Copilot, choose **Check once** or **Allow automatic**. Both use your existing signed-in command-line client and may contact the provider. Automatic checks start only after a successful reading and repeat every 30 minutes while TheGuard runs. Local models use loopback every 15 seconds. **Manage → Disconnect** stops future checks and preserves earlier readings.
 
 On Windows and Linux, open **Settings → Subscriptions**. The same three providers have **Check once** and **Allow automatic**, with the same rules, and **Stop checking** ends it. This needs Python 3.9 or later. Everything else here arrives through [scripts](#use-a-local-report).
 

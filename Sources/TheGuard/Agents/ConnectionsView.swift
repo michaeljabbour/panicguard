@@ -15,7 +15,32 @@ struct MCPProfile: Decodable, Identifiable {
     } + [.init(name: "Antigravity", status: "Ready", guidance: "Missing"), .init(name: "OpenCode", status: "Ready"), .init(name: "Copilot CLI", status: "Disabled")]
 }
 
+/// Asked once, for people who had TheGuard before it connected tools at the start. Whatever the answer, it isn't asked again.
+struct ToolOffer: View {
+    let watch: Watch
+    var small = false
+    @ObservedObject private var setup = MCPSetup.shared
+    @AppStorage("toolsOffered") private var offered = false
+    @AppStorage("agentsShare") private var share = true
+    @Environment(\.palette) private var p
+    var body: some View {
+        let new = (watch.demo ? MCPProfile.sample : setup.profiles).filter(\.canAdd).map(\.name)
+        if !offered, share, !setup.busy, !new.isEmpty {
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Connect \(Words.list(new)) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                if !small { Text("They can then ask for memory and take turns. TheGuard adds one entry to each tool\u{2019}s own settings file. They can\u{2019}t see your history, and you can disconnect them here.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+                HStack(spacing: 8) {
+                    Button(small ? "Review AI tools" : "Connect") { if small { watch.openTools() } else { answer(true) } }.buttonStyle(PillButton(prominent: true)).accessibilityIdentifier("console.offer.yes")
+                    Button("No thanks") { answer(false) }.buttonStyle(PillButton()).accessibilityIdentifier("console.offer.no")
+                }
+            }.accessibilityElement(children: .contain)
+        }
+    }
+    private func answer(_ yes: Bool) { guard !watch.demo else { return }; offered = true; if yes { setup.run(.register) } }
+}
+
 struct ConnectionsView: View {
+    var stacked = false
     @ObservedObject var watch: Watch
     @ObservedObject private var setup = MCPSetup.shared
     @ObservedObject private var hooks = SessionSetup.shared
@@ -42,6 +67,7 @@ struct ConnectionsView: View {
                         .buttonStyle(PillButton()).disabled(setup.busy || hooks.busy || watch.demo || !MCPSetup.available)
                     MCPControls(setup: setup, sharing: watch.agents.sharing).disabled(watch.demo)
                 }.font(.system(size: 15, weight: .medium))
+                ToolOffer(watch: watch)
                 if !watch.agents.sharing {
                     HStack {
                         Text("Sharing is off. Turn it on to accept agent requests.")
@@ -49,7 +75,8 @@ struct ConnectionsView: View {
                         Button("Review sharing") { watch.openAgentSettings() }.buttonStyle(PillButton())
                     }
                 }
-                HStack(alignment: .top, spacing: 18) {
+                let columns = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 24)) : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+                columns {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Agent apps").font(.headline).accessibilityAddTraits(.isHeader)
                         Text("Coordinate memory and bids over MCP.").foregroundStyle(p.quiet)
@@ -67,7 +94,7 @@ struct ConnectionsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 AdviceSettings(demo: watch.demo)
-            }.padding(.horizontal, 40).padding(.vertical, 16)
+            }.padding(.horizontal, 28).padding(.vertical, 16)
         }.task {
             guard !watch.demo else { return }
             inspect()

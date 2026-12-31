@@ -1,8 +1,8 @@
-//! Settings, in the console. Seven sections, each short enough to see at once, with a line on top that shows what they change.
+//! Settings, in the console. Eight sections, with a line on top that shows what they change.
 use super::{finish::{light, medium, regular, size}, lines::{self, Felt, Line}, *};
 
 #[derive(Default)] pub struct State { pub section: usize, pub choosing: bool, pub copied: Option<f64> }
-pub const SECTIONS: [&str; 7] = ["General", "Emergencies", "Never pause", "Watching", "AI agents", "Sound and movement", "Subscriptions"];
+pub const SECTIONS: [&str; 8] = ["General", "Emergencies", "Never pause", "Watching", "AI agents", "Sound and movement", "Subscriptions", "AI tools"];
 enum Part { Toggle(bool), Pick(Vec<(&'static str, Option<Color32>)>, Option<usize>), Button(&'static str), Buttons(&'static [&'static str]), Several(Vec<(&'static str, bool)>), Slide(f64), Words }
 
 impl Ui {
@@ -30,6 +30,7 @@ impl Ui {
                 let l = [0u64, 10, 15, 20]; let auto = crate::turns::keep_free(self.v.now.total_mb); if let Some(i) = self.part(ui, &mut y, x, right, "Always keep free", &format!("No agent can use this memory. Automatic is {} here.", size(auto)), Part::Pick(vec![("Automatic", None), ("10%", None), ("15%", None), ("20%", None)], l.iter().position(|x| *x == s.keep_free))) { s.keep_free = l[i as usize] }
                 let l = ["bid", "asked"]; if let Some(i) = self.part(ui, &mut y, x, right, "Who goes first", "", Part::Pick(vec![("Highest bid", None), ("First to ask", None)], index(&s.turn_order, &l))) { s.turn_order = l[i as usize].into() }
                 if self.part(ui, &mut y, x, right, "Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.", Part::Button(if self.settings.copied.is_some_and(|t| self.now - t < 3.0) { "Copied" } else { "Copy the prompt" })).is_some() { ctx.copy_text(self.act.prompt().into()); self.settings.copied = Some(self.now); ctx.request_repaint_after_secs(3.1) } }
+            7 => self.tool_settings(ui),
             6 => { self.part(ui, &mut y, x, right, "Check your limits", "Uses commands you have already signed in to. They may contact their provider. Automatic checks run every 30 minutes, and start once a reading works.", Part::Words);
                 for (n, cli) in crate::budgets::ASKED { let k = self.v.checks.iter().find(|k| k.provider == n).cloned().unwrap_or_default(); let on = s.refresh.iter().any(|r| r == n);
                     let note = if k.busy { "Checking\u{2026}".into() } else if k.failed || !on && !k.said.is_empty() { k.said } else if on { "Checked every 30 minutes.".into() } else { format!("Asks the {cli} command.") };

@@ -68,6 +68,8 @@ import TheGuardCore
             let m = model(.day, mac: true); m.historyPage = .crashes; m.tab = .history; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep"); let w = model(.week); w.go(w.date(0.2)); shot(w, watch(), f, "week", ConsoleView.least)
             Studio.write(SessionList(notes: SessionMoment.at(w.date(0.2), w.sessions), at: w.date(0.2)).finished(), dir.appendingPathComponent("console-sessions-\(f.rawValue).png"), scale: 1)
             shot(model(), watch(), f, "offer"); let c = model(); c.tab = .computer; shot(c, watch(), f, "offer-computer", ConsoleView.least)
+            let tools = model(); tools.tab = .settings; tools.section = .tools
+            shot(tools, watch(), f, "offer-tools", ConsoleView.least)
             let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)
         }
         for (f, size) in [(Finish.black, ConsoleView.least), (.stone, ConsoleView.usual)] { let w = watch(); w.feedback.begin(); w.feedback.text = "The menu opens slowly when I use my second display"; shot(model(), w, f, "feedback", size) }

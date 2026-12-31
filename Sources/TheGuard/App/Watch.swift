@@ -99,6 +99,7 @@ import TheGuardCore
 
     let demo: Bool
     let folder: URL
+    var openTools: () -> Void = {}
     var openAgentSettings: () -> Void = {}
     var openAgents: (AgentsView.Page) -> Void = { _ in }
     var openComputer: () -> Void = {}, openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}

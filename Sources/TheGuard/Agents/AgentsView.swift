@@ -10,14 +10,15 @@ struct AgentDeeds {
     }
 }
 
-/// The console's Agents tab: the sessions, what they run, and how they are set up. Its Bids tab is the same view on the table or the timeline.
+/// The console's Agents tab: sessions and what they run. Its Bids tab is the same view on the table or the timeline.
 struct AgentsView: View {
-    enum Page: String { case health = "Sessions", table = "Table", turns = "Timeline", workload = "Workload", connections = "Setup", signals = "Issues", rubric = "Rules"
-        /// Issues belong to the sessions, and the rules to the setup.
+    enum Page: String { case health = "Sessions", table = "Table", turns = "Timeline", workload = "Workload", signals = "Issues", rubric = "Rules"
+        /// Issues belong to Sessions. Rules open separately from Settings.
         var bids: Bool { self == .table || self == .turns }
-        var tab: Page { self == .signals ? .health : self == .rubric ? .connections : self }
+        var tab: Page { self == .signals ? .health : self }
     }
     @ObservedObject var watch: Watch
+    @Environment(\.dismiss) private var dismiss
     @State var page = Page.health
     @State var explaining = false
     @State var picked: UInt32?
@@ -33,10 +34,11 @@ struct AgentsView: View {
                     Text(note(s)).font(.system(size: 14)).foregroundStyle(p.quiet).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                 }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                if explaining { Button("Back") { explaining = false }.keyboardShortcut(.cancelAction).buttonStyle(PillButton()).tabbed { explaining = false } } else {
+                if page == .rubric {
+                    Button("Done") { dismiss() }.buttonStyle(PillButton()).keyboardShortcut(.cancelAction).tabbed { dismiss() }
+                } else if explaining { Button("Back") { explaining = false }.keyboardShortcut(.cancelAction).buttonStyle(PillButton()).tabbed { explaining = false } } else {
                     if page.bids { Button("How turns work") { explaining = true }.buttonStyle(PlainWords()).tabbed { explaining = true } }
                     if page == .signals { Button("Back to sessions") { page = .health }.buttonStyle(PlainWords()).tabbed { page = .health } }
-                    if page.tab == .connections { Button(page == .rubric ? "Back to setup" : "Rules") { page = page == .rubric ? .connections : .rubric }.buttonStyle(PlainWords()).tabbed { page = page == .rubric ? .connections : .rubric } }
                     Segments(options: pages.map { ($0, $0.rawValue) }, picked: Binding(get: { page.tab }, set: { page = $0 }), label: page.bids ? "Bids" : "Agents").focusable()
                         .onKeyPress(.leftArrow) { move(-1) }.onKeyPress(.rightArrow) { move(1) }.fixedSize()
                 }
@@ -44,7 +46,6 @@ struct AgentsView: View {
             GeometryReader { g in
                 if explaining { TakingTurns(size: g.size) } else {
                     switch page {
-                    case .connections: ConnectionsView(watch: watch)
                     case .health: SessionsView(watch: watch, navigate: { page = $0 })
                     case .workload: WorkloadView(watch: watch)
                     case .table: BidsTable(state: s, total: total, size: g.size, deeds: d, picked: $picked, news: news)
@@ -56,7 +57,7 @@ struct AgentsView: View {
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-    private var pages: [Page] { page.bids ? [.table, .turns] : [.health, .workload, .connections] }
+    private var pages: [Page] { page.bids ? [.table, .turns] : [.health, .workload] }
     private func move(_ n: Int) -> KeyPress.Result { let i = pages.firstIndex(of: page.tab)! + n; guard pages.indices.contains(i) else { return .ignored }; page = pages[i]; return .handled }
     private func title(_ s: AgentsState) -> String {
         if explaining { return "Taking turns" }
@@ -64,13 +65,11 @@ struct AgentsView: View {
         case .health: let n = watch.feed.needs.count; return n > 0 ? AgentNeed.title(n) : "Agent sessions"
         case .table, .turns: return BidTable.title(s)
         case .workload: return "What agents are running"
-        case .connections: return "Connect your agents"
         case .signals: return AgentWords.lookAt(AgentWords.shown(s).signals.count)
         case .rubric: return "What counts as trouble"
         }
     }
     private func note(_ s: AgentsState) -> String {
-        if page == .connections { return "Agent apps take turns over MCP. AI sources report context and limits. You allow each one." }
         if page == .workload { return "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you." }
         if page == .table, !explaining { return BidTable.note(s) }
         return page == .health ? s.sharing ? AgentWords.room(s) + " · " + AgentWords.kept(s) : "Sharing is off. Local app readings are still available." : explaining ? "How agents share the memory, and what gives way when it runs short." : page == .turns ? s.sharing ? AgentWords.room(s) + ". " + AgentWords.kept(s) : AgentWords.kept(s) : page == .signals ? "TheGuard measures all of this itself. What an agent says never changes the result." : "Pick a limit and move it. TheGuard tries the change on your last seven days before using it."

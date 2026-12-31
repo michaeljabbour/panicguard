@@ -6,7 +6,7 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-Choose **Setup** on Now, in the Large menu, or under **Settings → AI agents**. In the Small menu, open the extra choices at the bottom. On earlier versions, use **Review clients** if available or the script below. An app update leaves existing client profiles alone. If it finds tools that aren't connected, TheGuard asks once whether to connect them. On every system, **Computer → AI tools** connects or disconnects each one.
+Choose **Settings → AI tools**. On Mac, **AI tools** on Now and in the menu opens the same page. In the Small menu, open the extra choices at the bottom. On 0.6.3, use **Computer → AI tools**. Updates leave existing profiles alone. If TheGuard finds unconnected tools, it asks once whether to connect them.
 
 | Setting | What it does |
 | --- | --- |
@@ -27,7 +27,7 @@ To confirm participation, open **Bids** during a request. An agent can include a
 
 ### Check connections on Mac
 
-Open **Console → Agents → Setup**. Agent apps on the left can request resources. [AI sources](USAGE.md) on the right can report usage whether or not the agent participates in bidding.
+Open **Console → Settings → AI tools**. Agent apps can request resources. [AI sources](USAGE.md) can report usage whether or not the agent participates in bidding.
 
 ![Agent apps and AI sources with sample connections](pictures/agents-connections.png)
 

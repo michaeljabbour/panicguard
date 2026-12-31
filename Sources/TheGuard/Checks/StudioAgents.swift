@@ -96,8 +96,13 @@ import TheGuardCore
         Studio.write(MenuPanel(watch: candidate, state: menu), dir.appendingPathComponent("agents-menu.png"), scale: 2)
         Studio.write(frame(ClientPermission(profile: .init(name: "Antigravity", status: "Ready", guidance: "Missing"), sharing: true) { _ in }, .black, CGSize(width: 440, height: 302)), dir.appendingPathComponent("agents-permission.png"), scale: 2)
         Studio.write(frame(SourcePermission(source: .codex, resources: candidate.resources, hook: nil, installed: true) { _ in }, .black, CGSize(width: 554, height: 280)), dir.appendingPathComponent("agents-source.png"), scale: 2)
-        shot("connections", sample(), .black, big, page: .connections)
-        shot("connections-small", sample(), .stone, small, page: .connections)
+        for (name, finish, size) in [("connections", Finish.black, big), ("connections-small", .stone, small)] {
+            let model = ConsoleStudio.model()
+            model.tab = .settings
+            model.section = .tools
+            Studio.write(frame(SettingsView(model: model, watch: candidate), finish, size),
+                         dir.appendingPathComponent("agents-\(name).png"), scale: 1)
+        }
         shot("health", sample(), .black, small, page: .health); shot("health-big", sample(), .stone, big, page: .health)
         shot("workload", sample(), .black, big, page: .workload); shot("workload-small", sample(), .stone, small, page: .workload)
         shot("small-turns", sample(), .black, small, picked: 2); shot("small-signals", more(), .stone, small, page: .signals); shot("small-rubric", sample(), .stone, small, page: .rubric); shot("small-how", sample(), .black, small, explaining: true)
@@ -130,7 +135,12 @@ import TheGuardCore
         func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
         func press(_ t: String) async -> Bool { guard let e = all().first(where: { $0.0.hasPrefix(t) })?.1 else { return false }; let ok = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success; await wait(); return ok }
 
-        await open(.connections)
+        let settings = ConsoleStudio.model()
+        settings.tab = .settings
+        settings.section = .tools
+        win.contentView = NSHostingView(rootView: frame(SettingsView(model: settings, watch: w), .black, big))
+        win.orderFrontRegardless()
+        await wait(0.7)
         let connections = all().map(\.0)
         say("connections: registered and live counts are distinct", connections.contains("5 registered") && connections.contains("3 live"))
         say("connections: client, registration and scope are spoken together", connections.contains { $0.contains("Codex") && $0.contains("Registered") && $0.contains("2 × Resources") })
