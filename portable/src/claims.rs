@@ -249,9 +249,9 @@ impl Book {
         yield_order(&r, short_mb.max(1)).into_iter().map(|id| match self.work.iter().find(|w| w.claim.id == id) { Some(w) => (w.claim.agent(), Some(id)), None => (u32::MAX - id, None) }).collect()
     }
     /// Memory is getting short. The lowest bidder is asked to use less, and after twenty seconds the next one is asked too. Nothing is paused for it.
-    pub fn squeeze(&mut self, short_mb: u64, now: u64) {
-        self.mem.short = true; if !self.sharing { return } let g = self.givers(short_mb, now);
-        for (_, id) in g { let Some(i) = id.and_then(|id| self.work.iter().position(|w| w.claim.id == id)) else { continue };
+    pub fn squeeze(&mut self, now: u64) {
+        self.mem.short = true; if !self.sharing { return }
+        for (_, id) in self.givers(u64::MAX, now) { let Some(i) = id.and_then(|id| self.work.iter().position(|w| w.claim.id == id)) else { continue };
             match (self.work[i].less, self.work[i].gave) { (Some(l), _) if now.saturating_sub(l.at) >= 20 => {} (Some(_), _) => return, (None, Some(t)) if now.saturating_sub(t) < 20 => return, (None, Some(_)) => {} (None, None) => { self.ask_less(i, true, now); return } } }
     }
     /// Memory is nearly gone. Everyone it takes is asked and held in the same breath. Returns whose work to hold, lowest bidder first.
@@ -346,7 +346,7 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     /// Whatever an agent does, its work is only paused by the person, or because memory is nearly gone.
     #[test] fn nothing_is_paused_while_there_is_memory() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(500, 0), 0); for i in 0..40 { b.claim(y, &q(90_000, 0), i); }
-        for t in (1..900).step_by(5) { b.outside = t > 600; b.mem.short = t % 100 > 50; if t < 300 { b.renew(x, id(&r), t); } tick(&mut b, t, |_| (30_000, 9_000)); if b.mem.short { b.squeeze(9_000, t); } else { b.ease(&[]); } assert!(b.agents.values().all(|a| a.holds.is_empty()), "{t}"); }
+        for t in (1..900).step_by(5) { b.outside = t > 600; b.mem.short = t % 100 > 50; if t < 300 { b.renew(x, id(&r), t); } tick(&mut b, t, |_| (30_000, 9_000)); if b.mem.short { b.squeeze(t); } else { b.ease(&[]); } assert!(b.agents.values().all(|a| a.holds.is_empty()), "{t}"); }
         assert!(b.signals(9).0.iter().any(|s| s.step == Step::Hold)); assert!(!has(&b, "on hold") && !has(&b, "paused"));
     }
     #[test] fn a_hundred_points_an_hour() {
@@ -417,13 +417,13 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     #[test] fn rules_changed_from_outside_start_nothing_new() { let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(100, 0), 0); let s = all(&b, |_| (0, 0)); let m = b.mem; b.measure(&built_in(), &s, m, true, 1); assert!(b.agents.values().all(|a| a.holds.is_empty())); assert_eq!(a(&b.renew(x, id(&r), 2)), "go", "what is running carries on"); let w = b.claim(y, &q(100, 0), 2); assert_eq!(a(&w), "wait"); b.outside = false; tick(&mut b, 3, |_| (0, 0)); assert_eq!(a(&b.renew(y, id(&w), 4)), "go"); }
     #[test] fn agents_give_way_in_order() {
         let mut b = book(); let (x, y, z) = (b.meet("High", "/h", false), b.meet("Low", "/l", false), b.meet("Unclaimed", "/u", false)); let h = b.claim(x, &Asked { least_mb: 1_500, ..q(3_000, 40) }, 0); let l = b.claim(y, &Asked { least_mb: 1_000, ..q(2_000, 5) }, 0); tick(&mut b, 1, |k| if k == z { (300, 0) } else { (900, 0) }); let calm = |b: &Book| b.agents.values().all(|a| a.holds.is_empty());
-        b.squeeze(9_000, 10); assert_eq!(b.renew(y, id(&l), 12)["mb"], 1_000); assert_eq!(a(&b.renew(x, id(&h), 12)), "go", "one at a time"); assert_eq!(a(&b.claim(z, &q(10, 0), 12)), "wait", "no new claims");
-        b.squeeze(9_000, 25); assert_eq!(a(&b.renew(x, id(&h), 26)), "go"); b.squeeze(9_000, 31); assert_eq!(b.renew(x, id(&h), 32)["mb"], 1_500, "then the next is asked"); b.squeeze(9_000, 99); assert!(calm(&b), "asked, never paused");
+        b.squeeze(10); assert_eq!(b.renew(y, id(&l), 12)["mb"], 1_000); assert_eq!(a(&b.renew(x, id(&h), 12)), "go", "one at a time"); assert_eq!(a(&b.claim(z, &q(10, 0), 12)), "wait", "no new claims");
+        b.squeeze(25); assert_eq!(a(&b.renew(x, id(&h), 26)), "go"); b.squeeze(31); assert_eq!(b.renew(x, id(&h), 32)["mb"], 1_500, "then the next is asked"); b.squeeze(99); assert!(calm(&b), "asked, never paused");
         assert_eq!(b.give_way(300, 100), [z], "work nobody claimed goes first"); assert_eq!(b.give_way(9_000, 101), [y, x]); assert!(b.give_way(9_000, 102).is_empty(), "only then an app"); assert_eq!(a(&b.renew(x, id(&h), 103)), "stop");
         for _ in 0..9 { b.ease(&[x, z]) } assert!(b.agents[&x].holds.contains_key(&Why::Short) && b.agents[&z].holds.contains_key(&Why::Short), "it never carries on by itself"); assert!(b.agents[&y].holds.is_empty(), "but nothing of it was paused, so there is nothing to ask");
         b.let_go(x, 104); assert!(b.agents[&x].holds.is_empty()); assert_eq!(a(&b.renew(x, id(&h), 105)), "go");
     }
-    #[test] fn it_gives_back_when_asked() { let mut b = book(); let x = b.meet("Aider", "/a", false); let r = b.claim(x, &Asked { least_mb: 3_072, ..q(6_144, 0) }, 0); tick(&mut b, 1, |_| (6_000, 0)); b.squeeze(100, 2); assert_eq!(a(&b.renew(x, id(&r), 3)), "use_less"); tick(&mut b, 5, |_| (3_000, 0)); assert!(has(&b, "Memory ran short. Aider went from 6 GB to 3 GB when asked.")); b.squeeze(100, 6); b.squeeze(100, 26); assert!(b.work[0].less.is_none() && b.agents[&x].holds.is_empty(), "it gave what was asked, so it isn't asked again"); b.ease(&[]); b.mem.short = false; assert_eq!(b.renew(x, id(&r), 28)["mb"], 3_072); }
+    #[test] fn it_gives_back_when_asked() { let mut b = book(); let x = b.meet("Aider", "/a", false); let r = b.claim(x, &Asked { least_mb: 3_072, ..q(6_144, 0) }, 0); tick(&mut b, 1, |_| (6_000, 0)); b.squeeze(2); assert_eq!(a(&b.renew(x, id(&r), 3)), "use_less"); tick(&mut b, 5, |_| (3_000, 0)); assert!(has(&b, "Memory ran short. Aider went from 6 GB to 3 GB when asked.")); b.squeeze(6); b.squeeze(26); assert!(b.work[0].less.is_none() && b.agents[&x].holds.is_empty(), "it gave what was asked, so it isn't asked again"); b.ease(&[]); b.mem.short = false; assert_eq!(b.renew(x, id(&r), 28)["mb"], 3_072); }
     #[test] fn the_person_has_the_last_word() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(6_000, 0), 0); let w = b.claim(y, &q(6_000, 0), 0); let (r, w) = (id(&r), id(&w)); b.act(w, AgentAct::First, 1).unwrap(); assert!(b.turns(1).iter().find(|t| t.id == w).unwrap().first);
         b.act(r, AgentAct::Hold, 2).unwrap(); assert_eq!(b.turns(2)[0].state, Turn::Held); assert_eq!(a(&b.renew(x, r, 3)), "stop"); b.act(r, AgentAct::Hold, 4).unwrap(); assert_eq!(a(&b.renew(x, r, 5)), "go"); b.act(r, AgentAct::Less, 6).unwrap(); assert_eq!(b.renew(x, r, 7)["mb"], 3_000);
@@ -434,7 +434,7 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         let mut b = book(); let (x, y, z) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false), b.meet("Goose", "/g", false)); let r = b.claim(x, &q(6_900, 0), 0); tick(&mut b, 1, |k| if k == x { (6_900, 0) } else { (0, 0) }); assert!(b.agents[&x].holds.is_empty());
         let s = [(y, Size { work_mb: Some(9_000), loose_mb: Some(0) })].into(); let m = b.mem; b.measure(&built_in(), &s, m, false, 2); b.agents.get_mut(&z).unwrap().holds.insert(Why::Person, 2);
         b.stop_sharing(3); assert!(b.agents[&y].holds.is_empty() && b.agents[&z].holds.contains_key(&Why::Person)); for t in 4..20 { tick(&mut b, t, |_| (6_900, 5_000)); assert!(b.agents[&x].found.is_empty() && b.agents[&x].holds.is_empty() && b.agents[&y].holds.is_empty(), "it can't claim, so it can't be blamed for not claiming"); }
-        b.outside = true; tick(&mut b, 21, |_| (6_900, 0)); assert!(b.agents[&x].holds.is_empty()); b.squeeze(500, 22); assert!(b.give_way(500, 22).is_empty()); assert_eq!(b.agents[&z].holds.len(), 1); assert_eq!(b.renew(x, id(&r), 23)["status"], "off");
+        b.outside = true; tick(&mut b, 21, |_| (6_900, 0)); assert!(b.agents[&x].holds.is_empty()); b.squeeze(22); assert!(b.give_way(500, 22).is_empty()); assert_eq!(b.agents[&z].holds.len(), 1); assert_eq!(b.renew(x, id(&r), 23)["status"], "off");
         let mut b = book(); let x = b.meet("Codex", "/c", false); b.claim(x, &q(900, 0), 0); tick(&mut b, 1, |_| (900, 0)); assert_eq!(b.give_way(500, 2), [x]); b.stop_sharing(3); assert!(b.agents[&x].holds.contains_key(&Why::Short), "an emergency's stays until the person lets it go"); b.let_go(x, 4); assert!(b.agents[&x].holds.is_empty());
     }
     #[test] fn an_agent_that_closes_leaves_nothing_held() {
@@ -446,6 +446,10 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     #[test] fn what_an_emergency_paused_waits_for_the_person() {
         let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(1_000, 0), 0); tick(&mut b, 1, |_| (2_000, 0)); assert!(b.agents[&x].holds.is_empty()); assert_eq!(b.give_way(500, 2), [x]); assert!(b.give_way(500, 2).is_empty(), "held already"); tick(&mut b, 3, |_| (1_000, 0));
         for _ in 0..9 { b.ease(&[x]) } assert!(!b.agents[&x].holds.is_empty(), "there's room, and it's still theirs to decide"); assert_eq!(a(&b.renew(x, id(&r), 4)), "stop"); b.let_go(x, 5); assert_eq!(a(&b.renew(x, id(&r), 6)), "go");
+    }
+    #[test] fn the_next_bidder_is_asked_when_the_first_does_nothing() {
+        let mut b = book(); let (x, y) = (b.meet("High", "/h", false), b.meet("Low", "/l", false)); let h = b.claim(x, &Asked { least_mb: 1_000, ..q(2_000, 40) }, 0); let l = b.claim(y, &Asked { least_mb: 2_000, ..q(4_000, 5) }, 0); tick(&mut b, 1, |_| (1_900, 0));
+        b.squeeze(10); assert_eq!(a(&b.renew(y, id(&l), 11)), "use_less"); b.squeeze(20); assert_eq!(a(&b.renew(x, id(&h), 21)), "go"); b.squeeze(31); assert_eq!(a(&b.renew(x, id(&h), 32)), "use_less", "though the first alone could have covered it");
     }
     #[test] fn a_new_name_brings_no_new_points() {
         let mut b = book(); let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 80), 1); b.claim(y, &q(8_000, 60), 1); let zc = b.work[0].claim.id; b.release(z, zc, 2); b.renew(x, id(&w), 2); assert_eq!(b.points(x, 3), 40);
