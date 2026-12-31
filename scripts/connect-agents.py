@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Register TheGuard's resource-only stdio server once per installed client. Python 3.9+, 3.11+ for Codex."""
+"""Connect the AI tools on this computer to TheGuard: its resource-only server in each one's settings, and a skill that says when to ask. Python 3.9+."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import stat
 import sys
@@ -29,6 +32,13 @@ FILES = {
     "Copilot CLI": HOME / ".copilot/mcp-config.json",
     "OpenCode": CONFIG / "opencode/opencode.json",
 }
+# Tools that work without a settings file until somebody needs one. Their folder shows that they are here.
+# Not Gemini CLI, which shares its folder with Antigravity, nor Claude Code, which always writes its own.
+STARTS_EMPTY = ("Codex", "Amplifier", "Antigravity", "Qwen Code", "Cursor", "Copilot CLI", "OpenCode")
+# A tool reads its settings when it starts, but finds a new skill while it is open. Most of them share one folder.
+SHARED = HOME / ".agents/skills"
+SKILLS = {"Claude Code": HOME / ".claude/skills", "Cursor": HOME / ".cursor/skills",
+          **{n: SHARED for n in ("Codex", "Antigravity", "Gemini CLI", "Qwen Code", "Copilot CLI", "OpenCode")}}
 
 
 def installed():
@@ -48,10 +58,30 @@ def unique_object(pairs):
     return obj
 
 
+def codex_section(binary):
+    return '\n[mcp_servers.theguard]\ncommand = ' + json.dumps(binary, ensure_ascii=False) + '\nargs = ["--mcp-resources"]\n'
+
+
+def plain_codex(text, binary):
+    """What can be told without a TOML reader, which Python has from 3.11: the Mac's own is 3.9.
+    True: exactly our section, once. False: nothing of ours, and a section can be added. None: anything else, left alone."""
+    if text.count(codex_section(binary)) == 1 and text.lower().count("theguard]") == 1 and "'''" not in text and '"""' not in text:
+        return True
+    # An inline table or a dotted key would clash with a section of the same name.
+    if "theguard" in text.lower() or re.search(r"""^\s*["']?mcp_servers["']?\s*[=.]""", text, re.M):
+        return None
+    return False
+
+
 def modify(name, text, binary, remove=False):
     entry = {"command": binary, "args": ["--mcp-resources"]}
     if name == "Codex":
-        section = '\n[mcp_servers.theguard]\ncommand = ' + json.dumps(binary, ensure_ascii=False) + '\nargs = ["--mcp-resources"]\n'
+        section = codex_section(binary)
+        if tomllib is None:
+            state = plain_codex(text, binary)
+            if state is None or state != remove:
+                return text, bool(state)
+            return (text.replace(section, "", 1), False) if remove else (text + section, True)
         original = tomllib.loads(text)
         current = original.get("mcp_servers", {}).get("theguard")
         if remove and current == entry and section in text:
@@ -96,6 +126,9 @@ def modify(name, text, binary, remove=False):
 
 def inventory(name, text, binary):
     """Only fixed labels may leave the parser. Never run or probe configured commands."""
+    if name == "Codex" and tomllib is None:
+        state = plain_codex(text, binary)
+        return {"status": "Registered", "scope": "Resources"} if state else {"status": "Custom entry" if state is None else "Ready"}
     if name == "Codex":
         servers = tomllib.loads(text).get("mcp_servers", {})
     else:
@@ -140,6 +173,100 @@ def replace(path, old, new):
         os.replace(temp, path)
     finally:
         temp.unlink(missing_ok=True)
+
+
+SKILL = """---
+name: theguard
+description: Ask for a turn before heavy local work on this shared computer. Use before a build, a large test run, a render, a local model, a simulator, parallel jobs or anything else that needs more than about 1 GB of memory or several minutes of processor time.
+---
+
+# Take a turn with TheGuard
+
+Other agents and a person use this computer too. TheGuard shares out its memory by turns and bids.
+
+Run the heavy command through TheGuard. It waits for a turn, runs the command, keeps the turn alive, gives it back and returns the command's own exit code:
+
+```sh
+@COMMAND@ --claim 4000 --minutes 10 --bid 40 --reason "Running the tests" -- npm test
+```
+
+- `--claim` is the memory you expect to need, in MB. Estimate honestly.
+- `--bid` is 0 to 100: how much it matters now. The highest bid goes first.
+- `--uses simulator` names a tool that only one agent can use at a time.
+- `--reason` is one short sentence. The person and other agents see it, so leave out private details.
+- Allow enough time for the wait. Exit code 75 means that nothing was started: do something lighter, then try again.
+- If it says that TheGuard isn't running, the command starts anyway.
+
+If you have TheGuard's own tools `claim`, `renew` and `release`, you can use those instead: start only on `go`, renew every 30 seconds, follow `use_less` and `stop`, and release when done, also after a failure.
+
+Small, quick commands don't need a turn. Never change permissions or settings to get past an approval: let the person decide.
+"""
+SEAL = "\n<!-- Written by TheGuard, which replaces or removes this file only while it is unchanged: "
+
+
+def sealed(body):
+    return body + SEAL + hashlib.sha256(body.encode()).hexdigest() + " -->\n"
+
+
+def skill_text(binary):
+    # PowerShell needs the ampersand to run a quoted path.
+    command = '& "' + binary + '"' if os.name == "nt" else shlex.quote(binary)
+    return sealed(SKILL.replace("@COMMAND@", command))
+
+
+def skill(name, binary, change=None):
+    """The state of a tool's skill, or None if it reads none that we know of. `change` is "add" or "remove"."""
+    if name not in SKILLS:
+        return None
+    folder = SKILLS[name] / "theguard"
+    path = folder / "SKILL.md"
+    if any(x.is_symlink() for x in (path, folder, folder.parent, folder.parent.parent)):
+        return "Custom"
+    new = skill_text(binary)
+    old = None
+    if path.exists():
+        if not path.is_file() or path.stat().st_size > 64 * 1024:
+            return "Custom"
+        old = path.read_bytes().decode()
+        if sealed(old.split(SEAL)[0]) != old:
+            return "Custom"
+    elif folder.exists() and any(folder.iterdir()):
+        return "Custom"
+    if change == "remove":
+        if old is not None:
+            path.unlink()
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        return "Missing"
+    if old == new:
+        return "Installed"
+    if change != "add":
+        return "Missing" if old is None else "Old"
+    folder.mkdir(parents=True, exist_ok=True)
+    if old is None:
+        with path.open("xb") as out:
+            out.write(new.encode())
+    else:
+        replace(path, old.encode(), new)
+    return "Installed"
+
+
+def still_connected(folder, binary, without):
+    """Whether another tool that reads the same skill folder has our entry."""
+    for name, path in FILES.items():
+        try:
+            if name != without and SKILLS.get(name) == folder and path.is_file() and inventory(name, path.read_text("utf-8"), binary)["status"] == "Registered":
+                return True
+        except (ValueError, AttributeError, TypeError, OSError, RecursionError):
+            continue
+    return False
+
+
+def absent(name, path):
+    """A tool that is here but has no settings file yet."""
+    return name in STARTS_EMPTY and path.parent.is_dir() and not path.parent.is_symlink() and not path.exists() and not path.with_suffix(".jsonc").exists()
 
 
 RULE = """---
@@ -200,14 +327,18 @@ if __name__ == "__main__":
                 raise ValueError("expected regular file")
             if name == "Antigravity" and (path.parent.is_symlink() or path.parent.parent.is_symlink()):
                 raise ValueError("linked folder")
-            if not path.is_file():
-                continue
-            if name == "Codex" and tomllib is None:
-                status = "Needs Python 3.11"
+            if absent(name, path):
                 if options.inventory:
-                    profiles.append({"name": name, "status": status})
-                else:
-                    print(name + " · " + status)
+                    profiles.append({"name": name, "status": "Ready"})
+                    continue
+                if options.remove:
+                    continue
+                if not options.apply:
+                    print(name + " · Ready to register")
+                    continue
+                with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as out:
+                    out.write("" if name == "Codex" else "{}")
+            if not path.is_file():
                 continue
             if options.inventory:
                 with path.open("rb") as src:
@@ -218,6 +349,12 @@ if __name__ == "__main__":
                 row = {"name": name, **inventory(name, text, binary)}
                 if row["status"] == "Registered":
                     row["managed"] = modify(name, text, binary, True)[0] != text
+                try:
+                    known = skill(name, binary)
+                except (ValueError, OSError):
+                    known = "Custom"
+                if known:
+                    row["skill"] = known
                 if name == "Antigravity":
                     rule = path.parent / "rules/theguard.md"
                     row["guidance"] = ("Custom" if rule.parent.is_symlink() or rule.is_symlink() else
@@ -240,6 +377,12 @@ if __name__ == "__main__":
                 status = "Registered" if connected else "Removed"
             else:
                 status = "Ready to register" if connected else "Ready to remove"
+            if options.apply and (status == "Removed" and not still_connected(SKILLS.get(name), binary, name) or status == "Registered"):
+                try:
+                    if skill(name, binary, "remove" if options.remove else "add") == "Custom":
+                        print(name + " skill · Yours was kept")
+                except (OSError, ValueError):
+                    print(name + " skill · Check the skills folder")
             if name == "Antigravity" and options.apply and (options.remove and status == "Removed" or options.rule and connected):
                 try:
                     print("Antigravity guidance · " + guidance(path, options.remove))

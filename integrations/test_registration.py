@@ -11,8 +11,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/connect-agents.py"
 
 
-@unittest.skipUnless(sys.version_info >= (3, 11), "Registration requires Python 3.11")
-class RegistrationTests(unittest.TestCase):
+class Isolated(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="The Guard ")
         self.addCleanup(temp.cleanup)
@@ -32,6 +31,9 @@ class RegistrationTests(unittest.TestCase):
         file.chmod(0o600)
         return file
 
+
+@unittest.skipUnless(sys.version_info >= (3, 11), "Reads TOML back")
+class RegistrationTests(Isolated):
     def test_preview_register_repeat_and_remove(self):
         import tomllib
         self.assertEqual(self.invoke("--apply"), "")
@@ -164,5 +166,90 @@ class JSONRegistrationTests(unittest.TestCase):
             subprocess.check_output(call+["--apply"], env=env)
             rows = json.loads(subprocess.check_output(call+["--inventory"], env=env))
             self.assertEqual({r["name"]:r["status"] for r in rows},
-                             {"Cursor":"Registered","Codex":"Needs Python 3.11"})
-            self.assertEqual((root/".codex/config.toml").read_text(),"")
+                             {"Cursor":"Registered","Codex":"Registered"})
+            codex = root/".codex/config.toml"
+            self.assertEqual(codex.read_text().count("[mcp_servers.theguard]"), 1)
+            subprocess.check_output(call+["--apply"], env=env)
+            self.assertEqual(codex.read_text().count("[mcp_servers.theguard]"), 1)
+            subprocess.check_output(call+["--apply","--remove"], env=env)
+            self.assertEqual(codex.read_text(), "")
+            # Without a TOML reader, anything that could clash is left as it is.
+            for kept in ('mcp_servers = { other = { command = "x" } }\n', 'mcp_servers.other.command = "x"\n', '[mcp_servers.theguard]\ncommand = "mine"\n', '["mcp_servers"."theguard"]\ncommand = "mine"\n'):
+                codex.write_text(kept)
+                subprocess.check_output(call+["--apply"], env=env)
+                self.assertEqual(codex.read_text(), kept)
+                rows = json.loads(subprocess.check_output(call+["--inventory","--client","Codex"], env=env))
+                self.assertEqual(rows[0]["status"], "Custom entry")
+            codex.write_text('[mcp_servers.other]\ncommand = "x"')
+            subprocess.check_output(call+["--apply"], env=env)
+            try:
+                import tomllib
+            except ImportError:
+                return
+            self.assertEqual(set(tomllib.loads(codex.read_text())["mcp_servers"]), {"other", "theguard"})
+
+
+class SkillTests(Isolated):
+    """The skill reaches sessions that are already open. A person's own files are never touched."""
+    def setUp(self):
+        super().setUp()
+        self.claude, self.shared = (self.home / f"{d}/skills/theguard/SKILL.md" for d in (".claude", ".agents"))
+
+    def test_comes_with_the_connection_and_goes_with_the_last(self):
+        self.profile(".claude.json", "{}")
+        self.profile(".codex/config.toml", "")
+        self.profile(".qwen/settings.json", "{}")
+        self.invoke("--inventory")
+        self.invoke()
+        self.assertFalse(self.claude.exists() or self.shared.exists())
+        self.invoke("--apply")
+        self.assertIn(str(self.binary), self.claude.read_text())
+        self.assertEqual(self.claude.read_text(), self.shared.read_text())
+        rows = {r["name"]: r for r in json.loads(self.invoke("--inventory"))}
+        self.assertEqual({r["skill"] for r in rows.values()}, {"Installed"})
+        self.invoke("--apply", "--remove", "--client", "Codex")
+        self.assertTrue(self.shared.exists(), "Qwen Code still reads it")
+        self.invoke("--apply", "--remove", "--client", "Qwen Code")
+        self.assertFalse(self.shared.parent.exists())
+        self.assertTrue(self.claude.exists())
+        self.invoke("--apply", "--remove")
+        self.assertFalse(self.claude.parent.exists())
+
+    def test_an_edited_skill_is_kept_and_an_old_one_replaced(self):
+        self.profile(".claude.json", "{}")
+        self.invoke("--apply")
+        ours = self.claude.read_text()
+        other = self.home / "Moved"
+        other.touch(mode=0o700)
+        self.profile(".claude.json", "{}")
+        call = [sys.executable, "-I", "-B", str(SCRIPT), "--binary", str(other)]
+        env = {"HOME": str(self.home), "USERPROFILE": str(self.home)}
+        self.assertEqual(json.loads(subprocess.check_output(call + ["--inventory"], env=env))[0]["skill"], "Old")
+        subprocess.check_output(call + ["--apply"], env=env)
+        self.assertIn(str(other), self.claude.read_text())
+        mine = ours.replace("Take a turn", "My turn")
+        self.claude.write_text(mine)
+        self.assertIn("Yours was kept", subprocess.check_output(call + ["--apply"], env=env, text=True))
+        subprocess.check_output(call + ["--apply", "--remove"], env=env)
+        self.assertEqual(self.claude.read_text(), mine)
+
+    def test_a_linked_folder_is_left_alone(self):
+        self.profile(".claude.json", "{}")
+        real = self.home / "elsewhere"
+        real.mkdir()
+        (self.home / ".claude").mkdir()
+        (self.home / ".claude/skills").symlink_to(real)
+        self.assertIn("Yours was kept", self.invoke("--apply"))
+        self.assertEqual(list(real.iterdir()), [])
+
+    def test_a_tool_without_a_settings_file_gets_one(self):
+        for d in (".cursor", ".codex", ".gemini", ".config/opencode"):
+            (self.home / d).mkdir(parents=True)
+        (self.home / ".config/opencode/opencode.jsonc").write_text("{}")
+        rows = {r["name"]: r["status"] for r in json.loads(self.invoke("--inventory"))}
+        self.assertEqual(rows, {"Codex": "Ready", "Cursor": "Ready"})
+        self.assertFalse((self.home / ".cursor/mcp.json").exists())
+        self.invoke("--apply")
+        self.assertIn("theguard", (self.home / ".cursor/mcp.json").read_text())
+        self.assertEqual(stat.S_IMODE((self.home / ".cursor/mcp.json").stat().st_mode), 0o600)
+        self.assertFalse((self.home / ".gemini/settings.json").exists() or (self.home / ".config/opencode/opencode.json").exists())

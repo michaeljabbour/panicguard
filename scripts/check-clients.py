@@ -14,6 +14,8 @@ NAMES = {"Claude Code": "claude", "Codex": "codex", "Gemini CLI": "gemini", "Qwe
 HOLD = 2        # seconds the first one works
 MODELS = {"Qwen Code": "for-qwen", "OpenCode": "for-opencode", "Copilot CLI": "for-copilot"}   # so the server knows who asks
 log, lock = [], threading.Lock()
+skilled = set()     # who was told of the skill
+SKILL = "/theguard/SKILL.md", "Ask for a turn before heavy local work"     # Codex names the file, and drops descriptions when its model is small
 
 
 def plan(who, tools, results):
@@ -44,7 +46,9 @@ class Model(http.server.BaseHTTPRequestHandler):
     def do_HEAD(self): self.send("")
     def do_POST(self):
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)); q = json.loads(raw or b"{}"); path = self.path.split("?")[0]
-        if trace: 
+        if any(x in raw.decode() for x in SKILL):
+            with lock: skilled.add("Claude Code" if path.endswith("/messages") else "Codex" if path.endswith("/responses") else "Gemini CLI" if "enerateContent" in path else next((k for k, v in MODELS.items() if v == str(q.get("model")).split("/")[-1]), "?"))
+        if trace:
             with lock: trace.write(json.dumps({"path": self.path, "body": q}) + "\n"); trace.flush()
         if path.endswith("/messages") and q.get("tools") is None: self.claude({**q, "tools": []})
         elif path.endswith("/messages"): self.claude(q)
@@ -143,6 +147,15 @@ with tempfile.TemporaryDirectory(prefix="tg-clients-", ignore_cleanup_errors=Tru
         return out.strip() or err.strip()[-700:]
     def each(ok=True): all = {n: start(n, ok) for n in found}; return {n: end(c) for n, c in all.items()}
     def register(*more): subprocess.run([sys.executable, "-B", str(ROOT / "scripts/connect-agents.py"), "--binary", str(o.theguard.resolve()), "--apply", *more], env=env, check=True, stdout=subprocess.DEVNULL)
+    def opened():
+        """A Claude Code session that stays open. Each call says something, and tells whether the skill was known by then."""
+        c = subprocess.Popen([found["Claude Code"], "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"], cwd=work, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        def say(words):
+            skilled.discard("Claude Code"); c.stdin.write(json.dumps({"type": "user", "message": {"role": "user", "content": words}}) + "\n"); c.stdin.flush()
+            for l in c.stdout:
+                if '"type":"result"' in l: break
+            return "Claude Code" in skilled
+        return c, say
     bad = []
     def check(ok, words): print(("ok    " if ok else "FAIL  ") + words, flush=True); bad.extend([] if ok else [words])
 
@@ -151,18 +164,23 @@ with tempfile.TemporaryDirectory(prefix="tg-clients-", ignore_cleanup_errors=Tru
         asked = {n: subprocess.Popen([b, "--version"], env=env, cwd=work, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) for n, b in found.items()}
         for n, c in asked.items(): print("      " + n + ": " + c.communicate(timeout=60)[0].strip().splitlines()[0])
         for n, s in each().items(): check("No tool called claim." in s, f"{n} doesn't know TheGuard before it is registered" + ("" if "No tool" in s else ": " + s))
-        register(); log.clear()
+        (home / ".claude/skills").mkdir(parents=True, exist_ok=True); c, say = opened() if "Claude Code" in found else (None, None); before = say and say("Hello"); skilled.clear()
+        register()
+        if c: time.sleep(5); check(not before and say("Hello again"), "a Claude Code session that was already open learns of the skill"); c.stdin.close(); c.wait(timeout=30)
+        log.clear(); skilled.clear()
         each(False); free = {x[1] for x in log}; log.clear()
         for n in found: print(f"      {n}, given no permission: " + ("claims anyway, its own default" if n in free else "doesn't claim"))
         check(not free - {"Codex", "OpenCode"}, "a client that asks first still decides")
         for n, s in each().items(): check("Finished with released." in s, f"{n} claims, waits its turn and releases, after a reload" + ("" if "released" in s else ": " + s))
+        for n in found: check(n in skilled, f"{n} lists the skill")
         held = {}
         for at, who, a, r in log:
             if a == "go": held.setdefault(who, [at, None])
             if a == "released" and who in held: held[who][1] = at
         turns = sorted(v for v in held.values() if v[1]); check((len(turns) > 1 or len(found) == 1) and all(a[1] <= b[0] + 0.05 for a, b in zip(turns, turns[1:])), "never two at once with the same tool")
         waits = [x for x in log if x[2] == "wait"]; check(len(found) < 2 or bool(waits) and all(x[3].get("behind") for x in waits), "whoever waits is told who has it: " + ", ".join(sorted({f"{x[1]} behind {x[3].get('behind')}" for x in waits})))
-        register("--remove"); 
-        for n, s in each().items(): check("No tool called claim." in s, f"{n} lets go of TheGuard when it is removed" + ("" if "No tool" in s else ": " + s))
+        register("--remove"); skilled.clear(); last = each()
+        check(not skilled, "the skill goes with the connection" + ("" if not skilled else ": " + ", ".join(sorted(skilled))))
+        for n, s in last.items(): check("No tool called claim." in s, f"{n} lets go of TheGuard when it is removed" + ("" if "No tool" in s else ": " + s))
     finally: guard.terminate(); guard.wait(timeout=20); server.shutdown()
 sys.exit(1 if bad else 0)
