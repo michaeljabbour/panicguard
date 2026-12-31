@@ -278,7 +278,7 @@ public final class Families: @unchecked Sendable {
             // What an app keeps for a session isn't the app's. That can turn out later, when the session asks for itself.
             if let was = o, roots[was]?.isApp == true, was != u.id {
                 if let now = owner[u.parent], now != was, roots[now] != nil { o = now; owner[u.id] = now }
-                else if apart.contains(u.parent) || isSession(pid, u, of: was) { apart.insert(u.id); owner[u.id] = nil; continue }
+                else if apart.contains(u.parent) || isSession(pid, u) { apart.insert(u.id); owner[u.id] = nil; continue }
             }
             guard let o, let root = roots[o], let k = look(pid, u) else { continue }
             if owner[u.id] == nil { fresh.append((pid, u.id)) }; owner[u.id] = o
@@ -310,10 +310,10 @@ public final class Families: @unchecked Sendable {
         }
     }
 
-    /// A session started by the app itself, not by something the app runs.
-    private func isSession(_ pid: Int32, _ u: Unique, of app: UInt64) -> Bool {
-        guard let k = look(pid, u), session(k), let up = Self.unique(k.ppid), let above = look(k.ppid, up), let b = Processes.bundle(paths[app]?.1 ?? "") else { return false }
-        return Processes.bundle(above.path) == b && Processes.bundle(k.path) != b
+    /// Left out of the app's work only if it would be an agent of its own when it asks. Otherwise nobody would answer for it.
+    private func isSession(_ pid: Int32, _ u: Unique) -> Bool {
+        guard let k = look(pid, u), session(k) else { return false }
+        return nested(walk(pid).chain) == 0
     }
     private var lastLoads: [UInt64: Double] = [:]
     private static let second: Double = { var t = mach_timebase_info(); mach_timebase_info(&t); return 1e9 * Double(t.denom) / Double(max(1, t.numer)) }()

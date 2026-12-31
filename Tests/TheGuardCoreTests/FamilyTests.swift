@@ -54,9 +54,9 @@ final class FamilyTests: XCTestCase {
         XCTAssertNil(nested([us, claude, "/bin/zsh", "/usr/bin/login", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]), "a terminal is no such app")
         f.session = { _ in false }; XCTAssertNil(nested([us, claude, helper, app]), "a name without the signature is nothing")
     }
-    /// Two agents and other work under one app, as real programs that hold real memory. Each is measured by what it started, and by nothing else.
-    func testAgentsInOneAppAreMeasuredApart() throws {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-one-app-\(getpid())"), bin = dir.appendingPathComponent("Claude.app/Contents/MacOS"); try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+    /// An app with two sessions, each with work that holds real memory, and a server of the app's own. Gives the number of each program.
+    private func oneApp(_ name: String) throws -> [String: Int32] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-one-app-\(name)-\(getpid())"), bin = dir.appendingPathComponent("\(name).app/Contents/MacOS"); try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true); addTeardownBlock { try? FileManager.default.removeItem(at: dir) }      // they must still have a file when they are looked up
         // "app" starts two sessions and a server, a session starts its work, and "hold" fills memory with what can't be squeezed.
         let code = dir.appendingPathComponent("one.c"); try Data("""
         #include <spawn.h>
@@ -74,15 +74,17 @@ final class FamilyTests: XCTestCase {
             alarm(90); pause(); return 0;
         }
         """.utf8).write(to: code)
-        let app = bin.appendingPathComponent("Claude").path, claude = dir.appendingPathComponent("claude").path, work = dir.appendingPathComponent("render").path
+        let app = bin.appendingPathComponent(name).path, claude = dir.appendingPathComponent("claude").path, work = dir.appendingPathComponent("render").path
         for to in [app, claude, work] { let c = Process(); c.executableURL = URL(fileURLWithPath: "/usr/bin/cc"); c.arguments = ["-o", to, code.path]; try c.run(); c.waitUntilExit(); XCTAssertEqual(c.terminationStatus, 0) }
         // Through a shell that leaves, so that it hangs from launchd as an app does.
         let sh = Process(), out = Pipe(); sh.executableURL = URL(fileURLWithPath: "/bin/sh"); sh.arguments = ["-c", "\"$0\" app \"$1\" \"$2\" &", app, claude, work]; sh.standardOutput = out; try sh.run(); sh.waitUntilExit()
         var said = "", pid: [String: Int32] = [:]
-        defer { for p in pid.values { kill(p, SIGKILL) } }
         while pid.count < 6 { let d = out.fileHandleForReading.availableData; if d.isEmpty { break }; said += String(decoding: d, as: UTF8.self); for l in said.split(separator: "\n") { let w = l.split(separator: " "); if w.count == 2, let p = Int32(w[1]) { pid[String(w[0])] = p } } }
-        XCTAssertEqual(Set(pid.keys), ["app", "one", "two", "300", "500", "700"])
-
+        XCTAssertEqual(Set(pid.keys), ["app", "one", "two", "300", "500", "700"]); return pid
+    }
+    /// Two agents and other work under one app. Each is measured by what it started, and by nothing else.
+    func testAgentsInOneAppAreMeasuredApart() throws {
+        let pid = try oneApp("Claude"); defer { for p in pid.values { kill(p, SIGKILL) } }
         let f = Families(); f.session = { $0.path.hasSuffix("/claude") }
         // The app asks first, through its server. What its sessions run is not its work, although they haven't asked for anything yet.
         let whole = try XCTUnwrap(f.agent(of: try XCTUnwrap(pid["700"]))); XCTAssertTrue(whole.isApp); XCTAssertEqual(whole.pid, pid["app"])
@@ -104,6 +106,16 @@ final class FamilyTests: XCTestCase {
         for t in stride(from: 105, through: 125, by: 5) { turns.tick(t, f.sample(), used()); let r = turns.renew(one, try XCTUnwrap(g.claim), now: t); XCTAssertEqual(r.answer, "go", r.message); XCTAssertFalse(r.message.contains("You used"), r.message) }
         // By name alone it would be one agent, as before.
         let plain = Families(); XCTAssertEqual(plain.agent(of: pid["300"]!)?.pid, pid["app"])
+    }
+    /// Whatever isn't told apart when it asks must not be left out when it's measured, or nobody would answer for it.
+    func testASessionInAnotherAppStaysTheApps() throws {
+        let pid = try oneApp("Editor"); defer { for p in pid.values { kill(p, SIGKILL) } }
+        let whole = AgentID(id: try XCTUnwrap(Families.number(pid["app"]!)), pid: pid["app"]!, name: "Editor", isApp: true)
+        let f = Families(); f.session = { $0.path.hasSuffix("/claude") }; f.remember(whole, chain: [])
+        for _ in 0..<2 {
+            XCTAssertTrue(try XCTUnwrap(f.sample()[whole.id]).work.contains { $0.pid == pid["300"] }, "measured with the app")
+            XCTAssertEqual(f.agent(of: pid["300"]!), whole, "and it asks as the app")
+        }
     }
     /// One failed look must not turn an agent into somebody else, or its own claim would answer "stop".
     func testAFailedLookMakesNobodyNew() throws {
