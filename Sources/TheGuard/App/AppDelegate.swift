@@ -165,6 +165,8 @@ import SwiftUI
         let known = ((try? FileManager.default.contentsOfDirectory(atPath: Self.watch.folder.path)) ?? []).contains { $0 != "guard.lock" }      // before start, which makes the files
         Self.watch.start()
         if !Self.watch.demo { arrive(upgrading: known) }
+        // After an update the skills in the tools' folders are brought up to date without anyone opening a window. Looking changes nothing else.
+        if !Self.watch.demo, Self.rehearse == nil, known, MCPSetup.available { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { MCPSetup.shared.run(.inventory) } }
         if CommandLine.arguments.contains("--check-memory") { Task { await MemoryCheck.run(self) } }
         if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
         if let i = CommandLine.arguments.firstIndex(of: "--check-coming") { let how = CommandLine.arguments.dropFirst(i + 1).first ?? "welcome"; Task { await ComingCheck.run(self, how) } }

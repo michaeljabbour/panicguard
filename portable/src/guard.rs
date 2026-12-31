@@ -517,7 +517,8 @@ impl Guard {
 
 /// `--guard`: watching, with the menu in the tray.
 pub fn run(only_for: Option<u64>) {
-    let Some(g) = start() else { return }; let (tx, rx) = channel(); let begin = Instant::now();
+    let Some(g) = start() else { return }; crate::tools::run(crate::tools::Job::Look);      // after an update this brings the skills in the tools' folders up to date, without anyone opening a window
+    let (tx, rx) = channel(); let begin = Instant::now();
     let mut tray = desk::tray(tx).map_err(|e| eprintln!("No tray here ({e}). TheGuard will still watch and warn.")).ok(); let mut leaving = None::<std::sync::mpsc::Receiver<bool>>; crate::ui::wire::serve(g.clone()); notices::serve(); let mut waiting = false;
     while !STOP.load(SeqCst) {
         let slice = Duration::from_millis(250); match &mut tray { Some(t) => t.pump(slice), None => thread::sleep(slice) }

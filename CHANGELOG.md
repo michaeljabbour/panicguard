@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Agents now know when to ask for a turn. Connecting a tool also adds a short skill, so Claude Code, Codex and others ask before heavy work without being told. An open Claude Code session picks it up. Tools that are connected already are asked about once.
+- Codex connects with the Python that comes with a Mac's developer tools. Before, it needed Python 3.11.
+- Tools that have no settings file yet, such as a new Cursor or Copilot CLI, are found and connected.
+- **Copy instructions** stays on the Bids page while agents bid. On a Mac it is also in **Settings → AI tools**.
+- The Computer page on a Mac shows memory, disk, processor load and battery as gauges, puts what matters most first, and has separate Hardware and Containers views.
+- On a Mac, connections, permissions, usage sources and quota advice are together in **Settings → AI tools**. Agent rules are in **Settings → AI agents**.
 - Bidding never pauses work. Before, an agent that used more than it claimed, broke a limit or ran while memory was short could be frozen, with plenty of memory left. Now it is asked to use less, and at most starts nothing new.
 - Agents' work is paused only when memory is nearly gone, the largest job first. The notice stays on screen until you choose **Quit it**, **Resume** or **Keep paused**. When memory has recovered it says so, and nothing resumes by itself. If you turned off pausing in an emergency, agents' work isn't paused either.
 - Copilot shows your plan's monthly allowance and what is left, also when an organization pays for your seat.

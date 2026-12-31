@@ -6,17 +6,20 @@ For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
 ## Connect
 
-Choose **Settings → AI tools**. On Mac, **AI tools** on Now and in the menu opens the same page. In the Small menu, open the extra choices at the bottom. On 0.6.3, use **Computer → AI tools**. Updates leave existing profiles alone. If TheGuard finds unconnected tools, it asks once whether to connect them.
+Choose **Settings → AI tools**. On Mac, **AI tools** on Now and in the menu opens the same page. In the Small menu, open the extra choices at the bottom. On 0.6.3, use **Computer → AI tools**. Updates leave existing profiles alone. If TheGuard finds unconnected tools, it asks once whether to connect them. Tools that were connected before there was a skill are asked about once too.
+
+Connecting does two things. An entry in the tool's settings gives its agents `claim`, `renew` and `release`. A short [skill](#the-skill) tells them when to ask. A tool reads its settings when it starts, so **reopen sessions that were already open** to load the entry.
 
 | Setting | What it does |
 | --- | --- |
 | Let agents share this computer | Allows resource requests. Choose Highest bid or First to ask under **Who goes first**. |
-| MCP registration | Adds a local command to existing client profiles. The command exposes only `claim`, `renew` and `release`. |
+| MCP registration | Adds a local command to client profiles. The command exposes only `claim`, `renew` and `release`. |
+| Skill | Adds one file to the client's own skills folder, which says when to ask for a turn and how. |
 | Session reporting | Optional [activity hooks](HEALTH.md) for context and progress. Installing hooks alone does not register MCP. |
 
 ### Mac setup in 0.6.1
 
-1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later for JSON profiles. Codex uses TOML and needs Python 3.11 or later.
+1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later. Up to 0.6.3, Codex needed 3.11.
 2. Keep **Connect my AI tools, so they can ask for a turn** selected (**Register MCP and add an Antigravity rule if present** up to 0.6.2) and choose **Start**. It registers TheGuard's MCP command with the clients it finds, and adds a rule to Antigravity if you have it. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
 3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Refresh** checks existing profiles without editing them.
 4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
@@ -53,9 +56,27 @@ To repeat it with the clients you have, from the repository. It uses a temporary
 python3 scripts/check-clients.py /path/to/theguard
 ```
 
+### The skill
+
+A connection offers an agent the tools, but not the habit of using them. The skill does that. It is a file named `theguard/SKILL.md` that asks for a turn before builds, large tests, renders, local models and other heavy work.
+
+| Client | Skills folder |
+| --- | --- |
+| Claude Code | `~/.claude/skills` |
+| Cursor | `~/.cursor/skills` |
+| Codex, Gemini CLI, Qwen Code, OpenCode, Copilot CLI, Antigravity | `~/.agents/skills`, shared |
+
+- **It works in sessions that are already open.** It runs heavy work through [`TheGuard --claim`](#taking-turns), which needs no MCP connection. Claude Code picks it up while it is open if `~/.claude/skills` was there when the session started. Otherwise use `/reload-skills`.
+- It grants no permission. Your client still asks before it runs a command, as you have set it.
+- After an update of TheGuard, the skills of connected clients are brought up to date when it starts.
+- TheGuard replaces or removes the file only while nobody has changed it. Edit it, and it is yours. Linked folders are left alone.
+- Disconnecting removes it. The shared one stays until the last client that reads it is disconnected.
+
+`check-clients.py` checks that all six clients below list the skill, and that an open Claude Code session learns of it. Cursor and Antigravity are set up from their documentation and were not tried. Amplifier gets the entry only.
+
 ### Registration script for all platforms
 
-From the repository or the unpacked Linux download, with Python 3.11 or later, run the first command to preview. Run the second to apply.
+From the repository or the unpacked Linux download, with Python 3.9 or later, run the first command to preview. Run the second to apply.
 
 ```sh
 python3 scripts/connect-agents.py
@@ -64,9 +85,9 @@ python3 scripts/connect-agents.py --apply --client "Antigravity" --rule
 
 On Linux, if you set `XDG_STATE_HOME`, Codex does not pass it to the servers it starts, so its claims say TheGuard isn't running. Add `env_vars = ["XDG_STATE_HOME"]` under `[mcp_servers.theguard]` in Codex's `config.toml`.
 
-Omit the client selector to apply to all supported profiles. The helper checks existing user profiles for Claude Code, Codex, Amplifier, Antigravity, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
+Omit the client selector to apply to all supported profiles. A client that is installed but has no settings file yet gets one, except Gemini CLI and Claude Code, which write their own. The helper checks user profiles for Claude Code, Codex, Amplifier, Antigravity, Gemini CLI, Qwen Code, Cursor, Copilot CLI and OpenCode. Pass `--binary PATH` to both commands if the executable is outside `~/Applications/TheGuard.app/Contents/MacOS/TheGuard` on Mac or outside PATH on other platforms. In the Linux download, the script uses the program it was unpacked with, so keep that folder in place. Downloads up to 0.5.4 hold only the program. On Windows use your Python launcher and the full executable path.
 
-Before moving or uninstalling the app, use **Manage → Disconnect** for individual clients, **Manage all → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. Client approvals, custom server entries and session hooks are separate.
+Before moving or uninstalling the app, use **Manage → Disconnect** for individual clients, **Manage all → Remove** or `python3 scripts/connect-agents.py --remove --apply` with the same executable path. Removal targets matching resource entries only. The skill goes too, if nobody changed it. Client approvals, custom server entries and session hooks are separate.
 
 ### Antigravity
 

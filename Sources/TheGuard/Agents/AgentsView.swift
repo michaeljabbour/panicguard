@@ -22,6 +22,7 @@ struct AgentsView: View {
     @State var page = Page.health
     @State var explaining = false
     @State var picked: UInt32?
+    @State private var copied = false
     var deeds: AgentDeeds?, totalMB: Int?, news = BidNews()      // news: for a picture of something happening
     @Environment(\.palette) private var p
 
@@ -37,6 +38,7 @@ struct AgentsView: View {
                 if page == .rubric {
                     Button("Done") { dismiss() }.buttonStyle(PillButton()).keyboardShortcut(.cancelAction).tabbed { dismiss() }
                 } else if explaining { Button("Back") { explaining = false }.keyboardShortcut(.cancelAction).buttonStyle(PillButton()).tabbed { explaining = false } } else {
+                    if page.bids, s.sharing { let copy = { AgentsCopy.told(); Copied.show($copied) }; Button(copied ? "Copied" : "Copy instructions", action: copy).buttonStyle(PlainWords()).tabbed(copy).help("What agents are told, to paste into one that isn’t connected").accessibilityIdentifier("console.copy") }
                     if page.bids { Button("How turns work") { explaining = true }.buttonStyle(PlainWords()).tabbed { explaining = true } }
                     if page == .signals { Button("Back to sessions") { page = .health }.buttonStyle(PlainWords()).tabbed { page = .health } }
                     Segments(options: pages.map { ($0, $0.rawValue) }, picked: Binding(get: { page.tab }, set: { page = $0 }), label: page.bids ? "Bids" : "Agents").focusable()

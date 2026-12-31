@@ -9,6 +9,7 @@ import SwiftUI
     @Published private(set) var profiles: [MCPProfile] = []
     @Published private(set) var inventoryError = ""
     private var waiting: [(Action, String?)] = []
+    private var renewed: Set<String> = []      // once each, so a folder that can't be written isn't tried forever
     enum Action { case inspect, register, withRule, remove, inventory }
 
     static var available: Bool {
@@ -35,9 +36,11 @@ import SwiftUI
                 let rows = try? JSONDecoder().decode([MCPProfile].self, from: Data(result.utf8))
                 profiles = rows ?? []
                 inventoryError = rows == nil ? result : ""
+                // The skill names this app's place and version. One that nobody changed is kept up to date, for tools that are connected already.
+                for old in profiles where old.hasOldSkill && renewed.insert(old.name).inserted { waiting.append((.register, old.name)) }
             }
             if let client, report.contains("Registered") {
-                report += "\nReload " + client + " and approve the tools if prompted."
+                report += "\nReopen " + client + " to load the tools, and approve them if prompted."
             } else if let client, report.isEmpty || report == "No supported profiles found. Set up a client first, then refresh." {
                 report = "Reopen " + client + " and refresh its profile."
             }
@@ -74,7 +77,7 @@ import SwiftUI
             let lines = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return lines.isEmpty ? "No supported profiles found. Set up a client first, then refresh." : lines
         }
-        return "Profile setup needs Python 3.9 or later. Codex needs 3.11."
+        return "Profile setup needs Python 3.9 or later."
     }
 }
 
@@ -91,8 +94,8 @@ struct MCPControls: View {
             .sheet(isPresented: $showing) {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("MCP registration").font(.title2)
-                    Text("Register TheGuard in the existing profiles below. Agents can claim memory, bid for turns, renew and release. This connection can’t pause apps or read history.")
-                    Text(sharing ? "Reload each client and approve its tools if prompted. Registered means configured, not necessarily running." : "Sharing is off. Enable sharing in AI agents to offer resource tools.")
+                    Text("Register TheGuard with the clients below, and add a short skill that tells their agents when to ask. They can claim memory, bid for turns, renew and release. This connection can’t pause apps or read history.")
+                    Text(sharing ? "Reopen each client and approve its tools if prompted. Registered means configured, not necessarily running." : "Sharing is off. Enable sharing in AI agents to offer resource tools.")
                         .foregroundStyle(.secondary)
                     if setup.report.contains("Antigravity") || setup.busy {
                         Toggle("Add a global rule for Antigravity to ask before heavy work", isOn: $rule)
@@ -104,7 +107,7 @@ struct MCPControls: View {
                     HStack {
                         Button("Refresh") { setup.run(.inspect) }
                         Button("Remove…") { confirmRemoval = true }
-                            .confirmationDialog("Remove matching entries and the unchanged Antigravity rule?", isPresented: $confirmRemoval) {
+                            .confirmationDialog("Remove matching entries, and the skills and Antigravity rule if unchanged?", isPresented: $confirmRemoval) {
                                 Button("Remove entries", role: .destructive) { setup.run(.remove) }
                             }
                         Spacer()

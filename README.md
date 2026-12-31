@@ -91,7 +91,7 @@ Choose **Install and restart** when a new stable GitHub release appears. TheGuar
 
 ## For AI agents
 
-**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI agents → MCP registration**. Reload each client and review its approval prompts. Session reporting and resource registration are independent.
+**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI tools**. Reopen sessions that are already open, and review the approval prompts. Session reporting and resource registration are independent.
 
 Open **Agents → Sessions** to see what each agent is doing, how full its context is and what is left of your subscription. **Workload** shows what they started. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
 

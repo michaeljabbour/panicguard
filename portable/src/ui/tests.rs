@@ -246,8 +246,14 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
     assert!(!w.names().iter().any(|s| s == "Disconnect Codex" || s == "Connect Gemini CLI"));
     w.click("Settings"); w.click("AI tools"); w.click("Disconnect Codex"); w.click("Connect Gemini CLI"); let did = w.did(); assert!(did.contains(&"tools Remove(\"Codex\")".into()) && did.contains(&"tools Connect(Some(\"Gemini CLI\"))".into()), "{did:?}");
 }
+#[test] fn the_instructions_can_be_copied_whoever_is_bidding() {
+    for scene in [Scene::Calm, Scene::Strain] { let mut w = W::new(Which::Console(Tab::Bids), scene, |_, _| {}); for page in ["Bids: Table", "Bids: Timeline"] { w.click(page); w.go(3); assert!(w.names().iter().any(|n| n == "Copy instructions"), "{page}") } }
+}
 #[test] fn tools_are_offered_once() {
-    for (b, connects) in [("Connect", true), ("No thanks", false)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| d.set.lock().unwrap().tools_offered = false); assert!(w.d.did.lock().unwrap().is_empty()); w.click(b); w.go(3); assert!(w.d.settings().tools_offered && !w.names().iter().any(|n| n == "No thanks")); assert_eq!(w.did().iter().any(|d| d == "tools Connect(None)"), connects) }
+    for (b, connects) in [("Connect", true), ("No thanks", false)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| d.set.lock().unwrap().tools_offered = false); assert!(w.d.did.lock().unwrap().is_empty()); w.click(b); w.go(3); assert!(w.d.settings().tools_offered && !w.names().iter().any(|n| n == "No thanks")); assert_eq!(w.did().iter().any(|d| d == "tools Connect(Some(\"Gemini CLI\"))"), connects) }
+    // tools that were connected before there was a skill are asked about once too, and one that was turned down stays out of it
+    fn old(d: &Demo) { let mut v = d.view.lock().unwrap(); for t in &mut std::sync::Arc::make_mut(&mut v).tools.all { if t.name == "Codex" { t.skill = "Missing".into() } } }
+    let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| old(d)); w.click("Add the skill"); w.go(3); assert!(w.d.settings().skills_offered && !w.names().iter().any(|n| n == "No thanks")); let did = w.did(); assert!(did.iter().any(|d| d == "tools Connect(Some(\"Codex\"))") && !did.iter().any(|d| d.contains("Gemini")), "{did:?}");
     let w = W::new(Which::Console(Tab::Now), Scene::Calm, |_, d| { let mut s = d.set.lock().unwrap(); s.tools_offered = false; s.agents_share = false }); assert!(!w.names().iter().any(|n| n == "No thanks"), "not while agents aren\u{2019}t sharing");
 }
 #[test] fn the_tabs_never_cover_a_button() { for size in [vec2(980.0, 620.0), vec2(1080.0, 720.0)] { let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); w.h.state_mut().0.os = Os::Linux; w.h.set_size(size); w.go(4); let (a, b) = (w.rect("Settings"), w.rect("Feedback")); assert!(a.right() <= b.left(), "{a:?} {b:?}") } }
