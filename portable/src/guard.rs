@@ -172,7 +172,7 @@ impl Guard {
                 None => {}
             }
             if clear && notices::any(|n| n.key == "memory") { notices::withdraw(|n| n.key == "memory") }      // no longer true
-            if m.pressure == "warning" { let short = short(m); self.core().book.squeeze(short, now()); }
+            if m.pressure == "warning" { self.core().book.squeeze(now()); }
             if !clear { eased = Some(Instant::now()) } else if old(&eased, 10.0) { eased = Some(Instant::now()); { let mut c = self.core(); let on: Vec<Key> = c.frozen.iter().filter(|f| !f.1.is_empty()).map(|f| *f.0).collect(); c.book.ease(&on) } self.enact(); }
             if m.pressure != "critical" {
                 // The camera and microphone are asked about every five seconds, which is cheap. Everything else can wait, unless memory is short or someone is looking.
@@ -271,13 +271,15 @@ impl Guard {
         let _one = self.enact.lock().unwrap_or_else(|e| e.into_inner());
         // An emergency takes the heaviest first, because one agent can run several jobs. If memory is still nearly gone at the next look, it takes the rest. Once it isn't, nothing more is paused.
         let tight = strain().pressure == "critical";
-        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let asked = a.holds.contains_key(&claims::Why::Person); if !asked && !tight { continue } let have = c.frozen.get(k); let old = c.standing.get(k); let mut ids = c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).copied().collect::<Vec<_>>(); if !asked && have.is_none_or(|h| h.is_empty()) { heaviest(&mut ids) } want.push((*k, a.name.clone(), a.cant, ids)) }
+        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let asked = a.holds.contains_key(&claims::Why::Person); if !asked && !tight { continue } let have = c.frozen.get(k); let old = c.standing.get(k); let ids = c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).copied().collect::<Vec<_>>(); want.push((*k, a.name.clone(), a.cant, !asked && have.is_none_or(|h| h.is_empty()), ids)) }
             (want, c.frozen.iter().filter(|(k, _)| c.book.agents.get(k).is_none_or(|a| a.holds.is_empty())).map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>()) };
         let never = self.core().set.protected.clone(); let mut out = vec![];
         // One that was ended while it was held is taken off the record.
         let dead: Vec<(Key, Id)> = self.core().frozen.iter().flat_map(|(k, v)| v.iter().map(|id| (*k, *id))).collect::<Vec<_>>().into_iter().filter(|(_, id)| family::start(id.0) != Some(id.1)).collect(); if !dead.is_empty() { settle_all(&dead.iter().map(|d| d.1).collect::<Vec<_>>()); let mut c = self.core(); for (k, id) in &dead { if let Some(v) = c.frozen.get_mut(k) { v.retain(|x| x != id) } } }
         for (k, v) in free { let gone = if v.is_empty() { vec![] } else { settle_all(&v) }; let mut c = self.core(); if gone.is_empty() { c.frozen.remove(&k); } else { c.frozen.insert(k, gone); } }
-        for (k, name, cant, ids) in want {
+        for (k, name, cant, some, mut ids) in want {
+            // What can't be held isn't counted, or a protected program could stand in for everything else.
+            if some { let h = crate::held(); ids.retain(|x| h.get(&x.0 .0).is_none_or(|k| k.2.starts_with("agent:")) && may_hold(x, &never).is_some()); heaviest(&mut ids) }
             let (hit, its) = freeze_all(&ids, &name, &never); let mut c = self.core(); let c = &mut *c; for a in &its { c.paused.remove(a); } let had = c.frozen.get(&k).is_some_and(|v| !v.is_empty());
             if !hit.is_empty() { if let Some(a) = c.book.agents.get_mut(&k) { a.cant = false } if !had { out.push(name) } c.frozen.entry(k).or_default().extend(hit); } else if !had && !cant && c.book.agents.get(&k).is_some_and(|a| a.size.work_mb != Some(0)) { if let Some(a) = c.book.agents.get_mut(&k) { a.cant = true } c.book.note(now(), format!("Nothing {name} started could be held. Its work runs inside {name} itself, or in a program that's never paused.")); }
         }
@@ -430,9 +432,11 @@ fn let_app_go(app: &str) -> bool { let v: crate::Exactly = crate::held().into_it
 fn under(pid: u32, root: Id, table: &[family::Proc]) -> bool { let mut at = table.iter().find(|p| p.pid == pid); for _ in 0..40 { let Some(p) = at else { return false }; if (p.pid, p.start) == root { return true } at = table.iter().find(|u| u.pid == p.up && u.start <= p.start && u.pid != p.pid) } false }
 /// The terminal this runs in, if it does.
 fn terminal(pid: u32, table: &[family::Proc]) -> Option<Id> { let mut at = table.iter().find(|p| p.pid == pid)?; for _ in 0..40 { at = table.iter().find(|u| u.pid == at.up && u.pid > 1 && u.start <= at.start && u.pid != at.pid)?; if family::file(at.pid).is_some_and(|e| crate::a_terminal(&family::stem(&e).to_lowercase())) { return Some((at.pid, at.start)) } } None }
+/// This one and its name, unless it's protected, gone, or what TheGuard itself runs under.
+fn may_hold((id, mb): &(Id, u64), never: &[String]) -> Option<(Id, String)> { if crate::ancestors().contains(&sysinfo::Pid::from_u32(id.0)) { return None } let e = family::file(id.0)?; (!spared(&e, *mb, never) && family::start(id.0) == Some(id.1)).then(|| (*id, family::stem(&e))) }
 /// Freezes these, on the record first. What an agent had paused of its own is taken over, so it can't let that go while it's on hold. Returns what is held now, and the names of what was taken over.
 fn freeze_all(ids: &[(Id, u64)], who: &str, never: &[String]) -> (Vec<Id>, Vec<String>) {
-    let ok: Vec<(Id, String)> = ids.iter().filter(|(id, _)| !crate::ancestors().contains(&sysinfo::Pid::from_u32(id.0))).filter_map(|(id, mb)| { let e = family::file(id.0)?; (!spared(&e, *mb, never) && family::start(id.0) == Some(id.1)).then(|| (*id, family::stem(&e))) }).collect(); if ok.is_empty() { return Default::default() }
+    let ok: Vec<(Id, String)> = ids.iter().filter_map(|x| may_hold(x, never)).collect(); if ok.is_empty() { return Default::default() }
     let pids: Vec<sysinfo::Pid> = ok.iter().map(|x| sysinfo::Pid::from_u32(x.0 .0)).collect(); let mut sys = sysinfo::System::new(); sys.refresh_processes_specifics(sysinfo::ProcessesToUpdate::Some(&pids), true, sysinfo::ProcessRefreshKind::nothing());
     crate::alone(|| {
         if STOP.load(SeqCst) { return Default::default() } let mut h = crate::held(); let (its, ok): (Vec<_>, Vec<_>) = ok.into_iter().filter(|(id, _)| h.get(&id.0).is_none_or(|k| k.2.starts_with("agent:"))).partition(|(id, _)| h.contains_key(&id.0));

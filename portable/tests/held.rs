@@ -86,6 +86,11 @@ impl Drop for App { fn drop(&mut self) { if self.k.is_none() && self.pid > 1 { #
     assert!(within(5, || !notice(&d, "gave").is_null())); let n = notice(&d, "gave"); assert_eq!(n["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]]), "{n}"); ms(16_000); assert!(!notice(&d, "gave").is_null(), "it stays on screen");
     put(&d, "free", "9000"); assert!(within(40, || !notice(&d, "safe").is_null()), "there's room again, and the person hears so"); assert!(work.still(), "only the person resumes it"); press(&d, "safe", "resume"); assert!(work.moves()); assert!(within(5, || notice(&d, "").is_null()), "{}", notice(&d, ""));
 }
+/// The largest may be one the person protects. The others give way all the same.
+#[test] fn a_protected_helper_shields_nothing_else() {
+    let _one = alone(); let d = folder("shield"); let name = format!("big{}", std::process::id()); let _g = guard(&d, json!({"autoPause": true, "protected": [name]}), &[("TG_ONLY", "nobody")]); let mut a = Agent::new(&d); a.claim(900); let (big, small) = (App::new(&d, "big", 600), App::new(&d, "small", 150)); ms(2_000); put(&d, "free", "300");
+    assert!(within(30, || small.still()), "the one that may be paused is"); assert!(big.moves(), "and the protected one never");
+}
 /// Someone who turned automatic pauses off has said no to these as well.
 #[test] fn with_pausing_off_agents_are_never_paused() {
     let _one = alone(); let d = folder("never"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1_500); put(&d, "free", "300"); assert!(within(20, || said(&d).contains("almost out of memory")), "the person is told"); for _ in 0..8 { assert!(work.moves()); ms(1_000) }
