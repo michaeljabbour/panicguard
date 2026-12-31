@@ -61,7 +61,7 @@ final class MCPConnectionTests: XCTestCase {
         _ = menu.press(.escape)
         XCTAssertFalse(menu.wide)
         XCTAssertTrue(menu.rows().contains { $0.id == "Mail" })
-        XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3 × Resources")
+        XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3\u{A0}×\u{A0}Resources")
     }
 
     func testAgentsThatWaitComeFirstAndAreCounted() throws {
