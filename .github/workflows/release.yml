@@ -1,95 +1,85 @@
-# Push a tag such as v0.5.1 and this tests and builds everything, then leaves a DRAFT release to look over.
-# Nothing is public until a person presses Publish. If any part fails, there is no draft at all.
-# Without the Mac's keys here, the Mac download is made with scripts/release-mac.sh and added to the draft.
-# Without Azure's, the Windows download says "unsigned" in its name. Half a set of keys is a mistake, and stops it.
+# Push a tag such as v0.5.1 and this tests everything, waits for a yes, signs, then leaves a DRAFT release to look over.
+# Nothing is signed until a person approves it, and nothing is public until a person presses Publish. If any part fails, there is no draft at all.
+# Run it by hand from main for a trial: it signs and notarises with the real keys, then throws the result away.
+# Without Azure's keys the Windows download is built as a check and stays out of the draft. Half a set of keys is a mistake, and stops it.
 # Setup, once: docs/RELEASING.md
 name: Release
-on: { push: { tags: ["v*"] } }
+run-name: ${{ github.event_name == 'push' && format('Release {0}', github.ref_name) || 'Signing trial, releases nothing' }}
+on: { push: { tags: ["v*"] }, workflow_dispatch: {} }
 permissions: { contents: read }
-concurrency: { group: release, cancel-in-progress: false }
+concurrency: { group: "release-${{ github.event_name }}", cancel-in-progress: false }
 
 jobs:
   ready:
     runs-on: ubuntu-latest
-    environment: release
-    outputs: { version: "${{ steps.v.outputs.version }}", mac: "${{ steps.keys.outputs.mac }}", windows: "${{ steps.keys.outputs.windows }}" }
+    permissions: { contents: read, actions: read }
+    outputs: { version: "${{ steps.v.outputs.version }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
       - id: v
         name: The tag, the crate and the app agree on the version
         run: |
-          v="${GITHUB_REF_NAME#v}"
+          v="$(sed -n 's/^version = "\(.*\)"/\1/p' portable/Cargo.toml | head -1)"
+          if [ "$GITHUB_EVENT_NAME" = push ]; then v="${GITHUB_REF_NAME#v}"; fi
           [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::The tag should look like v0.5.1, not $GITHUB_REF_NAME"; exit 1; }
           grep -qx "version = \"$v\"" portable/Cargo.toml || { echo "::error::portable/Cargo.toml isn't at $v"; exit 1; }
           grep -qF "VERSION:-$v}" scripts/build-app.sh || { echo "::error::scripts/build-app.sh isn't at $v"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::This commit isn't on main"; exit 1; }
           echo "version=$v" >> "$GITHUB_OUTPUT"
-      - id: keys
-        name: Which downloads can be signed here
-        env:
-          MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
-          MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
-          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
-          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
-          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
-          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
+      - name: Signing waits for a person
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          have() {      # yes with all of them, no with none
-            local n=$1 set="" missing=""; shift
-            for v in "$@"; do if [ -n "${!v}" ]; then set="$set $v"; else missing="$missing $v"; fi; done
-            if [ -n "$set" ] && [ -n "$missing" ]; then echo "::error::Missing:$missing. See docs/RELEASING.md"; exit 1; fi
-            if [ -n "$set" ]; then echo "$n=yes" >> "$GITHUB_OUTPUT"; else echo "$n=no" >> "$GITHUB_OUTPUT"; echo "::warning::No keys for $n"; fi
-          }
-          have mac MAC_CERTIFICATE_P12 MAC_CERTIFICATE_PASSWORD NOTARY_KEY_P8 NOTARY_KEY_ID NOTARY_ISSUER_ID
-          have windows AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SIGNING_ENDPOINT SIGNING_ACCOUNT SIGNING_PROFILE
+          rules="$(gh api "repos/$GITHUB_REPOSITORY/environments/release")" || { echo "::error::There is no release environment. See docs/RELEASING.md"; exit 1; }
+          jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)' <<< "$rules" >/dev/null || { echo "::error::The release environment has no required reviewer, so it would sign without asking. See docs/RELEASING.md"; exit 1; }
+          jq -e '.deployment_branch_policy != null' <<< "$rules" >/dev/null || { echo "::error::The release environment is open to every branch. See docs/RELEASING.md"; exit 1; }
+      - name: Say what the yes is for
+        env: { VERSION: "${{ steps.v.outputs.version }}" }
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then what="signs TheGuard $VERSION and makes a draft release. It isn't public until you press Publish."
+          else what="signs and notarises TheGuard $VERSION as a trial, then throws it away. Nothing is released."; fi
+          echo "Approving this $what Commit: \`$GITHUB_SHA\`" >> "$GITHUB_STEP_SUMMARY"
 
   test:
     needs: ready
+    if: github.event_name == 'push' # a trial is of the keys; main has been tested already
     uses: ./.github/workflows/ci.yml
 
   mac:
     needs: [ready, test]
-    if: needs.ready.outputs.mac == 'yes'
+    if: ${{ !cancelled() && needs.ready.result == 'success' && (needs.test.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: macos-15
     environment: release
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Put the certificate in a keychain of its own
+        with: { persist-credentials: false }
+      - name: Build, before any key is here
+        env: { VERSION: "${{ needs.ready.outputs.version }}", SWIFT_FLAGS: "--arch arm64 --arch x86_64" }
+        run: ./scripts/build-app.sh
+      - name: Put the keys in a keychain of their own
         env:
           MAC_CERTIFICATE_P12: ${{ secrets.MAC_CERTIFICATE_P12 }}
           MAC_CERTIFICATE_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
           NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
-        run: |
-          umask 077; K="$RUNNER_TEMP/release.keychain-db"; P="$(uuidgen)"
-          base64 --decode <<< "$MAC_CERTIFICATE_P12" > "$RUNNER_TEMP/cert.p12"
-          security create-keychain -p "$P" "$K"; security set-keychain-settings -lut 5400 "$K"; security unlock-keychain -p "$P" "$K"
-          security import "$RUNNER_TEMP/cert.p12" -k "$K" -P "$MAC_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k "$P" "$K" >/dev/null
-          security list-keychains -d user -s "$K" login.keychain-db
-          rm "$RUNNER_TEMP/cert.p12"
-          printf '%s' "$NOTARY_KEY_P8" > "$RUNNER_TEMP/notary.p8"
-          id="$(security find-identity -v -p codesigning "$K" | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)"
-          [ -n "$id" ] || { echo "::error::MAC_CERTIFICATE_P12 has no Developer ID Application certificate with its key"; exit 1; }
-          echo "SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
-      - name: Build, sign, notarise
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: ./scripts/signing-keys.sh add
+      - name: Sign, notarise
         env:
+          BUILT: "yes"
           VERSION: ${{ needs.ready.outputs.version }}
-          NOTARY_KEY_PATH: ${{ runner.temp }}/notary.p8
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: ./scripts/release-mac.sh
+      - name: Take the keys away
+        if: always()
+        run: ./scripts/signing-keys.sh remove
       - name: The signed app still notices every way round
         timeout-minutes: 4
         run: dist/TheGuard.app/Contents/MacOS/TheGuard --drill
-      - name: Take the keys away
-        if: always()
-        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true; rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/cert.p12"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: { name: mac, path: "dist/TheGuard-*.dmg", if-no-files-found: error }
 
   windows:
@@ -98,19 +88,37 @@ jobs:
     environment: release
     permissions: { contents: read, id-token: write } # signs in to Azure without a stored password
     timeout-minutes: 45
+    outputs: { signed: "${{ steps.keys.outputs.all }}" }
     steps:
+      - id: keys
+        name: Whether it can be signed here
+        shell: bash
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          SIGNING_ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          SIGNING_ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          SIGNING_PROFILE: ${{ vars.SIGNING_PROFILE }}
+        run: |
+          set="" missing=""
+          for v in AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID SIGNING_ENDPOINT SIGNING_ACCOUNT SIGNING_PROFILE; do
+            if [ -n "${!v}" ]; then set="$set $v"; else missing="$missing $v"; fi
+          done
+          if [ -n "$set" ] && [ -n "$missing" ]; then echo "::error::Missing:$missing. See docs/RELEASING.md"; exit 1; fi
+          if [ -n "$set" ]; then echo "all=yes" >> "$GITHUB_OUTPUT"; else echo "all=no" >> "$GITHUB_OUTPUT"; echo "::warning::No keys for Windows, so the draft has no Windows download"; fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo build --release --locked
         working-directory: portable
       - shell: pwsh
-        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64${{ needs.ready.outputs.windows != 'yes' && '-unsigned' || '' }}.exe
-      - if: needs.ready.outputs.windows == 'yes'
+        run: New-Item out -ItemType Directory | Out-Null; Copy-Item portable/target/release/theguard.exe out/theguard-${{ needs.ready.outputs.version }}-windows-x64${{ steps.keys.outputs.all != 'yes' && '-unsigned' || '' }}.exe
+      - if: steps.keys.outputs.all == 'yes'
         uses: Azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      - if: needs.ready.outputs.windows == 'yes'
+      - if: steps.keys.outputs.all == 'yes'
         uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: ${{ vars.SIGNING_ENDPOINT }}
@@ -121,7 +129,7 @@ jobs:
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
-      - if: needs.ready.outputs.windows == 'yes'
+      - if: steps.keys.outputs.all == 'yes'
         name: Windows accepts the signature, and it's timestamped
         shell: pwsh
         run: |
@@ -130,7 +138,7 @@ jobs:
             if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) { throw "$($f.Name): $($s.Status) $($s.StatusMessage)" }
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: windows, path: "out/*.exe", if-no-files-found: error }
+        with: { name: "windows${{ steps.keys.outputs.all != 'yes' && '-unsigned' || '' }}", path: "out/*.exe", if-no-files-found: error }
 
   linux:
     needs: [ready, test]
@@ -147,17 +155,17 @@ jobs:
 
   draft:
     needs: [ready, mac, windows, linux]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.linux.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped' && needs.ready.outputs.mac == 'no') }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions: { contents: write, id-token: write, attestations: write }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { path: out, pattern: "{mac,windows,linux}", merge-multiple: true }      # the tests leave files of their own
       - name: They are all here
-        env: { MAC: "${{ needs.ready.outputs.mac == 'yes' && '1' || '0' }}" }
+        env: { WINDOWS: "${{ needs.windows.outputs.signed == 'yes' && '1' || '0' }}" }
         run: |
           cd out; ls -l
-          [ "$(find . -name '*.dmg' | wc -l)" = "$MAC" ] && [ "$(find . -name '*.exe' | wc -l)" = 1 ] && [ "$(find . -name '*.tar.gz' | wc -l)" = 1 ]
+          [ "$(find . -name '*.dmg' | wc -l)" = 1 ] && [ "$(find . -name '*.exe' | wc -l)" = "$WINDOWS" ] && [ "$(find . -name '*.tar.gz' | wc -l)" = 1 ]
           sha256sum -- * | tee SHA256SUMS
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with: { subject-path: "out/*" }

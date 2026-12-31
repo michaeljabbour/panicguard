@@ -4,7 +4,7 @@
 
 - **Pull requests** check relative Markdown file links, local site assets, anchor targets, JavaScript syntax and generated download links using local fixtures. Stable, draft, prerelease and missing-release scenarios cover Mac and Linux links and exclusion of unsigned Windows downloads.
 - **Content-only PRs** finish there when every path matches the allowlist in [check-content.py](../scripts/check-content.py). The comparison uses both sides of renames and requires the expected base commit. Unknown files, mixed changes, missing history and failed checks keep the full suite. A failed content check still fails CI.
-- **All other PRs, main pushes and release tags** run the Mac, Windows and Linux suites. The [release workflow](../.github/workflows/release.yml) checks the tagged revision again before packaging. Signing and publication follow [Releasing](RELEASING.md).
+- **All other PRs, main pushes and release tags** run the Mac, Windows and Linux suites. The [release workflow](../.github/workflows/release.yml) checks the tagged revision again before packaging. The Mac suite also goes through a release's signing with a made-up certificate and a stand-in for Apple, so a broken step shows before a release. Signing and publication follow [Releasing](RELEASING.md).
 - New commits supersede stale runs of the same PR. Main pushes and tags keep distinct run IDs.
 
 ## Why reuse Cargo's target directory?

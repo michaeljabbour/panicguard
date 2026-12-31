@@ -53,6 +53,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with: { name: pictures-macos, path: pictures }
+      # Last, because it signs the app again and changes its version.
+      - name: Sign it the way a release does, with a stand-in for the keys and for Apple
+        timeout-minutes: 5
+        run: ./scripts/check-signing.sh
   portable:
     needs: content
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.content.result != 'success' || needs.content.outputs.focused != 'true') }}
