@@ -180,6 +180,20 @@ class JSONRegistrationTests(unittest.TestCase):
                 self.assertEqual(codex.read_text(), kept)
                 rows = json.loads(subprocess.check_output(call+["--inventory","--client","Codex"], env=env))
                 self.assertEqual(rows[0]["status"], "Custom entry")
+            # What a person or Codex added to our table, or under it, is never left behind for the table above.
+            entry = "\n[mcp_servers.theguard]\ncommand = " + json.dumps(sys.executable) + '\nargs = ["--mcp-resources"]\n'
+            for more, status in (("enabled = false\n", "Disabled"), ('env_vars = ["X"]\n', "Registered"),
+                                 ('\n[mcp_servers.theguard.tools.claim]\napproval_mode = "approve"\n', "Registered")):
+                kept = "[features]\na = true\n" + entry + more
+                codex.write_text(kept)
+                row, = json.loads(subprocess.check_output(call+["--inventory","--client","Codex"], env=env))
+                self.assertEqual(row["status"], status)
+                self.assertFalse(row.get("managed"))
+                subprocess.check_output(call+["--apply","--remove"], env=env)
+                self.assertEqual(codex.read_text(), kept)
+            codex.write_text(kept.replace(json.dumps(sys.executable), '"/old/theguard"'))
+            self.assertIn(b"Repaired: Codex.", subprocess.check_output(call+["--repair"], env=env))
+            self.assertEqual(codex.read_text(), kept)
             codex.write_text('[mcp_servers.other]\ncommand = "x"')
             subprocess.check_output(call+["--apply"], env=env)
             try:

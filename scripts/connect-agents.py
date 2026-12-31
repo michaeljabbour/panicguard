@@ -63,10 +63,29 @@ def codex_section(binary):
     return '\n[mcp_servers.theguard]\ncommand = ' + json.dumps(binary, ensure_ascii=False) + '\nargs = ["--mcp-resources"]\n'
 
 
+def codex_table(text):
+    """Our table in Codex's settings, told without a TOML reader: its text, the command as written, the command, the arguments and whether it is off.
+    None if there isn't exactly one plain table, or its command and arguments aren't in the form TheGuard writes."""
+    found = re.findall(r"(?m)^\[mcp_servers\.theguard\][ \t\r]*(?:\n(?!\[).*)*", text)
+    if len(found) != 1 or "'''" in text or '"""' in text:
+        return None
+    commands = re.findall(r"(?m)^command[ \t]*=[ \t]*(\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')[ \t\r]*$", found[0])
+    args = re.findall(r"(?m)^args[ \t]*=[ \t]*\[[ \t]*[\"'](--mcp(?:-resources)?)[\"'][ \t]*\][ \t\r]*$", found[0])
+    if len(commands) != 1 or len(args) != 1:
+        return None
+    try:
+        command = commands[0][1:-1] if commands[0][0] == "'" else json.loads(commands[0])
+    except ValueError:
+        return None
+    return found[0], commands[0], command, args, bool(re.search(r"(?m)^enabled[ \t]*=[ \t]*false\b", found[0]))
+
+
 def plain_codex(text, binary):
     """What can be told without a TOML reader, which Python has from 3.11: the Mac's own is 3.9.
     True: exactly our section, once. False: nothing of ours, and a section can be added. None: anything else, left alone."""
-    if text.count(codex_section(binary)) == 1 and text.lower().count("theguard]") == 1 and "'''" not in text and '"""' not in text:
+    table = codex_table(text)
+    # Anything more in the table, or a table under it, is somebody's own. Taking out our lines alone would leave it to the table above.
+    if table and text.count(codex_section(binary)) == 1 and table[0].strip() == codex_section(binary).strip() and not re.search(r"""(?i)["'.\s]theguard["']?\s*\.""", text):
         return True
     # An inline table or a dotted key would clash with a section of the same name.
     if "theguard" in text.lower() or re.search(r"""^\s*["']?mcp_servers["']?\s*[=.]""", text, re.M):
@@ -128,8 +147,12 @@ def modify(name, text, binary, remove=False):
 def inventory(name, text, binary):
     """Only fixed labels may leave the parser. Never run or probe configured commands."""
     if name == "Codex" and tomllib is None:
-        state = plain_codex(text, binary)
-        return {"status": "Registered", "scope": "Resources"} if state else {"status": "Custom entry" if state is None else "Ready"}
+        table = codex_table(text)
+        if table is None:
+            return {"status": "Ready" if plain_codex(text, binary) is False else "Custom entry"}
+        if table[4]:
+            return {"status": "Disabled"}
+        return {"status": "Registered", "scope": "Resources" if table[3] == ["--mcp-resources"] else "Full tools"} if table[2] == binary else {"status": "Other command"}
     if name == "Codex":
         servers = tomllib.loads(text).get("mcp_servers", {})
     else:
@@ -179,21 +202,10 @@ def moved(name, text, binary):
         else:
             return None
         return json.dumps(doc, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
-    # One plain section with a one-line command. Anything else is somebody's own work.
-    found = re.findall(r"(?m)^\[mcp_servers\.theguard\][ \t]*\n(?:(?!\[).*\n?)*", text)
-    if len(found) != 1 or "'''" in text or '"""' in text:
+    table = codex_table(text)
+    if table is None or not ours(table[2]):
         return None
-    lines = re.findall(r"(?m)^command[ \t]*=[ \t]*(\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')[ \t]*$", found[0])
-    args = re.findall(r"(?m)^args[ \t]*=[ \t]*\[[ \t]*[\"']--mcp(?:-resources)?[\"'][ \t]*\][ \t]*$", found[0])
-    if len(lines) != 1 or len(args) != 1:
-        return None
-    try:
-        old = lines[0][1:-1] if lines[0][0] == "'" else json.loads(lines[0])
-    except ValueError:
-        return None
-    if not ours(old):
-        return None
-    new = text.replace(found[0], found[0].replace(lines[0], json.dumps(binary, ensure_ascii=False), 1), 1)
+    new = text.replace(table[0], table[0].replace(table[1], json.dumps(binary, ensure_ascii=False), 1), 1)
     if tomllib is not None:
         expected = tomllib.loads(text)
         expected["mcp_servers"]["theguard"]["command"] = binary
@@ -234,7 +246,7 @@ def repair(binary):
             old = path.read_bytes()
             text, fixed = old.decode(), False
             status = inventory(name, text, binary)["status"]
-            if status == "Other command" or status == "Custom entry" and name == "Codex" and tomllib is None:
+            if status == "Other command":
                 new = moved(name, text, binary)
                 if new is not None and new != text:
                     replace(path, old, new)
