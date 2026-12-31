@@ -40,16 +40,18 @@ jobs:
       - name: Press the real menu and console, as a person or VoiceOver would
         timeout-minutes: 8
         run: |
-          dist/TheGuard.app/Contents/MacOS/TheGuard --check-menu
-          dist/TheGuard.app/Contents/MacOS/TheGuard --check-console
-          dist/TheGuard.app/Contents/MacOS/TheGuard --check-agents
+          bad=0      # each one runs, so one failure doesn't hide the next
+          for c in menu console agents; do dist/TheGuard.app/Contents/MacOS/TheGuard --check-$c || bad=1; done
+          exit $bad
       - name: Draw every screen
+        if: ${{ !cancelled() }}
         timeout-minutes: 8
         run: |
           mkdir -p pictures
           dist/TheGuard.app/Contents/MacOS/TheGuard --snapshot "$PWD/pictures"
           dist/TheGuard.app/Contents/MacOS/TheGuard --snapshot-agents "$PWD/pictures/agents"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with: { name: pictures-macos, path: pictures }
   portable:
     needs: content
