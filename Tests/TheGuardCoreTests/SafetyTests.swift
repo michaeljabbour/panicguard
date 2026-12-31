@@ -14,9 +14,11 @@ final class SafetyTests: XCTestCase {
     private func stopped(_ p: Int32) -> Bool { Processes.run("/bin/ps", ["-o", "stat=", "-p", "\(p)"]).hasPrefix("T") }
     /// A stand-in agent with no family but its own. It starts one small helper each time it's asked to.
     private func agent() throws -> Int32 {
-        let code = "$SIG{USR1}=sub{ $g=1 }; $SIG{CHLD}='IGNORE'; $|=1; while(1){ if($g){ $g=0; if(!fork){ exec '/bin/sleep','60' } } select undef,undef,undef,0.02 }"
-        let t = Processes.run("/bin/sh", ["-c", "/usr/bin/perl -e \"$0\" >/dev/null 2>&1 & echo $!", code]), pid = try XCTUnwrap(Int32(t.trimmingCharacters(in: .whitespacesAndNewlines)))
-        started[pid] = Processes.startTime(pid); wait("it became an orphan") { getppid() != 0 && Processes.path(pid)?.contains("perl") == true && Families.number(pid) != nil }; usleep(100_000); return pid
+        let code = "$SIG{USR1}=sub{ $g=1 }; $SIG{CHLD}='IGNORE'; $|=1; open(my $r,'>',$ARGV[0]); close $r; while(1){ if($g){ $g=0; if(!fork){ exec '/bin/sleep','60' } } select undef,undef,undef,0.02 }"
+        // It says when it listens. Asked any earlier, the signal would end it.
+        let ready = dir.appendingPathComponent("ready-\(UUID().uuidString)").path
+        let t = Processes.run("/bin/sh", ["-c", "/usr/bin/perl -e \"$0\" \"$1\" >/dev/null 2>&1 & echo $!", code, ready]), pid = try XCTUnwrap(Int32(t.trimmingCharacters(in: .whitespacesAndNewlines)))
+        started[pid] = Processes.startTime(pid); wait("it became an orphan") { getppid() != 0 && Processes.path(pid)?.contains("perl") == true && Families.number(pid) != nil }; wait("it listens") { FileManager.default.fileExists(atPath: ready) }; return pid
     }
     private func helper(_ f: Families, _ a: AgentID) throws -> Kin {
         let had = Set(f.sample()[a.id]?.work.map(\.pid) ?? []); kill(a.pid, SIGUSR1); var k: Kin?
