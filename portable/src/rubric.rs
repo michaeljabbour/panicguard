@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
-pub enum Step { Fine, Note, Less, Hold }                    // do nothing, write it down, ask it to use less, hold its work
+pub enum Step { Fine, Note, Less, Hold }                    // do nothing, write it down, ask it to use less, let it start nothing new
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Case { pub is: Option<f64>, pub then: Step }     // null means it couldn't be measured
 #[derive(Clone, Debug, Deserialize, Serialize)]

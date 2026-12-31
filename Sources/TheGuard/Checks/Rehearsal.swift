@@ -111,9 +111,9 @@ import TheGuardCore
                 _ = await press("Cancel"); await wait()
                 let k = await press("Keep paused"); check("critical: Keep paused closes the card", k)
             } else if name == "recovered" {
-                check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Not yet"); watch.paused = []
+                check("recovered: offers Resume", l.contains { $0.hasPrefix("Resume") }); _ = await press("Keep paused"); watch.paused = []
             } else if name == "crash" { var reports = 0; let was = watch.openReports; watch.openReports = { reports += 1 }; let o = await press("See what happened"); watch.openReports = was; check("crash: See what happened opens the reports", o && reports == 1)
-            } else { let o = await press(name == "capture" || name == "update" ? "Not now" : name == "agent" ? "Don’t allow" : name == "report" ? "Don’t send" : name == "quit" ? "Cancel" : "OK"); check("\(name): closes", o) }
+            } else { let o = await press(name == "capture" || name == "update" ? "Not now" : name == "agent" ? "Don’t allow" : name == "report" ? "Don’t send" : name == "quit" ? "Cancel" : name == "agent-paused" ? "Keep paused" : "OK"); check("\(name): closes", o) }
             await wait(); check("\(name): nothing left behind", watch.alerts.isEmpty && panel?.isVisible == false)
         }
         await fireDrill()

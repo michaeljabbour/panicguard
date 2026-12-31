@@ -2,7 +2,7 @@ import Foundation
 
 // What the agents view shows and what a person can do there. The engine fills it in; the views only read it.
 
-/// Do nothing, write it down, ask it to use less, hold its work.
+/// Do nothing, write it down, ask it to use less, let it start nothing new.
 public enum Step: String, Codable, Comparable, Sendable, CaseIterable {
     case fine, note, less, hold
     private var n: Int { Self.allCases.firstIndex(of: self)! }

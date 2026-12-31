@@ -6,7 +6,7 @@ use std::{fs, sync::{mpsc::channel, Condvar, Mutex, MutexGuard}, thread, time::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)] pub enum Rank { Emergency, Question, News }
 /// What it's about, which decides its line, its sound and its place.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)] pub enum Sort { Critical, Paused, GaveWay, Fast, Safe, Asks, Report, Outside, Holding, Leaving, Low, Good, Held, Freed, Privacy, Crash, Reply, Update, Other }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)] pub enum Sort { Critical, Paused, GaveWay, Fast, Safe, Asks, Report, Outside, Leaving, Low, Good, Held, Freed, Privacy, Crash, Reply, Update, Other }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Notice {
     pub id: u64, /** Raised each time it's said again. */ pub seq: u64, /** Two notices about the same thing are one notice. */ pub key: String, pub sort: Sort, pub title: String, pub body: String,
@@ -16,18 +16,18 @@ impl Notice {
     pub fn new(sort: Sort, key: impl Into<String>, title: impl Into<String>, body: impl Into<String>) -> Notice { Notice { id: 0, seq: 0, key: key.into(), sort, title: title.into(), body: body.into(), app: String::new(), exe: None, buttons: vec![("ok".into(), "OK".into())], full: "ok".into(), safe: "ok".into(), at: 0 } }
     pub fn buttons(mut self, b: &[(&str, &str)], full: &str, safe: &str) -> Notice { self.buttons = b.iter().map(|(i, l)| (i.to_string(), l.to_string())).collect(); self.full = full.into(); self.safe = safe.into(); self }
     pub fn app(mut self, name: &str, exe: Option<String>) -> Notice { self.app = name.into(); self.exe = exe; self }
-    pub fn rank(&self) -> Rank { use Sort::*; match self.sort { Critical | Paused | GaveWay => Rank::Emergency, Fast | Safe | Asks | Report | Outside | Holding | Leaving => Rank::Question, _ => Rank::News } }
+    pub fn rank(&self) -> Rank { use Sort::*; match self.sort { Critical | Paused | GaveWay => Rank::Emergency, Fast | Safe | Asks | Report | Outside | Leaving => Rank::Question, _ => Rank::News } }
     /// News leaves by itself. A crash is told once, ever, so it waits to be read.
     pub fn fades(&self) -> bool { self.rank() == Rank::News && self.sort != Sort::Crash }
     /// An agent's request may make no sense later.
     pub fn expires(&self) -> bool { matches!(self.sort, Sort::Asks | Sort::Report) }
-    fn clip(&self) -> Clip { use Sort::*; match self.sort { Critical | Paused | GaveWay => Clip::Emergency, Good | Safe => Clip::AllClear, Held => Clip::Held, Freed => Clip::Released, Asks | Report | Outside | Holding | Leaving => Clip::Question, _ => Clip::News } }
+    fn clip(&self) -> Clip { use Sort::*; match self.sort { Critical | Paused | GaveWay => Clip::Emergency, Good | Safe => Clip::AllClear, Held => Clip::Held, Freed => Clip::Released, Asks | Report | Outside | Leaving => Clip::Question, _ => Clip::News } }
 }
 impl Sort {
     /// The start of a report about this notice. It never names an app: only the person may do that.
     pub fn plainly(self) -> &'static str { use Sort::*; match self {
         Critical => "The notice that memory is almost gone", Paused => "The notice that an app was paused", GaveWay => "The notice that an agent\u{2019}s work gave way", Fast => "The notice that an app is filling up memory", Safe => "The notice that an app is safe to resume", Asks => "The notice that an agent wants to pause or resume an app", Report => "The notice that an agent wants to report something",
-        Outside => "The notice that TheGuard\u{2019}s files were changed", Holding => "The notice that an agent\u{2019}s work is on hold", Leaving => "The question before quitting", Low => "The notice that memory is getting low", Good => "The notice that things are back to normal", Held => "The notice that an agent paused an app", Freed => "The notice that an app is running again", Privacy => "The notice about the camera, microphone or screen", Crash => "The notice after a crash", Reply => "The notice about my own report", Update => "The notice about a new version", Other => "A notice" } }
+        Outside => "The notice that TheGuard\u{2019}s files were changed", Leaving => "The question before quitting", Low => "The notice that memory is getting low", Good => "The notice that things are back to normal", Held => "The notice that an agent paused an app", Freed => "The notice that an app is running again", Privacy => "The notice about the camera, microphone or screen", Crash => "The notice after a crash", Reply => "The notice about my own report", Update => "The notice about a new version", Other => "A notice" } }
 }
 
 /// What is left of the order in which they wait: emergencies, questions, news, and the newest first in each. Returns places in the list.

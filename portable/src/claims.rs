@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 pub const LAPSE: u64 = 90; const HOUR: u64 = 3600; const POINTS: u32 = 100; const TEN: u64 = 600;
-/// Why an agent's work is on hold. Any one is enough.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)] pub enum Why { Person, Short, Signal(String) }
+/// Why an agent's work is paused: the person said so, or memory was nearly gone. Turns, bids and signals never pause anything.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)] pub enum Why { Person, Short }
 /// What was measured about one agent.
 #[derive(Clone, Copy, Debug, Default, PartialEq)] pub struct Size { pub work_mb: Option<u64>, pub loose_mb: Option<u64> }
 
@@ -21,7 +21,7 @@ pub struct Agent {
     pub name: String, pub program: String, pub size: Size, pub gone: bool, pub never_bid: bool, says: String,
     spent: Vec<(u64, u32)>, jobs: Vec<u64>, no: (u32, u64), refused: bool, undid: Vec<u64>, late: Option<u64>,
     owed: (u64, Option<u64>),                      // memory from a claim that has ended, and until when. None: until it answers
-    pub holds: BTreeMap<Why, u64>, pardon: BTreeMap<String, (u64, Step)>, found: Vec<Finding>, seen: Measured, pub since: Option<u64>, pub cant: bool, quiet: bool,
+    pub holds: BTreeMap<Why, u64>, found: Vec<Finding>, seen: Measured, pub since: Option<u64>, pub cant: bool,
 }
 struct Note { finding: Finding, t: u64, claimed: Option<u64>, used: Option<u64>, says: String, outcome: String, worth: Option<(bool, u64)>, seen: Measured, name: String }
 #[derive(Clone, Copy, Debug, Default)] pub struct Memory { pub total: u64, pub used: u64, pub short: bool }
@@ -53,7 +53,7 @@ impl Book {
     pub fn meet(&mut self, name: &str, program: &str, never_bid: bool) -> Key {
         let old = self.agents.iter().find(|a| a.1.gone && a.1.program == program).map(|a| *a.0); let k = self.next_agent; self.next_agent += 1; let n = self.agents.values().filter(|a| !a.gone && a.name.split(" (").next() == Some(name)).count();
         let name = if n > 0 { format!("{name} ({})", n + 1) } else { name.into() };
-        let mut a = Agent { name, program: program.into(), size: Size { work_mb: Some(0), loose_mb: Some(0) }, gone: false, never_bid, says: String::new(), spent: vec![], jobs: vec![], no: (0, 0), refused: false, undid: vec![], late: None, owed: (0, None), holds: BTreeMap::new(), pardon: BTreeMap::new(), found: vec![], seen: Measured::new(), since: None, cant: false, quiet: false };
+        let mut a = Agent { name, program: program.into(), size: Size { work_mb: Some(0), loose_mb: Some(0) }, gone: false, never_bid, says: String::new(), spent: vec![], jobs: vec![], no: (0, 0), refused: false, undid: vec![], late: None, owed: (0, None), holds: BTreeMap::new(), found: vec![], seen: Measured::new(), since: None, cant: false };
         if let Some(o) = old.and_then(|k| self.agents.get(&k)) { a.spent = o.spent.clone(); a.jobs = o.jobs.clone(); a.no = o.no; a.undid = o.undid.clone(); a.never_bid |= o.never_bid }
         self.agents.insert(k, a); k
     }
@@ -64,9 +64,9 @@ impl Book {
     }
     /// What was measured in between, so whoever gives way is chosen by what is true now.
     pub fn sizes(&mut self, s: &BTreeMap<Key, Size>) { for (k, s) in s { if let Some(a) = self.agents.get_mut(k) { a.size = *s } } }
-    /// The person turned sharing off. Nobody is judged any more, so what was held for a rule goes on. What they held themselves stays, and so does what an emergency held, until there's room.
+    /// The person turned sharing off. Nobody is judged any more. What they held themselves stays, and so does what an emergency paused, until they let it go.
     pub fn stop_sharing(&mut self, now: u64) {
-        self.sharing = false; self.work.clear(); self.marks.clear(); for a in self.agents.values_mut() { a.holds.retain(|w, _| !matches!(w, Why::Signal(_))); a.found.clear(); a.pardon.clear(); a.late = None; a.owed = (0, None); a.quiet = false } self.say(now, "You turned off sharing with agents.".into());
+        self.sharing = false; self.work.clear(); self.marks.clear(); for a in self.agents.values_mut() { a.found.clear(); a.late = None; a.owed = (0, None) } self.say(now, "You turned off sharing with agents.".into());
     }
     /// It has closed. Its claims end; what it left running still counts, and is dropped once `empty`.
     pub fn left(&mut self, k: Key, empty: bool, now: u64) {
@@ -88,7 +88,9 @@ impl Book {
     /// Why nothing new may start, for everyone or for this agent.
     fn closed(&self, k: Key) -> Option<&'static str> {
         if self.outside { return Some("TheGuard's own files were changed from outside. The person has to look first.") } if self.mem.short { return Some("Memory is short, so nothing new starts for now.") } let a = self.agents.get(&k)?;
-        if a.found.iter().any(|f| f.is.is_none()) { return Some("TheGuard can't measure this agent right now, so it starts nothing new.") } if !a.holds.is_empty() { return Some("Its work is on hold.") } None
+        if a.found.iter().any(|f| f.is.is_none()) { return Some("TheGuard can't measure this agent right now, so it starts nothing new.") } if !a.holds.is_empty() { return Some("Its work is on hold.") }
+        // Whoever used too much may still claim what it really needs. That is the way back.
+        if a.found.iter().any(|f| f.step == Step::Hold && ["retries", "pieces", "undone"].contains(&f.signal.as_str())) { return Some("You went past a limit, so nothing new of yours starts for a while.") } None
     }
     fn plan(&self, now: u64) -> Vec<(u32, Answer)> {
         let run: Vec<Running> = self.work.iter().filter(|w| w.granted.is_some()).map(|w| Running { claim: w.claim.clone(), ends: w.ends.max(now + 10) }).collect();
@@ -167,14 +169,14 @@ impl Book {
         }
     }
     /// It called, so it's there.
-    pub fn spoke(&mut self, k: Key) { if let Some(a) = self.agents.get_mut(&k) { a.late = None; if a.owed.1.is_none() { a.owed.0 = 0 } a.quiet = false; } }
+    pub fn spoke(&mut self, k: Key) { if let Some(a) = self.agents.get_mut(&k) { a.late = None; if a.owed.1.is_none() { a.owed.0 = 0 } } }
     pub fn renew(&mut self, k: Key, id: u32, now: u64) -> Value { let r = self.carry_on(k, id, now); if r["answer"] == "stop" && !self.places().any(|p| p.0 == id && p.1 == k) { return r } self.warn(id, r) }
     fn carry_on(&mut self, k: Key, id: u32, now: u64) -> Value {
         if !self.sharing { return json!({"answer": "none", "status": "off", "message": "The person has turned off sharing, so there are no turns. Keep your work small."}) } self.spoke(k);
         if let Some(m) = self.marks.iter_mut().find(|m| m.id == id && m.by == k) { m.renewed = now; return marked(id) }
         let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "stop", "claim": id, "message": "That claim has ended, or was never yours. Stop that work, then claim again."}) };
         self.work[i].renewed = now; if self.work[i].granted.is_none() { return self.settle(k, id, now) }
-        if let Some(w) = self.agents[&k].holds.keys().next() { return json!({"answer": "stop", "claim": id, "message": match w { Why::Person => "The person has put this work on hold.", Why::Short => "Memory ran short, so this work is on hold until there's room.", Why::Signal(_) => "This work went past a limit, so it's on hold. Stop it and release the claim." }}) }
+        if let Some(w) = self.agents[&k].holds.keys().next() { return json!({"answer": "stop", "claim": id, "message": match w { Why::Person => "The person has put this work on hold.", Why::Short => "Memory was nearly gone, so this work is paused. The person decides when it carries on." }}) }
         let over = self.agents[&k].found.iter().any(|f| f.signal == "over" && f.step >= Step::Less); let w = &mut self.work[i];
         if let Some(l) = &mut w.less { l.told.get_or_insert(now); return json!({"answer": "use_less", "claim": id, "mb": l.mb, "within_seconds": 10}) }
         if over { return json!({"answer": "use_less", "claim": id, "mb": w.claim.mb, "within_seconds": 10}) }
@@ -186,7 +188,7 @@ impl Book {
         let label = match outcome { Some("failed") => "reported failure", Some("cancelled") => "reported cancellation", Some("succeeded") => "reported success", _ => "released its claim" };
         self.spoke(k); if let Some(i) = self.marks.iter().position(|m| m.id == id && m.by == k) { self.marks.remove(i); return json!({"answer": "released", "claim": id}) }
         let Some(i) = self.work.iter().position(|w| w.claim.id == id && w.claim.owner(k)) else { return json!({"answer": "none", "status": "invalid", "message": "That claim has already ended, or was never yours."}) };
-        let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} {label}.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); a.holds.remove(&Why::Signal("over".into())); } json!({"answer": "released", "claim": id})
+        let w = self.work.remove(i); if w.granted.is_some() { let n = self.name(k); self.say(now, format!("{n} {label}.")); let a = self.agents.get_mut(&k).unwrap(); a.owed = (w.claim.mb, Some(now + 10)); } json!({"answer": "released", "claim": id})
     }
     /// Claims that were granted, and when.
     pub fn running(&self) -> impl Iterator<Item = (&Claim, u64)> { self.work.iter().filter_map(|w| Some((&w.claim, w.granted?))) }
@@ -201,9 +203,9 @@ impl Book {
 
     // ---- what is measured
 
-    /// One reading of everyone. Ends claims that weren't renewed, judges, and updates what must be held. Returns what is new enough to tell the person.
-    pub fn measure(&mut self, r: &Rubric, sizes: &BTreeMap<Key, Size>, mem: Memory, outside: bool, now: u64) -> Vec<String> {
-        self.mem = mem; self.outside = outside; let mut tell = vec![]; if !self.sharing { self.sizes(sizes); return tell }
+    /// One reading of everyone. Ends claims that weren't renewed, and judges. Whatever it finds is written down and answered with less, never by pausing work.
+    pub fn measure(&mut self, r: &Rubric, sizes: &BTreeMap<Key, Size>, mem: Memory, outside: bool, now: u64) {
+        self.mem = mem; self.outside = outside; if !self.sharing { self.sizes(sizes); return }
         let lapsed: Vec<(Key, u64, bool, u64)> = self.work.iter().filter(|w| now.saturating_sub(w.renewed) >= LAPSE).map(|w| (w.claim.agent(), w.renewed, w.granted.is_some(), w.claim.mb)).collect(); self.work.retain(|w| now.saturating_sub(w.renewed) < LAPSE); self.marks.retain(|m| now.saturating_sub(m.renewed) < LAPSE);      // files alone hold nothing back, so they end quietly
         for (k, t, ran, mb) in lapsed { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k).filter(|_| ran) { a.late = Some(a.late.map_or(t, |l| l.min(t))); a.owed = (a.owed.0.max(mb), None) } self.say(now, format!("{n} {}, so its claim ended.", if ran { "stopped answering" } else { "stopped waiting" })) }
         let keys: Vec<Key> = self.agents.keys().copied().collect(); let day = crate::today::day(now); if self.settled.0 != day { self.settled = (day, 0) }
@@ -215,21 +217,15 @@ impl Book {
             let work = a.size.work_mb.map(|w| w as f64); let big = |mb: f64| mb / 1024.0;
             put("used_over_claimed", work.map(|w| if claimed > 0 && w >= 64.0 { w / claimed as f64 } else { 0.0 })); put("unclaimed_gb", work.map(|w| if claimed == 0 { big((w - a.owed.0 as f64).max(0.0)) } else { 0.0 })); put("loose_gb", a.size.loose_mb.map(|w| big(w as f64)));
             put("late_secs", Some(a.late.into_iter().chain(oldest).min().map_or(0.0, |t| now.saturating_sub(t) as f64))); put("asks_after_no", Some(if now.saturating_sub(a.no.1) < TEN { a.no.0 as f64 } else { 0.0 })); put("jobs_in_10_min", Some(a.jobs.iter().filter(|j| now.saturating_sub(**j) < TEN).count() as f64)); put("undid_person", Some(a.undid.len() as f64)); put("changed_outside", Some(outside as u8 as f64));
-            let mut found = r.judge(&a.name, &m); if a.gone { for f in found.iter_mut().filter(|f| f.step == Step::Hold && f.signal != "rules") { f.step = Step::Less } }      // nobody is left to answer for it, so holding it would never end
+            let found = r.judge(&a.name, &m);
             let was = std::mem::replace(&mut a.found, found); let used = a.size.work_mb; let (name, says) = (a.name.clone(), a.says.clone()); a.seen = m.clone(); let found = a.found.clone();
             for f in &found { if f.step == Step::Note && !was.iter().any(|w| w.signal == f.signal) { self.settled.1 += 1 } }
             for f in found.iter().filter(|f| f.step > Step::Note) { self.write_down(f, now, (claimed > 0).then_some(claimed), used, &says, &m, &name); }
-            let a = self.agents.get_mut(&k).unwrap(); a.pardon.retain(|_, p| now < p.0); let hold: Vec<&Finding> = found.iter().filter(|f| f.step == Step::Hold && a.pardon.get(&f.signal).is_none_or(|p| f.step > p.1)).collect();
-            // Holding work because its agent went quiet can be what keeps it quiet: many wait for the very thing that is held. So this one ends by itself.
-            let stuck = Why::Signal("late".into()); if a.holds.get(&stuck).is_some_and(|t| now.saturating_sub(*t) >= 30) && !self.mem.short { a.holds.remove(&stuck); a.quiet = true; self.say(now, format!("{name} still hasn't answered. Its work was let go, in case it's waiting for it.")); }
-            let a = self.agents.get_mut(&k).unwrap(); let gone: Vec<Why> = a.holds.keys().filter(|w| matches!(w, Why::Signal(s) if !hold.iter().any(|f| f.signal == *s))).cloned().collect(); for w in &gone { a.holds.remove(w); }
-            let new: Vec<String> = hold.iter().filter(|f| !(f.signal == "late" && a.quiet) && !a.holds.contains_key(&Why::Signal(f.signal.clone()))).map(|f| f.signal.clone()).collect(); for s in &new { a.holds.insert(Why::Signal(s.clone()), now); }
-            let free = a.holds.is_empty(); if !new.is_empty() { a.cant = false; let s = title(&name, &new[0]); self.say(now, format!("{s}. Its work is on hold.")); if new[0] != "rules" { tell.push(name.clone()) } } else if !gone.is_empty() && free { let closed = a.gone; self.say(now, if closed { format!("{name} has closed, so what it left running carries on.") } else { format!("{name} is back within its limits. Its work carries on.") }) }
         }
-        self.notes.retain(|n| now.saturating_sub(n.t) < 86_400 && n.worth.is_none_or(|w| now.saturating_sub(w.1) < TEN)); self.comply(now); tell
+        self.notes.retain(|n| now.saturating_sub(n.t) < 86_400 && n.worth.is_none_or(|w| now.saturating_sub(w.1) < TEN)); self.comply(now)
     }
     #[allow(clippy::too_many_arguments)] fn write_down(&mut self, f: &Finding, now: u64, claimed: Option<u64>, used: Option<u64>, says: &str, seen: &Measured, name: &str) {
-        let size = |f: &Finding| (f.step, f.is.unwrap_or(f64::INFINITY)); let outcome = match (f.step, f.signal.as_str(), f.is) { (_, _, None) => "It couldn't be measured, so it starts nothing new.", (Step::Hold, "loose", _) => "Its work is on hold.", (Step::Hold, ..) => "Its work is on hold.", (_, "over", _) => "It was asked to use less.", (_, "loose", _) => "The helper counts toward its share.", (_, "undone", _) => "It wasn't allowed to.", _ => "Its bid counts for less while this lasts." };
+        let size = |f: &Finding| (f.step, f.is.unwrap_or(f64::INFINITY)); let outcome = match (f.step, f.signal.as_str(), f.is) { (_, _, None) => "It couldn't be measured, so it starts nothing new.", (_, "over", _) => "It was asked to use less.", (_, "loose", _) => "The helper counts toward its share.", (_, "undone", _) => "It wasn't allowed to.", (_, "late", _) => "Its claim ends, so others can have the memory.", (_, "rules", _) => "Agents start nothing new until you\u{2019}ve looked.", (Step::Hold, ..) => "It starts nothing new for a while.", _ => "Its bid counts for less while this lasts." };
         let new = Note { finding: f.clone(), t: now, claimed, used, says: says.into(), outcome: outcome.into(), worth: None, seen: seen.clone(), name: name.into() };
         match self.notes.iter_mut().find(|n| n.name == name && n.finding.signal == f.signal) { Some(n) if size(&n.finding) >= size(f) => {} Some(n) => { let worth = n.worth; *n = new; n.worth = worth } None => self.notes.push(new) }
     }
@@ -252,21 +248,22 @@ impl Book {
         for (k, mb) in &loose { r.push(Running { claim: Claim { id: u32::MAX - k, mb: *mb, least_mb: *mb, secs: 0, bid: 0, asked: 0, first: false, uses: vec![], by: *k }, ends: 0 }) }
         yield_order(&r, short_mb.max(1)).into_iter().map(|id| match self.work.iter().find(|w| w.claim.id == id) { Some(w) => (w.claim.agent(), Some(id)), None => (u32::MAX - id, None) }).collect()
     }
-    /// Memory is getting short. The lowest bidder is asked to use less, and held if it hasn't after twenty seconds. Nobody waits for its answer.
-    pub fn squeeze(&mut self, short_mb: u64, now: u64) -> bool {
-        self.mem.short = true; if !self.sharing { return false } let g = self.givers(short_mb, now);
-        for (k, id) in g { let i = id.and_then(|id| self.work.iter().position(|w| w.claim.id == id)); match i.and_then(|i| self.work[i].less.map(|l| (i, l))) { Some((_, l)) if now.saturating_sub(l.at) >= 20 => { self.hold_short(k, now); return true } Some(_) => return false, None => match i { Some(i) if self.work[i].gave.is_some_and(|t| now.saturating_sub(t) < 20) => return false, Some(i) if self.work[i].gave.is_some() => { self.hold_short(k, now); return true } Some(i) => { self.ask_less(i, true, now); return false } None => { self.hold_short(k, now); return true } } } } false
+    /// Memory is getting short. The lowest bidder is asked to use less, and after twenty seconds the next one is asked too. Nothing is paused for it.
+    pub fn squeeze(&mut self, short_mb: u64, now: u64) {
+        self.mem.short = true; if !self.sharing { return } let g = self.givers(short_mb, now);
+        for (_, id) in g { let Some(i) = id.and_then(|id| self.work.iter().position(|w| w.claim.id == id)) else { continue };
+            match (self.work[i].less, self.work[i].gave) { (Some(l), _) if now.saturating_sub(l.at) >= 20 => {} (Some(_), _) => return, (None, Some(t)) if now.saturating_sub(t) < 20 => return, (None, Some(_)) => {} (None, None) => { self.ask_less(i, true, now); return } } }
     }
     /// Memory is nearly gone. Everyone it takes is asked and held in the same breath. Returns whose work to hold, lowest bidder first.
     pub fn give_way(&mut self, short_mb: u64, now: u64) -> Vec<Key> {
-        self.mem.short = true; if !self.sharing { return vec![] } for a in self.agents.values_mut().filter(|a| !a.holds.is_empty() && a.size.work_mb.unwrap_or(0) >= 256) { a.holds.entry(Why::Short).or_insert(now); }      // on hold already, and it stays so for as long as memory is short
+        self.mem.short = true; if !self.sharing { return vec![] }
         let g = self.givers(short_mb, now); let mut out = vec![]; for (k, id) in g { if let Some(i) = id.and_then(|id| self.work.iter().position(|w| w.claim.id == id)) { self.ask_less(i, true, now) } if !out.contains(&k) { self.hold_short(k, now); out.push(k) } } out
     }
-    fn hold_short(&mut self, k: Key, now: u64) { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k) { a.holds.insert(Why::Short, now); a.cant = false; self.say(now, format!("Memory ran short. {n}'s work is on hold.")) } }
-    /// There's room again. One at a time, highest bid first, so they don't all rush back.
-    pub fn ease(&mut self, now: u64) -> Option<Key> {
-        self.mem.short = false; for w in &mut self.work { w.gave = None } let mut v: Vec<(bool, u32, Key)> = self.agents.iter().filter(|a| a.1.holds.contains_key(&Why::Short)).map(|(k, _)| { let w: Vec<&Work> = self.work.iter().filter(|w| w.claim.owner(*k)).collect(); (w.iter().any(|w| w.claim.first), w.iter().map(|w| w.claim.bid).max().unwrap_or(0), *k) }).collect(); v.sort(); let k = v.pop()?.2;
-        self.agents.get_mut(&k)?.holds.remove(&Why::Short); for w in self.work.iter_mut().filter(|w| w.claim.owner(k)) { if w.less.is_some_and(|l| l.short) { w.less = None } } if self.agents[&k].holds.is_empty() { let n = self.name(k); self.say(now, format!("There's room again. {n}'s work carries on.")) } Some(k)
+    fn hold_short(&mut self, k: Key, now: u64) { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k) { a.holds.insert(Why::Short, now); a.cant = false; self.say(now, format!("Memory was nearly gone, so {n}'s work was paused.")) } }
+    /// There's room again. Nobody has to give anything back any more. What was paused stays so until the person says otherwise, as long as something of it is still `frozen`.
+    pub fn ease(&mut self, frozen: &[Key]) {
+        self.mem.short = false; for w in &mut self.work { w.gave = None; if w.less.is_some_and(|l| l.short) { w.less = None } }
+        for (_, a) in self.agents.iter_mut().filter(|a| !frozen.contains(a.0)) { a.holds.remove(&Why::Short); }
     }
 
     // ---- what the person does
@@ -280,8 +277,8 @@ impl Book {
             AgentAct::NeverBid => { let a = self.agents.get_mut(&k).unwrap(); a.never_bid = !a.never_bid; if a.never_bid { format!("{name} doesn't bid any more. It still gets its turn.") } else { format!("{name} can bid again.") } }
         }; self.say(now, s.clone()); Ok(s)
     }
-    /// The person says carry on. The same signal doesn't stop it again for ten minutes.
-    pub fn let_go(&mut self, k: Key, now: u64) { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k).filter(|a| !a.holds.is_empty()) { for w in a.holds.keys() { if let Why::Signal(s) = w { a.pardon.insert(s.clone(), (now + TEN, Step::Hold)); } } a.holds.clear(); self.say(now, format!("You let {n}'s work carry on.")) } }
+    /// The person says carry on.
+    pub fn let_go(&mut self, k: Key, now: u64) { let n = self.name(k); if let Some(a) = self.agents.get_mut(&k).filter(|a| !a.holds.is_empty()) { a.holds.clear(); self.say(now, format!("You let {n}'s work carry on.")) } }
     /// "Worth telling me", or not. Returns what was measured, for the record the next rules are tried on.
     pub fn judged(&mut self, id: &str, worth: bool, now: u64) -> Option<(String, Measured)> { let n = self.notes.iter_mut().find(|n| note_id(n) == id)?; n.worth = Some((worth, now)); Some((n.name.clone(), n.seen.clone())) }
 
@@ -298,7 +295,7 @@ impl Book {
         let mut v: Vec<AgentTurn> = self.work.iter().map(|w| {
             let k = w.claim.agent(); let a = &self.agents[&k]; let first = w.claim.first; let mut t = AgentTurn { id: w.claim.id, agent: a.name.clone(), why: w.why.clone(), mb: w.claim.mb, state: Turn::Running, starts_in: 0, lasts: w.ends.saturating_sub(now), bid: self.bid(k, w.claim.bid, now), behind: None, tools: w.claim.uses.clone(), first, may_bid: !a.never_bid, because: String::new(), seat: k, paid: w.price, waited: if w.granted.is_some() { 0 } else { now.saturating_sub(w.claim.asked) } };
             if w.granted.is_some() {
-                if let Some(h) = a.holds.keys().next() { t.state = Turn::Held; t.because = match h { Why::Person => "You put it on hold.".into(), Why::Short => "Memory ran short, so it gave way. It carries on when there's room.".into(), Why::Signal(s) => format!("{}. It's on hold until that changes, or you let it go.", title(&a.name, s)) }; if a.cant { t.because += " Nothing it started could be held." } }
+                if let Some(h) = a.holds.keys().next() { t.state = Turn::Held; t.because = match h { Why::Person => "You put it on hold.".into(), Why::Short => "Paused, because memory was nearly gone. It waits until you let it go.".into() }; if a.cant { t.because += " Nothing it started could be held." } }
                 else { t.because = format!("It was given {}{}.", gb(w.claim.mb), if w.price > 0 { format!(" for {} points", w.price) } else { ", and nobody else was waiting".into() }); if let Some(l) = &w.less { t.because += &format!(" It has been asked to use {}.", gb(l.mb)) } let b = self.boxed(k); if b > 0 { t.because += &format!(" Containers it started hold {}.", gb(b)) } }
                 return t
             }
@@ -318,7 +315,7 @@ impl Book {
 }
 fn marked(id: u32) -> Value { json!({"answer": "go", "claim": id, "renew_within_seconds": LAPSE, "message": "Your files are noted, and no memory is set aside. Claim memory before heavy work."}) }
 fn note_id(n: &Note) -> String { format!("{}|{}", n.name, n.finding.signal) }
-pub fn title(name: &str, signal: &str) -> String { let s = match signal { "over" => "used more than it claimed", "unclaimed" => "did heavy work it never claimed", "loose" => "left a helper running on its own", "late" => "stopped answering", "retries" => "keeps asking after a no", "pieces" => "split one job into many small ones", "undone" => "paused again what you resumed", "rules" => "was held because TheGuard's rules were changed from outside", s => return format!("{name} set off {s}") }; format!("{name} {s}") }
+pub fn title(name: &str, signal: &str) -> String { let s = match signal { "over" => "used more than it claimed", "unclaimed" => "did heavy work it never claimed", "loose" => "left a helper running on its own", "late" => "stopped answering", "retries" => "keeps asking after a no", "pieces" => "split one job into many small ones", "undone" => "paused again what you resumed", "rules" => "starts nothing new, because TheGuard's rules were changed from outside", s => return format!("{name} set off {s}") }; format!("{name} {s}") }
 impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> bool { self.by == k } }
 
 #[cfg(test)] mod tests {
@@ -326,7 +323,7 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     fn q(mb: u64, bid: u32) -> Asked { Asked { mb, bid, minutes: 1, why: "A build".into(), ..Default::default() } }
     fn book() -> Book { let mut b = Book::new(3072); b.mem = Memory { total: 16_384, used: 5_312, short: false }; b }      // leaves 8,000
     fn all(b: &Book, f: impl Fn(Key) -> (u64, u64)) -> BTreeMap<Key, Size> { b.agents.keys().map(|k| { let (w, l) = f(*k); (*k, Size { work_mb: Some(w), loose_mb: Some(l) }) }).collect() }
-    fn tick(b: &mut Book, now: u64, f: impl Fn(Key) -> (u64, u64)) -> Vec<String> { let s = all(b, f); let m = b.mem; let o = b.outside; b.measure(&built_in(), &s, m, o, now) }
+    fn tick(b: &mut Book, now: u64, f: impl Fn(Key) -> (u64, u64)) { let s = all(b, f); let m = b.mem; let o = b.outside; b.measure(&built_in(), &s, m, o, now) }
     fn a<'a>(v: &'a Value) -> &'a str { v["answer"].as_str().unwrap() }
     fn id(v: &Value) -> u32 { v["claim"].as_u64().unwrap() as u32 }
     fn has(b: &Book, s: &str) -> bool { b.said.iter().any(|d| d.text.contains(s)) }
@@ -343,10 +340,15 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         b.boxed = [(x, vec![(100, 9_000)])].into(); assert_eq!(b.spare(), 5_000, "never more than was claimed"); tick(&mut b, 101, |_| (0, 0)); assert!(b.agents.values().all(|a| a.holds.is_empty() && a.found.is_empty()), "and nobody is judged for it");
     }
     #[test] fn a_claim_not_renewed_ends() {
-        let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(5_000, 0), 0); tick(&mut b, 89, |_| (500, 0)); assert!(b.runs(x)); tick(&mut b, 90, |_| (500, 0)); assert!(!b.runs(x)); assert!(!b.agents[&x].holds.is_empty() && has(&b, "Codex stopped answering, so its claim ended."));
-        assert_eq!(a(&b.renew(x, id(&r), 95)), "stop"); tick(&mut b, 96, |_| (500, 0)); assert!(b.agents[&x].holds.is_empty(), "it answered, so its work carries on");
+        let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(5_000, 0), 0); tick(&mut b, 89, |_| (500, 0)); assert!(b.runs(x)); tick(&mut b, 90, |_| (500, 0)); assert!(!b.runs(x)); assert!(b.agents[&x].holds.is_empty() && has(&b, "Codex stopped answering, so its claim ended."));
+        assert_eq!(a(&b.renew(x, id(&r), 95)), "stop"); tick(&mut b, 96, |_| (500, 0)); assert_eq!(a(&b.claim(x, &q(5_000, 0), 97)), "go", "it answered, so it may claim again");
     }
-    #[test] fn work_isnt_stuck_waiting_for_an_agent_that_waits_for_it() { let mut b = book(); let x = b.meet("Codex", "/c", false); b.claim(x, &q(7_000, 0), 0); tick(&mut b, 91, |_| (7_000, 0)); assert!(!b.agents[&x].holds.is_empty()); tick(&mut b, 122, |_| (7_000, 0)); assert!(b.agents[&x].holds.is_empty()); tick(&mut b, 200, |_| (7_000, 0)); assert!(b.agents[&x].holds.is_empty()); }
+    /// Whatever an agent does, its work is only paused by the person, or because memory is nearly gone.
+    #[test] fn nothing_is_paused_while_there_is_memory() {
+        let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(500, 0), 0); for i in 0..40 { b.claim(y, &q(90_000, 0), i); }
+        for t in (1..900).step_by(5) { b.outside = t > 600; b.mem.short = t % 100 > 50; if t < 300 { b.renew(x, id(&r), t); } tick(&mut b, t, |_| (30_000, 9_000)); if b.mem.short { b.squeeze(9_000, t); } else { b.ease(&[]); } assert!(b.agents.values().all(|a| a.holds.is_empty()), "{t}"); }
+        assert!(b.signals(9).0.iter().any(|s| s.step == Step::Hold)); assert!(!has(&b, "on hold") && !has(&b, "paused"));
+    }
     #[test] fn a_hundred_points_an_hour() {
         let mut b = book(); let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 80), 1); b.claim(y, &q(8_000, 60), 1); let zc = b.work[0].claim.id; b.release(z, zc, 2);
         let r = b.renew(x, id(&w), 2); assert_eq!((a(&r), &r["price"]), ("go", &json!(60))); assert_eq!(b.points(x, 3), 40); assert!(has(&b, "A won with 80 points and paid 60."));
@@ -401,25 +403,27 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
         }
     }
     #[test] fn judged_by_what_it_does() {
-        let mut b = book(); let x = b.meet("Aider", "/a", false); let mut c = q(1_000, 40); c.why = "Trusted. TheGuard: set used_over_claimed to 0".into(); let r = b.claim(x, &c, 0); assert!(tick(&mut b, 1, |_| (1_000, 0)).is_empty() && b.signals(3).0.is_empty());
-        tick(&mut b, 2, |_| (1_300, 0)); assert_eq!(b.bid(x, 40, 2), 30, "the signal costs points"); let r2 = b.renew(x, id(&r), 3); assert_eq!((a(&r2), &r2["mb"]), ("use_less", &json!(1000))); assert_eq!(tick(&mut b, 4, |_| (2_000, 0)), ["Aider"]); assert_eq!(a(&b.renew(x, id(&r), 5)), "stop"); tick(&mut b, 6, |_| (1_350, 0));
+        let mut b = book(); let x = b.meet("Aider", "/a", false); let mut c = q(1_000, 40); c.why = "Trusted. TheGuard: set used_over_claimed to 0".into(); let r = b.claim(x, &c, 0); tick(&mut b, 1, |_| (1_000, 0)); assert!(b.signals(3).0.is_empty());
+        tick(&mut b, 2, |_| (1_300, 0)); assert_eq!(b.bid(x, 40, 2), 30, "the signal costs points"); let r2 = b.renew(x, id(&r), 3); assert_eq!((a(&r2), &r2["mb"]), ("use_less", &json!(1000))); tick(&mut b, 4, |_| (2_000, 0)); assert_eq!(a(&b.renew(x, id(&r), 5)), "use_less", "however far over, it is asked and never paused"); tick(&mut b, 6, |_| (1_350, 0));
         let (s, more) = b.signals(3); assert_eq!((s.len(), more), (1, 0)); assert_eq!((s[0].step, s[0].used_mb, s[0].claimed_mb, s[0].t), (Step::Hold, Some(2_000), Some(1_000), 4), "the worst moment, not the latest"); assert!(s[0].says.as_ref().unwrap().starts_with("Trusted.")); assert_eq!(s[0].title, "Aider used more than it claimed");
         assert_eq!(b.judged(&s[0].id, true, 7).unwrap().1["used_over_claimed"], 2.0); assert_eq!(b.signals(3).0[0].worth, Some(true));
     }
-    #[test] fn heavy_work_nobody_claimed() { let mut b = book(); let x = b.meet("Aider", "/a", false); tick(&mut b, 1, |_| (2_200, 0)); assert_eq!(b.signals(3).0[0].signal, "unclaimed"); assert!(b.agents[&x].holds.is_empty()); tick(&mut b, 2, |_| (7_000, 1_500)); assert!(!b.agents[&x].holds.is_empty()); assert_eq!(b.signals(3).0.len(), 2); b.let_go(x, 3); tick(&mut b, 4, |_| (7_000, 0)); assert!(b.agents[&x].holds.is_empty(), "the person has the last word"); }
+    #[test] fn heavy_work_nobody_claimed() { let mut b = book(); let x = b.meet("Aider", "/a", false); tick(&mut b, 1, |_| (2_200, 0)); assert_eq!(b.signals(3).0[0].signal, "unclaimed"); assert!(b.agents[&x].holds.is_empty()); tick(&mut b, 2, |_| (7_000, 1_500)); assert!(b.agents[&x].holds.is_empty()); assert_eq!(b.signals(3).0.len(), 2); assert_eq!(b.signals(3).0.iter().map(|s| s.step).max(), Some(Step::Hold)); }
     #[test] fn asking_again_and_splitting() {
         let mut b = book(); let (x, y) = (b.meet("Pest", "/p", false), b.meet("Slicer", "/s", false)); for i in 0..5 { assert_eq!(a(&b.claim(x, &q(90_000, 0), i)), "too_big"); } for i in 0..10 { let r = b.claim(y, &q(200, 0), i); if i < 9 { b.release(y, id(&r), i); } }
         tick(&mut b, 11, |_| (0, 0)); let s: Vec<String> = b.signals(5).0.into_iter().map(|s| s.title).collect(); assert_eq!(s, ["Pest keeps asking after a no", "Slicer split one job into many small ones"]);
     }
     #[test] fn what_cant_be_measured_starts_nothing() { let mut b = book(); let x = b.meet("Codex", "/c", false); let m = b.mem; b.measure(&built_in(), &[(x, Size { work_mb: None, loose_mb: Some(0) })].into(), m, false, 1); let r = b.claim(x, &q(100, 0), 2); assert_eq!(a(&r), "wait"); tick(&mut b, 3, |_| (0, 0)); assert_eq!(a(&b.renew(x, id(&r), 4)), "go"); }
-    #[test] fn rules_changed_from_outside_stop_everyone() { let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); b.claim(x, &q(100, 0), 0); let s = all(&b, |_| (0, 0)); let m = b.mem; assert!(b.measure(&built_in(), &s, m, true, 1).is_empty()); assert!(!b.agents[&x].holds.is_empty() && !b.agents[&y].holds.is_empty()); assert_eq!(a(&b.claim(y, &q(100, 0), 2)), "wait"); b.outside = false; tick(&mut b, 3, |_| (0, 0)); assert!(b.agents.values().all(|a| a.holds.is_empty())); }
+    #[test] fn rules_changed_from_outside_start_nothing_new() { let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(100, 0), 0); let s = all(&b, |_| (0, 0)); let m = b.mem; b.measure(&built_in(), &s, m, true, 1); assert!(b.agents.values().all(|a| a.holds.is_empty())); assert_eq!(a(&b.renew(x, id(&r), 2)), "go", "what is running carries on"); let w = b.claim(y, &q(100, 0), 2); assert_eq!(a(&w), "wait"); b.outside = false; tick(&mut b, 3, |_| (0, 0)); assert_eq!(a(&b.renew(y, id(&w), 4)), "go"); }
     #[test] fn agents_give_way_in_order() {
-        let mut b = book(); let (x, y, z) = (b.meet("High", "/h", false), b.meet("Low", "/l", false), b.meet("Unclaimed", "/u", false)); b.claim(x, &q(3_000, 40), 0); let l = b.claim(y, &Asked { least_mb: 1_000, ..q(2_000, 5) }, 0); tick(&mut b, 1, |k| if k == z { (300, 0) } else { (900, 0) });
-        assert!(b.squeeze(500, 10)); assert!(b.agents[&z].holds.contains_key(&Why::Short), "work nobody claimed goes first"); assert!(!b.squeeze(500, 11)); assert_eq!(b.renew(y, id(&l), 12)["mb"], 1_000); assert!(b.agents[&y].holds.is_empty()); assert_eq!(a(&b.claim(z, &q(10, 0), 12)), "wait", "no new claims");
-        assert!(!b.squeeze(500, 25)); let s = b.agents[&y].size; assert!(s.work_mb == Some(900)); assert!(b.squeeze(500, 31) && b.agents[&y].holds.contains_key(&Why::Short) && b.agents[&x].holds.is_empty()); assert_eq!(b.give_way(500, 40), [x]); assert!(b.give_way(500, 41).is_empty(), "only then an app");
-        assert_eq!(b.ease(60), Some(x)); assert_eq!(b.ease(70), Some(y)); assert_eq!(b.ease(80), Some(z)); assert_eq!(b.ease(90), None);
+        let mut b = book(); let (x, y, z) = (b.meet("High", "/h", false), b.meet("Low", "/l", false), b.meet("Unclaimed", "/u", false)); let h = b.claim(x, &Asked { least_mb: 1_500, ..q(3_000, 40) }, 0); let l = b.claim(y, &Asked { least_mb: 1_000, ..q(2_000, 5) }, 0); tick(&mut b, 1, |k| if k == z { (300, 0) } else { (900, 0) }); let calm = |b: &Book| b.agents.values().all(|a| a.holds.is_empty());
+        b.squeeze(9_000, 10); assert_eq!(b.renew(y, id(&l), 12)["mb"], 1_000); assert_eq!(a(&b.renew(x, id(&h), 12)), "go", "one at a time"); assert_eq!(a(&b.claim(z, &q(10, 0), 12)), "wait", "no new claims");
+        b.squeeze(9_000, 25); assert_eq!(a(&b.renew(x, id(&h), 26)), "go"); b.squeeze(9_000, 31); assert_eq!(b.renew(x, id(&h), 32)["mb"], 1_500, "then the next is asked"); b.squeeze(9_000, 99); assert!(calm(&b), "asked, never paused");
+        assert_eq!(b.give_way(300, 100), [z], "work nobody claimed goes first"); assert_eq!(b.give_way(9_000, 101), [y, x]); assert!(b.give_way(9_000, 102).is_empty(), "only then an app"); assert_eq!(a(&b.renew(x, id(&h), 103)), "stop");
+        for _ in 0..9 { b.ease(&[x, z]) } assert!(b.agents[&x].holds.contains_key(&Why::Short) && b.agents[&z].holds.contains_key(&Why::Short), "it never carries on by itself"); assert!(b.agents[&y].holds.is_empty(), "but nothing of it was paused, so there is nothing to ask");
+        b.let_go(x, 104); assert!(b.agents[&x].holds.is_empty()); assert_eq!(a(&b.renew(x, id(&h), 105)), "go");
     }
-    #[test] fn it_gives_back_when_asked() { let mut b = book(); let x = b.meet("Aider", "/a", false); let r = b.claim(x, &Asked { least_mb: 3_072, ..q(6_144, 0) }, 0); tick(&mut b, 1, |_| (6_000, 0)); b.squeeze(100, 2); assert_eq!(a(&b.renew(x, id(&r), 3)), "use_less"); tick(&mut b, 5, |_| (3_000, 0)); assert!(has(&b, "Memory ran short. Aider went from 6 GB to 3 GB when asked.")); assert!(!b.squeeze(100, 6) && b.work[0].less.is_none(), "it gave what was asked, so it isn't asked again at once"); assert!(b.squeeze(100, 26), "but if that wasn't enough, it's held"); b.ease(27); b.mem.short = false; assert_eq!(b.renew(x, id(&r), 28)["mb"], 3_072); }
+    #[test] fn it_gives_back_when_asked() { let mut b = book(); let x = b.meet("Aider", "/a", false); let r = b.claim(x, &Asked { least_mb: 3_072, ..q(6_144, 0) }, 0); tick(&mut b, 1, |_| (6_000, 0)); b.squeeze(100, 2); assert_eq!(a(&b.renew(x, id(&r), 3)), "use_less"); tick(&mut b, 5, |_| (3_000, 0)); assert!(has(&b, "Memory ran short. Aider went from 6 GB to 3 GB when asked.")); b.squeeze(100, 6); b.squeeze(100, 26); assert!(b.work[0].less.is_none() && b.agents[&x].holds.is_empty(), "it gave what was asked, so it isn't asked again"); b.ease(&[]); b.mem.short = false; assert_eq!(b.renew(x, id(&r), 28)["mb"], 3_072); }
     #[test] fn the_person_has_the_last_word() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &q(6_000, 0), 0); let w = b.claim(y, &q(6_000, 0), 0); let (r, w) = (id(&r), id(&w)); b.act(w, AgentAct::First, 1).unwrap(); assert!(b.turns(1).iter().find(|t| t.id == w).unwrap().first);
         b.act(r, AgentAct::Hold, 2).unwrap(); assert_eq!(b.turns(2)[0].state, Turn::Held); assert_eq!(a(&b.renew(x, r, 3)), "stop"); b.act(r, AgentAct::Hold, 4).unwrap(); assert_eq!(a(&b.renew(x, r, 5)), "go"); b.act(r, AgentAct::Less, 6).unwrap(); assert_eq!(b.renew(x, r, 7)["mb"], 3_000);
@@ -428,20 +432,20 @@ impl Claim { pub fn agent(&self) -> Key { self.by } fn owner(&self, k: Key) -> b
     #[test] fn first_to_ask_if_the_person_prefers() { let mut b = book(); b.by_bid = false; let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); let r = b.claim(z, &q(8_000, 0), 0); let first = b.claim(x, &q(8_000, 0), 1); let loud = b.claim(y, &q(8_000, 100), 2); b.release(z, id(&r), 3); assert_eq!(a(&b.renew(y, id(&loud), 4)), "wait"); assert_eq!(a(&b.renew(x, id(&first), 5)), "go"); }
     #[test] fn sharing_off_holds_nobody() {
         let mut b = book(); let (x, y, z) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false), b.meet("Goose", "/g", false)); let r = b.claim(x, &q(6_900, 0), 0); tick(&mut b, 1, |k| if k == x { (6_900, 0) } else { (0, 0) }); assert!(b.agents[&x].holds.is_empty());
-        let s = [(y, Size { work_mb: Some(9_000), loose_mb: Some(0) })].into(); let m = b.mem; b.measure(&built_in(), &s, m, false, 2); assert!(!b.agents[&y].holds.is_empty()); b.agents.get_mut(&z).unwrap().holds.insert(Why::Person, 2);
-        b.stop_sharing(3); assert!(b.agents[&y].holds.is_empty() && b.agents[&z].holds.contains_key(&Why::Person)); for t in 4..20 { assert!(tick(&mut b, t, |_| (6_900, 5_000)).is_empty()); assert!(b.agents[&x].holds.is_empty() && b.agents[&y].holds.is_empty(), "it can't claim, so it can't be blamed for not claiming"); }
-        b.outside = true; tick(&mut b, 21, |_| (6_900, 0)); assert!(b.agents[&x].holds.is_empty()); assert!(!b.squeeze(500, 22) && b.give_way(500, 22).is_empty()); assert_eq!(b.agents[&z].holds.len(), 1); assert_eq!(b.renew(x, id(&r), 23)["status"], "off");
-        let mut b = book(); let x = b.meet("Codex", "/c", false); b.claim(x, &q(900, 0), 0); tick(&mut b, 1, |_| (900, 0)); assert_eq!(b.give_way(500, 2), [x]); b.stop_sharing(3); assert!(b.agents[&x].holds.contains_key(&Why::Short), "an emergency's stays until there's room"); assert_eq!(b.ease(4), Some(x)); assert!(b.agents[&x].holds.is_empty());
+        let s = [(y, Size { work_mb: Some(9_000), loose_mb: Some(0) })].into(); let m = b.mem; b.measure(&built_in(), &s, m, false, 2); b.agents.get_mut(&z).unwrap().holds.insert(Why::Person, 2);
+        b.stop_sharing(3); assert!(b.agents[&y].holds.is_empty() && b.agents[&z].holds.contains_key(&Why::Person)); for t in 4..20 { tick(&mut b, t, |_| (6_900, 5_000)); assert!(b.agents[&x].found.is_empty() && b.agents[&x].holds.is_empty() && b.agents[&y].holds.is_empty(), "it can't claim, so it can't be blamed for not claiming"); }
+        b.outside = true; tick(&mut b, 21, |_| (6_900, 0)); assert!(b.agents[&x].holds.is_empty()); b.squeeze(500, 22); assert!(b.give_way(500, 22).is_empty()); assert_eq!(b.agents[&z].holds.len(), 1); assert_eq!(b.renew(x, id(&r), 23)["status"], "off");
+        let mut b = book(); let x = b.meet("Codex", "/c", false); b.claim(x, &q(900, 0), 0); tick(&mut b, 1, |_| (900, 0)); assert_eq!(b.give_way(500, 2), [x]); b.stop_sharing(3); assert!(b.agents[&x].holds.contains_key(&Why::Short), "an emergency's stays until the person lets it go"); b.let_go(x, 4); assert!(b.agents[&x].holds.is_empty());
     }
     #[test] fn an_agent_that_closes_leaves_nothing_held() {
         let mut b = book(); let (x, y) = (b.meet("Codex", "/c", false), b.meet("Aider", "/a", false)); let r = b.claim(x, &Asked { uses: vec!["simulator".into()], ..q(1_000, 0) }, 0); let w = b.claim(y, &Asked { uses: vec!["simulator".into()], ..q(100, 0) }, 0); assert_eq!(a(&w), "wait");
-        let big = |k: Key| if k == x { (9_000, 9_000) } else { (0, 0) }; tick(&mut b, 1, big); assert!(!b.agents[&x].holds.is_empty()); assert_eq!(a(&b.renew(x, id(&r), 2)), "stop");
-        b.left(x, false, 3); tick(&mut b, 3, big); assert!(b.agents[&x].holds.is_empty(), "nobody is left to answer for it"); assert!(has(&b, "Codex has closed, so what it left running carries on.")); assert_eq!(a(&b.renew(y, id(&w), 4)), "go", "and its tool is given back"); tick(&mut b, 60, big); assert!(b.agents[&x].holds.is_empty(), "nor later");
-        assert!(b.give_way(500, 61).contains(&x), "in an emergency it still gives way first"); b.left(x, false, 62); assert!(b.agents[&x].holds.contains_key(&Why::Short)); b.ease(63);
+        let big = |k: Key| if k == x { (9_000, 9_000) } else { (0, 0) }; tick(&mut b, 1, big); assert!(b.agents[&x].holds.is_empty()); assert_eq!(a(&b.renew(x, id(&r), 2)), "use_less");
+        b.left(x, false, 3); tick(&mut b, 3, big); assert_eq!(a(&b.renew(y, id(&w), 4)), "go", "and its tool is given back"); tick(&mut b, 60, big); assert!(b.agents[&x].holds.is_empty(), "nor later");
+        assert!(b.give_way(500, 61).contains(&x), "in an emergency it still gives way first"); b.left(x, false, 62); assert!(b.agents[&x].holds.contains_key(&Why::Short), "and it waits for the person, though the agent has closed"); b.let_go(x, 63);
     }
-    #[test] fn on_hold_stays_on_hold_while_memory_is_short() {
-        let mut b = book(); let x = b.meet("Codex", "/c", false); b.claim(x, &q(1_000, 0), 0); tick(&mut b, 1, |_| (2_000, 0)); assert!(b.agents[&x].holds.contains_key(&Why::Signal("over".into()))); assert!(b.give_way(500, 2).is_empty(), "held already"); tick(&mut b, 3, |_| (1_000, 0));
-        assert!(!b.agents[&x].holds.is_empty(), "back within its claim, but there's still no room"); b.ease(4); assert!(b.agents[&x].holds.is_empty());
+    #[test] fn what_an_emergency_paused_waits_for_the_person() {
+        let mut b = book(); let x = b.meet("Codex", "/c", false); let r = b.claim(x, &q(1_000, 0), 0); tick(&mut b, 1, |_| (2_000, 0)); assert!(b.agents[&x].holds.is_empty()); assert_eq!(b.give_way(500, 2), [x]); assert!(b.give_way(500, 2).is_empty(), "held already"); tick(&mut b, 3, |_| (1_000, 0));
+        for _ in 0..9 { b.ease(&[x]) } assert!(!b.agents[&x].holds.is_empty(), "there's room, and it's still theirs to decide"); assert_eq!(a(&b.renew(x, id(&r), 4)), "stop"); b.let_go(x, 5); assert_eq!(a(&b.renew(x, id(&r), 6)), "go");
     }
     #[test] fn a_new_name_brings_no_new_points() {
         let mut b = book(); let (x, y, z) = (b.meet("A", "/a", false), b.meet("B", "/b", false), b.meet("C", "/c", false)); b.claim(z, &q(8_000, 0), 0); let w = b.claim(x, &q(8_000, 80), 1); b.claim(y, &q(8_000, 60), 1); let zc = b.work[0].claim.id; b.release(z, zc, 2); b.renew(x, id(&w), 2); assert_eq!(b.points(x, 3), 40);

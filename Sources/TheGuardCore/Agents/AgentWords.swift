@@ -127,7 +127,7 @@ public enum AgentWords {
     // MARK: the rubric
 
     public enum Limit: String, CaseIterable, Sendable { case note, less, hold
-        public var title: String { self == .note ? "Write it down" : self == .less ? "Ask for less" : "Hold it" }
+        public var title: String { self == .note ? "Write it down" : self == .less ? "Ask for less" : "Nothing new" }
         public var path: WritableKeyPath<RubricSignal, Double> { self == .note ? \.note : self == .less ? \.less : \.hold }
     }
     static func number(_ x: Double) -> String { let r = (x * 100).rounded() / 100; return r == r.rounded() && abs(r) < 1e9 ? "\(Int(r))" : String(format: "%.2f", r).replacingOccurrences(of: "0+$", with: "", options: .regularExpression) }
@@ -160,6 +160,6 @@ public enum AgentWords {
         return Verdict(text: "Passed. " + (more > 0 ? "It catches \(more) more that mattered" : trial.caught == 0 ? "It does as well as before" : trial.missed == 0 ? "It still catches all \(trial.caught)" : "It still catches \(trial.caught)") + (fewer > 0 ? ", with \(fewer) fewer false alarm\(fewer == 1 ? "" : "s") a week." : fewer < 0 ? ", with \(-fewer) more false alarm\(fewer == -1 ? "" : "s") a week." : "."), same: false, refused: false)
     }
     private static func step(_ s: RubricSignal, _ x: Double?) -> Step { guard let x, x.isFinite else { return .less }; return x >= s.hold ? .hold : x >= s.less ? .less : x >= s.note ? .note : .fine }
-    private static func does(_ s: Step) -> String { switch s { case .fine: return "count as fine"; case .note: return "only be written down"; case .less: return "mean asking for less"; case .hold: return "hold the work" } }
+    private static func does(_ s: Step) -> String { switch s { case .fine: return "count as fine"; case .note: return "only be written down"; case .less: return "mean asking for less"; case .hold: return "mean it starts nothing new" } }
     public static func refusal(_ why: [String]) -> String { let r = why.prefix(3).map { plain($0, 160) }.filter { !$0.isEmpty }.joined(separator: " "); return r.hasPrefix("Refused") ? r : "Refused. " + r }
 }

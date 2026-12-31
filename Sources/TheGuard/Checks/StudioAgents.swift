@@ -42,7 +42,7 @@ import TheGuardCore
         s.turns[1].first = true; s.turns[2].mayBid = false; s.turns[0].tools = [bad, arabic, "the simulator", "more"]
         s.decisions = []; for i in 0..<60 { let ago = -7000.0 * Double(i), t: String = i % 2 == 0 ? bad : "\(arabic) won with 12 points and paid 8."; s.decisions.append(AgentDecision(date: Date().addingTimeInterval(ago), text: t)) }
         let n0 = SignalNote(id: "x", agent: arabic, signal: "retries", title: "\(arabic) keeps asking after a no", outcome: bad, step: .less, date: Date(), measured: 1e18, says: "لم أكن أعرف أن الجواب نهائي\u{202E}")
-        let n1 = SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "Its work is on hold.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad)
+        let n1 = SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "It starts nothing new until its work is covered by a claim.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad)
         let n2 = SignalNote(id: "z", agent: marks, signal: "late", title: "\(marks) has stopped answering", outcome: "It starts nothing new until it answers.", step: .less, date: Date(), says: "\u{0000}\u{001B}[31m")
         let n3 = SignalNote(id: "w", agent: "Fourth", signal: "over", title: "Fourth", outcome: "", step: .less, date: Date())
         s.signals = [n0, n1, n2, n3]
@@ -50,11 +50,11 @@ import TheGuardCore
     }
     static func more() -> AgentsState {
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 40), measured: m) }
-        s.signals = [n("p", "pieces", "Codex", "Codex split one job into many", "It was asked to claim them together.", .less, 12), n("r", "retries", "Gemini", "Gemini keeps asking after a no", "Its next bid costs 10 points more.", .less, 5), n("u", "rules", "Someone", "TheGuard’s rubric was changed from outside", "All agents’ work is on hold until you look.", .hold, 1)]; s.more = 1; s.settled = 0; return s
+        s.signals = [n("p", "pieces", "Codex", "Codex split one job into many", "It was asked to claim them together.", .less, 12), n("r", "retries", "Gemini", "Gemini keeps asking after a no", "Its next bid costs 10 points more.", .less, 5), n("u", "rules", "Someone", "TheGuard’s rubric was changed from outside", "Agents start nothing new until you’ve looked.", .hold, 1)]; s.more = 1; s.settled = 0; return s
     }
     static func rest() -> AgentsState {
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 41), measured: m) }
-        s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its work is on hold.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
+        s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its claim ends, so others can have the memory.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
     }
     static func exampleAllowances() -> [Allowance] {
         let t = Int(Date().timeIntervalSince1970)
@@ -161,11 +161,11 @@ import TheGuardCore
         await open(.signals); did = []; _ = await press("Worth telling me"); say("signals: an answer reaches the record \(did)", did == ["a true"] && all().contains { $0.0.contains("Your answer is kept") })
         _ = await press("Not worth it"); say("signals: and can be changed \(did)", did == ["a true", "a false"])
         say("signals: its words are shown as its own", all().contains { $0.0.contains("It says: “\u{2068}The index was bigger") })
-        await open(.rubric); did = []; _ = await press("Is it using more than it claimed? Hold it"); say("rubric: a limit can be picked", all().contains { $0.0.contains("hold it at 1.5×") })
+        await open(.rubric); did = []; _ = await press("Is it using more than it claimed? Nothing new"); say("rubric: a limit can be picked", all().contains { $0.0.contains("start nothing new at 1.5×") })
         _ = await press("Is it using more than it claimed? Ask for less"); if let e = all().first(where: { $0.0.contains("ask for less at 1.25×") && actions($0.1).contains(kAXIncrementAction) })?.1 { AXUIElementPerformAction(e, kAXIncrementAction as CFString); await wait(0.5) }
         say("rubric: moving it says how it would have done, before using it", did.isEmpty && all().contains { $0.0.contains("Passed. It still catches all 15, with 3 fewer false alarms a week.") })
         _ = await press("Use version 2"); say("rubric: only then is it used \(did)", did == ["propose 2 1.3"])
-        await open(.rubric); did = []; for _ in 0..<2 { await key(tab.0, tab.1) }; await key(right.0, right.1); say("rubric: arrows move between limits", all().contains { $0.0.contains("hold it at 1.5×") }); await key("+", 24); await wait(0.4); say("rubric: plus moves the limit", all().contains { $0.0.contains("hold it at 1.55×") })
+        await open(.rubric); did = []; for _ in 0..<2 { await key(tab.0, tab.1) }; await key(right.0, right.1); say("rubric: arrows move between limits", all().contains { $0.0.contains("start nothing new at 1.5×") }); await key("+", 24); await wait(0.4); say("rubric: plus moves the limit", all().contains { $0.0.contains("start nothing new at 1.55×") })
 
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await open(.turns); await wait(2); var a = cpu(); await wait(6); print(String(format: "      turns, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))

@@ -144,8 +144,8 @@ fn words(out: &str, cli: &str) -> (bool, String) {
     match out.trim() {
         "Updated" => (true, "Reading received.".into()),
         "No supported quota reported" => (false, "It reported no limit.".into()),
-        "CLI unavailable" => (false, format!("The {cli} command wasn\u{2019}t found.")),
-        s if s.starts_with("Needs permission. ") => (false, s.into()),
+        "CLI unavailable" => (false, match cli { "agy" => "Install Antigravity\u{2019}s command, agy. It uses the app\u{2019}s sign-in.".into(), "gh" => "Install GitHub\u{2019}s command, gh, and sign in.".into(), _ => format!("The {cli} command wasn\u{2019}t found.") }),
+        s if s.starts_with("Needs permission. ") || s.starts_with("Signed in. ") => (false, s.into()),
         _ => (false, format!("No reading. Check that {cli} is signed in.")),
     }
 }

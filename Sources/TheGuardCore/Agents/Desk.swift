@@ -12,7 +12,7 @@ public final class Desk {
     public var startupWarnings: Set<String> = []
     public var moved: () -> Void = {}
     /// The person should hear this. With what was paused, if anything was.
-    public var tell: (String, String, PausedApp?) -> Void = { _, _, _ in }
+    public var tell: (String, String) -> Void = { _, _ in }
     public var wrote: (AgentDecision) -> Void = { _ in }
 
     public init(agents: Agents, seal: Seal, pauser: @escaping () -> Pauser?, shield: @escaping () -> Set<String> = { [] }, inUse: @escaping () -> Set<Int32> = { [] }) {
@@ -75,8 +75,8 @@ public final class Desk {
 
     public func tick(_ now: Int, _ f: [UInt64: Family], usedMB: Int?, short: Bool, freeMB: Int) {
         agents.tick(now, f, .init(usedMB: usedMB, short: short, freeMB: freeMB)); last = f
-        // Someone on hold can start more, even if there was nothing to freeze before. That is held too.
-        for k in agents.known where agents.hold(of: k) != nil { freeze(k, again: true) }
+        // Someone the person holds can start more, even if there was nothing to freeze before. That is held too. After an emergency nothing more is paused, unless there is another.
+        for k in agents.known where agents.hold(of: k) == .person { freeze(k, again: true) }
         for (id, k) in holds where pauser()?.paused.contains(where: { $0.id == id }) != true { holds[id] = nil; if !holds.values.contains(k) { agents.ended(k) } }
         for (id, _) in apps where pauser()?.paused.contains(where: { $0.id == id }) != true { apps[id] = nil }
         perform(now); let m = agents.drainMinutes(); if !m.isEmpty { save { $0.add(m) } }
@@ -97,20 +97,20 @@ public final class Desk {
         }
         for d in agents.drain() { if case .told(let t, let b) = d { told(t, b) } else if case .decided(let s) = d { wrote(agents.decisions.first { $0.text == s } ?? AgentDecision(text: s)) } }      // what came of doing it
     }
-    private func told(_ t: String, _ b: String) { let held = pauser()?.paused.filter { holds[$0.id] != nil } ?? []; tell(t, b, held.last { t.hasPrefix(agents.name(holds[$0.id]!) ?? "\u{0}") } ?? (t.hasPrefix("TheGuard") ? held.last : nil)) }
+    private func told(_ t: String, _ b: String) { tell(t, b) }
     /// An agent's own work, rather than an app.
     public func isWork(_ p: PausedApp) -> Bool { holds[p.id] != nil }
 
     /// Freezes what an agent started, as far as that is safe. Written down before anything stops, like every other pause.
     @discardableResult private func freeze(_ k: UInt64, again: Bool = false) -> PausedApp? {
         guard let p = pauser(), let by = agents.hold(of: k), let f = families.sample()[k] ?? last[k] else { return nil }
-        // Only work that is worth stopping, unless a person asked. In an emergency even the app in front may be part of it.
-        let asked = by == .person, spare = by == .emergency ? [] : f.around(inUse())
-        let c = f.holdable(protected: shield(), excluding: p.pids.union(spare), all: asked)
-        guard let c, asked || again || by == .emergency || c.0.memory >= UInt64(Agents.heavy) << 20 else { if !again { agents.held(k, nil, mb: 0) }; return nil }
+        // In an emergency even the app in front may be part of it, and the heaviest jobs go first. If that wasn't enough, the next look takes the rest.
+        let asked = by == .person, spare = asked ? f.around(inUse()) : []
+        let c = f.holdable(protected: shield(), excluding: p.pids.union(spare), all: asked, heaviest: !asked && !again)
+        guard let c else { if !again { agents.held(k, nil, mb: 0) }; return nil }
         if again, let id = holds.first(where: { $0.value == k })?.key { guard p.extend(id, with: c.only) else { return nil }; moved(); return p.paused.first { $0.id == id } }
-        guard let a = p.pause(c.0, askedBy: by == .emergency ? nil : by == .person ? "You" : "TheGuard", only: c.only) else { agents.held(k, nil, mb: 0); return nil }
-        holds[a.id] = k; if let more = families.sample()[k]?.holdable(protected: shield(), excluding: p.pids.union(spare), all: asked) { p.extend(a.id, with: more.only) }       // whatever it started in the meantime
+        guard let a = p.pause(c.0, askedBy: asked ? "You" : nil, only: c.only) else { agents.held(k, nil, mb: 0); return nil }
+        holds[a.id] = k; if asked, let more = families.sample()[k]?.holdable(protected: shield(), excluding: p.pids.union(spare), all: true) { p.extend(a.id, with: more.only) }       // whatever it started in the meantime
         agents.held(k, a.name, mb: Int(a.memory >> 20)); moved(); return p.paused.first { $0.id == a.id }
     }
     private func letGo(_ k: UInt64) { for (id, o) in holds where o == k { holds[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a) } }; moved() }
@@ -154,12 +154,12 @@ public final class Desk {
     /// The person resumed something. If an agent paused it, that agent leaves it alone for ten minutes. If it was an agent's work, it carries on.
     public func personResumed(_ p: PausedApp, now: Int) {
         if let o = apps.removeValue(forKey: p.id) { resumed.append((o.who, p.name, now)) }
-        if let k = holds.removeValue(forKey: p.id) { if agents.hold(of: k) == .rules { looked() }; agents.resumed(k, now: now); for (id, o) in holds where o == k { holds[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a) } }; perform(now) }
+        if let k = holds.removeValue(forKey: p.id) { agents.resumed(k, now: now); for (id, o) in holds where o == k { holds[id] = nil; if let a = pauser()?.paused.first(where: { $0.id == id }) { pauser()?.resume(a) } }; perform(now) }
     }
     /// The person let an agent's work go from the agents view, where there may be nothing frozen to click on.
     public func personResumed(_ k: UInt64, now: Int) {
         if let id = holds.first(where: { $0.value == k })?.key, let a = pauser()?.paused.first(where: { $0.id == id }) { personResumed(a, now: now); pauser()?.resume(a); moved(); return }
-        if agents.hold(of: k) == .rules { looked() }; agents.resumed(k, now: now); perform(now)
+        agents.resumed(k, now: now); perform(now)
     }
     /// The person has seen what was changed from outside, and it stands.
     public func looked() { seal.accept(); agents.rules(changed: []) }

@@ -80,14 +80,15 @@ fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"
     assert!(tg(&d, &["--pause", &other.name]).stdout(Stdio::null()).status().unwrap().success()); assert!(other.still()); let (ok, r) = a.call("resume_app", q(&other.name)); assert!(!ok); assert!(r["message"].as_str().unwrap().contains("Only they can resume it"), "{r}"); assert!(other.still());
     for n in ["bash", "explorer", "no such app"] { assert!(!a.call("pause_app", q(n)).0, "{n}") }
 }
-/// Memory is only pretended to run out. The guard, the agent and its helper are real. `autoPause` is off, so no app on this computer is touched.
+/// Memory is only pretended to run out. The guard, the agent and its helper are real. `TG_ONLY` names nobody, so no app on this computer is touched.
 #[test] fn agents_give_way_before_apps_do() {
-    let _all = HELD.write().unwrap_or_else(|e| e.into_inner()); let d = folder("short"); set(&d, json!({"autoPause": false})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
+    let _all = HELD.write().unwrap_or_else(|e| e.into_inner()); let d = folder("short"); set(&d, json!({"autoPause": true})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).env("TG_ONLY", "nobody").env("TG_NOTICES", "1").stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());
     std::fs::write(&f, "2200").unwrap(); ms(2500); let (_, r) = a.call("claim", json!({"mb": 10, "why": "Another"})); assert_eq!(r["answer"], "wait", "nothing new starts: {r}"); assert!(r["message"].as_str().unwrap().contains("Memory is short")); let (_, r) = a.call("renew", json!({"claim": id})); assert_eq!((&r["answer"], &r["mb"]), (&json!("use_less"), &json!(200)), "{r}"); assert!(app.moves(), "asked before it's held");
     // A busy machine can keep any program quiet for a moment, so being still counts only once it's listed as held.
     std::fs::write(&f, "300").unwrap(); assert!((0..40).any(|_| { ms(500); std::fs::read_to_string(d.join("paused.json")).is_ok_and(|l| l.contains(&app.name)) && app.still() }), "held without waiting for an answer"); assert_eq!(a.call("renew", json!({"claim": id})).1["answer"], "stop");
-    std::fs::write(&f, "9000").unwrap(); assert!((0..40).any(|_| { ms(500); app.moves() }), "it carries on when there's room"); drop(g);
+    std::fs::write(&f, "9000").unwrap(); let press = |key: &str, what: &str| tg(&d, &["--line", &json!({"call": "press", "key": key, "what": what}).to_string()]).output().unwrap().stdout.starts_with(b"true");
+    assert!((0..80).any(|_| { ms(500); press("safe", "keep") }), "the person hears that there's room"); ms(1_000); assert!(app.still(), "and it's theirs to decide"); drop(g); assert!((0..20).any(|_| { ms(250); app.moves() }) || { let _g = guard(&d); (0..20).any(|_| { ms(250); app.moves() }) }, "quitting lets go");
 }
 #[test] fn a_guard_that_was_killed_leaves_nothing_stuck() {
     let _unheld = unheld(); let d = folder("killed"); let app = App::new(&d, "stuck"); { let _g = guard(&d); assert!(tg(&d, &["--pause", &app.name]).stdout(Stdio::null()).status().unwrap().success()); assert!(app.still()); } assert!(app.still(), "killed, so it couldn't let go"); assert!(d.join("running").exists()); let _g = guard(&d); assert!(app.moves());

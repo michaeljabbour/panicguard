@@ -96,4 +96,4 @@ extension Rubric {
 }
 """#
 }
-extension Step { var words: String { switch self { case .fine: return "do nothing"; case .note: return "write it down"; case .less: return "ask for less"; case .hold: return "hold it" } } }
+extension Step { var words: String { switch self { case .fine: return "do nothing"; case .note: return "write it down"; case .less: return "ask for less"; case .hold: return "start nothing new" } } }

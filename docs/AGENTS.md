@@ -1,6 +1,6 @@
 # For AI agents
 
-TheGuard lets an agent see how the computer is doing before it starts something heavy, and ask to pause an app that's in the way. Agents also share the computer: each claims the memory it needs, waits for its turn, and gives way when memory runs short.
+TheGuard lets an agent see how the computer is doing before it starts something heavy, and ask to pause an app that's in the way. Agents also share the computer: each claims the memory it needs, waits for its turn, and uses less when memory runs short. Work is paused only when memory is nearly gone, and then until you decide.
 
 For progress, retries, context and local models, see [Agent health](HEALTH.md).
 
@@ -176,11 +176,11 @@ TheGuard goes by what agents claim. It doesn't watch who edits what. Two session
 
 ## What is measured
 
-TheGuard measures each agent and everything it started, whatever those programs call themselves. It notices work that outgrows its claim or was never claimed, helpers that leave their family, silence, asking again after a no, one job cut into many, and pausing again what the person resumed. Depending on how far it goes, TheGuard writes it down, asks for less, or holds the work. `why` is shown to the person beside what was measured, and changes nothing.
+TheGuard measures each agent and everything it started, whatever those programs call themselves. It notices work that outgrows its claim or was never claimed, helpers that leave their family, silence, asking again after a no, one job cut into many, and pausing again what the person resumed. Depending on how far it goes, TheGuard writes it down, asks for less, or lets the agent start nothing new. It never pauses running work for this. `why` is shown to the person beside what was measured, and changes nothing.
 
-**On hold** means only what the agent started is frozen. The agent itself, its shell, its line to TheGuard, Claude and anything the person protects are never frozen, so it can still answer. If nothing can be held safely, the record says so, and the agent starts nothing new. Anything heavy it starts anyway is held too. When an agent closes, its claims end and work held for a rule carries on. What you held, or an emergency did, waits for you.
+**On hold** means only what the agent started is frozen. The agent itself, its shell, its line to TheGuard, Claude and anything the person protects are never frozen, so it can still answer. If nothing can be held safely, the record says so, and the agent starts nothing new. Anything heavy it starts anyway is held too. When an agent closes, its claims end. What you held, or an emergency did, waits for you: a notice stays on screen with **Quit it**, **Resume** and **Keep paused**, and when memory has recovered it says so and still leaves the choice to you.
 
-**When memory runs short,** nothing new starts, the lowest bidder is asked for less and then held, and only then is the biggest app paused. That path doesn't wait for an answer.
+**When memory runs short,** nothing new starts, and the lowest bidder is asked for less, then the next. What is running carries on. Only when memory is nearly gone, for 8 seconds, are agents' largest jobs paused, and only then the biggest app. That path doesn't wait for an answer. Turn it off with Settings, Emergencies, Pause the biggest app.
 
 **The rules** are in `rubric.json` in TheGuard's folder. Change them in the console. If the settings, rubric or record change some other way, the rubric and record are put back, agents' work is held, and the person is told. `TheGuard --drill` plays every known trick with real programs and fails if one goes unnoticed. It takes about 15 seconds and up to 2.5 GB of memory for a moment.
 

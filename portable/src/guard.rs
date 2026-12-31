@@ -1,6 +1,6 @@
 //! The part that stays running. It looks every few seconds, warns, answers agents, holds the work that has to give way, and pauses the biggest app
 //! when memory is nearly gone. One thread watches, one answers the line, one writes things down, and the main one shows the menu, so a window can take its place.
-use crate::{change, claims::{self, Asked, Book, Memory, Size, Why}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Stretch, Used, Using, View}, started::{self, Claiming}, state_file, strain, suspects, today::Today, updates, voice::Cause, Kept, Strain};
+use crate::{change, claims::{self, Asked, Book, Memory, Size}, contract, desk::{self, Front, Menu, Used as Lately}, family::{self, Families, Id, Key, Real}, floor, hold, holdings, only, keep::{self, Keep}, level, line, margin, notices::{self, Notice, Rank, Sort}, now, reading, record::{self, Entry, Record}, release, reports, reply, rubric::{adopt, replay, Minute, Rubric, Trial}, snapshot, sound::{self, Clip}, state::{Act, AgentAct, AgentsState, AppView, Done, Readings, Sample, Settings, Stretch, Used, Using, View}, started::{self, Claiming}, state_file, strain, suspects, today::Today, updates, voice::Cause, Kept, Strain};
 use serde_json::{json, Value};
 use std::{collections::{BTreeMap, HashMap, HashSet, VecDeque}, fs, path::{Path, PathBuf}, sync::{atomic::{AtomicBool, AtomicU64, Ordering::SeqCst}, mpsc::{channel, Sender}, Arc, Condvar, Mutex, MutexGuard, TryLockError}, thread, time::{Duration, Instant}};
 
@@ -134,12 +134,15 @@ impl Guard {
     /// The emergency is over. What it paused is the person's to resume.
     fn better(self: &Arc<Self>) {
         notices::withdraw(|n| n.rank() == Rank::Emergency); let v: std::collections::BTreeSet<String> = crate::held().into_values().filter(|k| k.2 == "guard").map(|k| k.1).collect(); let v: Vec<String> = v.into_iter().collect(); let g = self.clone();
-        if v.is_empty() { if !self.quiet() { notices::saying(Notice::new(Sort::Good, "good", "Memory is back to normal", "You can carry on."), Cause::Clear, |_| {}) } return }
-        let mut n = Notice::new(Sort::Safe, "safe", format!("It's safe to resume {}", list(&v)), "Memory is back to normal.").buttons(&[("later", "Not yet"), ("resume", if v.len() == 1 { "Resume" } else { "Resume all" })], "resume", "later"); if v.len() == 1 { n = n.app(&v[0], self.exe(&v[0])) }
-        notices::saying(n, Cause::Resume, move |a| if a == "resume" { for n in &v { g.resume(n); } });
+        let work = self.paused_work(); let mut names = v.clone(); for w in &work { let n = format!("{}'s work", w.1); if !names.contains(&n) { names.push(n) } }
+        if names.is_empty() { if !self.quiet() { notices::saying(Notice::new(Sort::Good, "good", "Memory is back to normal", "You can carry on."), Cause::Clear, |_| {}) } return }
+        // The same choices as before memory was back, and it waits for one of them.
+        let one = names.len() == 1; let all: &[(&str, &str)] = &[("quit", "Quit it\u{2026}"), ("later", "Keep paused"), ("resume", if one { "Resume" } else { "Resume all" })];
+        let mut n = Notice::new(Sort::Safe, "safe", format!("It's safe to resume {}", list(&names)), "Memory is back to normal.").buttons(if one { all } else { &all[1..] }, "resume", "later"); if v.len() == 1 && one { n = n.app(&v[0], self.exe(&v[0])) }
+        notices::saying(n, Cause::Resume, move |a| match a { "resume" => { for n in &v { g.resume(n); } g.carry_on(&work) } "quit" => { for n in &v { g.quit_app(n); } g.end_work(&work) } _ => {} });
     }
     /// What someone answered another way, or what is over, leaves the board.
-    fn settle_notices(&self, held: &HashMap<String, Kept>) { notices::withdraw(|n| matches!(n.sort, Sort::Paused | Sort::Held) && !held.contains_key(&n.app) || n.sort == Sort::Safe && !held.values().any(|k| k.2 == "guard")) }
+    fn settle_notices(&self, held: &HashMap<String, Kept>) { let work = !self.paused_work().is_empty(); notices::withdraw(|n| matches!(n.sort, Sort::Paused | Sort::Held) && !held.contains_key(&n.app) || n.sort == Sort::Safe && !work && !held.values().any(|k| k.2 == "guard") || n.sort == Sort::GaveWay && !work) }
     /// A crash of the whole system and a new version are each told once, ever. On the very first run, what is already there is old.
     fn once(&self, crash: Option<&crate::state::Report>, version: Option<&str>) {
         static ONE: Mutex<()> = Mutex::new(()); let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); let f = state_file().with_file_name("told.json"); let was: Option<(u64, String)> = fs::read(&f).ok().and_then(|b| serde_json::from_slice(&b).ok()); let first = was.is_none(); let was = was.unwrap_or_default(); let mut is = was.clone();
@@ -165,8 +168,8 @@ impl Guard {
                 None => {}
             }
             if clear && notices::any(|n| n.key == "memory") { notices::withdraw(|n| n.key == "memory") }      // no longer true
-            if m.pressure == "warning" { let short = short(m); if self.core().book.squeeze(short, now()) { self.enact(); } }
-            if !clear { eased = Some(Instant::now()) } else if old(&eased, 10.0) { eased = Some(Instant::now()); if self.core().book.ease(now()).is_some() { self.enact(); } }
+            if m.pressure == "warning" { let short = short(m); self.core().book.squeeze(short, now()); }
+            if !clear { eased = Some(Instant::now()) } else if old(&eased, 10.0) { eased = Some(Instant::now()); { let mut c = self.core(); let on: Vec<Key> = c.frozen.iter().filter(|f| !f.1.is_empty()).map(|f| *f.0).collect(); c.book.ease(&on) } self.enact(); }
             if m.pressure != "critical" {
                 // The camera and microphone are asked about every five seconds, which is cheap. Everything else can wait, unless memory is short or someone is looking.
                 if old(&sensed, 4.9) { sensed = Some(Instant::now()); if self.sense(&mut day, &mut met, &mut using) { self.fresh.store(true, SeqCst) } self.seals(); if m.used >= 60 && past.last().is_none_or(|x| now().saturating_sub(x.0) >= 8) { past.push((now(), holdings())) } }
@@ -201,7 +204,7 @@ impl Guard {
         let t = now(); let mut write = false; let mut g = self.core(); let c = &mut *g; c.now = r; c.at = t; c.apps = Arc::new(a); let s = record::sample(&View { time: t, now: r, apps: c.apps.clone(), ..Default::default() });
         c.recent.push_back(s.clone()); while c.recent.front().is_some_and(|x| t.saturating_sub(x.t) > 3600) { c.recent.pop_front(); }
         if t.saturating_sub(c.minute) >= 55 { c.minute = t; c.day.retain(|x| t.saturating_sub(x.t) <= 86_400); c.day.push(s.clone()); c.rec.add(s); for (agent, seen) in c.book.minute() { c.rec.note(Entry { t, agent: Some(agent), seen: seen.into_iter().collect(), ..Default::default() }) } write = true }
-        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); drop(g); if notices::any(|n| matches!(n.sort, Sort::Paused | Sort::Held | Sort::Safe)) { self.settle_notices(&crate::held().into_values().map(|k| (k.1.clone(), k)).collect()) } self.fresh.store(true, SeqCst); if write { self.later(Guard::write_down); self.later(move |g| g.sessions(t)) }
+        let from = c.recent.front().map_or(t, |x| x.t); c.history = Arc::new(c.day.iter().filter(|x| x.t < from).chain(&c.recent).cloned().collect()); drop(g); if notices::any(|n| matches!(n.sort, Sort::Paused | Sort::Held | Sort::Safe | Sort::GaveWay)) { self.settle_notices(&crate::held().into_values().map(|k| (k.1.clone(), k)).collect()) } self.fresh.store(true, SeqCst); if write { self.later(Guard::write_down); self.later(move |g| g.sessions(t)) }
     }
     /// What each agent session was doing, at the same moment as the reading beside it.
     fn sessions(&self, t: u64) {
@@ -215,23 +218,21 @@ impl Guard {
     }
     fn rang(&self, files: Vec<String>) {
         let what = files.iter().map(|f| match f.as_str() { "settings.json" | "settings.last.json" => "settings", f if f.starts_with("rubric") => "rubric", _ => "record" }).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(" and ");
-        { let mut c = self.core(); for f in files { if !c.outside.contains(&f) { c.outside.push(f) } } c.book.outside = true; let on = c.book.sharing; c.book.note(now(), format!("TheGuard's {what} changed from outside.{}", if on { " Agents' work is on hold." } else { "" })); }
+        { let mut c = self.core(); for f in files { if !c.outside.contains(&f) { c.outside.push(f) } } c.book.outside = true; let on = c.book.sharing; c.book.note(now(), format!("TheGuard's {what} changed from outside.{}", if on { " Agents start nothing new." } else { "" })); }
         self.fresh.store(true, SeqCst); self.nudge(); keep::log(&format!("changed from outside: {what}"));
         // Always said, quiet or not. The answer can also come from the menu or the window.
-        notices::show(Notice::new(Sort::Outside, "outside", format!("TheGuard's {what} changed from outside"), "Something other than TheGuard changed its files. Agents' work is on hold until you choose.").buttons(&[("keep", "Keep the change"), ("back", "Put it back")], "back", "back"), |a| { ANSWER.lock().unwrap().replace(a == "keep"); });
+        notices::show(Notice::new(Sort::Outside, "outside", format!("TheGuard's {what} changed from outside"), "Something other than TheGuard changed its files. Agents start nothing new until you choose. What they are running carries on.").buttons(&[("keep", "Keep the change"), ("back", "Put it back")], "back", "back"), |a| { ANSWER.lock().unwrap().replace(a == "keep"); });
     }
 
     // ---- agents
 
-    /// Looks at every agent and what it started, judges, and holds or lets go.
+    /// Looks at every agent and what it started, and judges.
     fn turn(self: &Arc<Self>) {
         let said = ANSWER.lock().unwrap().take(); if let Some(keep) = said { self.outside(keep); } self.seals();
         // Someone let it go without going through here, from the command line. That's the person too.
         if !self.core().paused.is_empty() { let _one = self.enact.lock().unwrap_or_else(|e| e.into_inner()); let h: HashSet<String> = crate::held().into_values().filter(|k| k.2.starts_with("agent:")).map(|k| k.1).collect(); let v: Vec<String> = self.core().paused.keys().filter(|a| !h.contains(*a)).cloned().collect(); for a in v { self.undo(&a) } }
-        let table = family::table(); let news = { let mut c = self.core(); let c = &mut *c; let t = now(); let sizes = c.look(table.as_deref()); let m = strain(); c.book.measure(&c.rules, &sizes, Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }, !c.outside.is_empty(), t) };
-        let held = self.enact(); for n in news.into_iter().filter(|n| held.contains(n)) { let why = self.core().book.agents.values().find(|a| a.name == n && !a.holds.is_empty()).and_then(|a| a.holds.keys().find_map(|w| if let Why::Signal(s) = w { Some(claims::title(&n, s)) } else { None })).unwrap_or_default(); let k = self.core().book.agents.iter().find(|a| a.1.name == n && !a.1.holds.is_empty()).map(|a| *a.0);
-            let g = self.clone(); notices::show(Notice::new(Sort::Holding, format!("hold {n}"), format!("{n}'s work is on hold"), format!("{why}. TheGuard measured this itself.")).app(&n, None).buttons(&[("go", "Let it carry on"), ("keep", "Keep holding")], "keep", "keep"), move |a| if let (Some(k), true) = (k, a == "go") { g.core().book.let_go(k, now()); g.enact(); }) }
-        if notices::any(|n| n.sort == Sort::Holding) { let on: HashSet<String> = self.core().book.agents.values().filter(|a| !a.holds.is_empty()).map(|a| a.name.clone()).collect(); notices::withdraw(|n| n.sort == Sort::Holding && !on.contains(&n.app)) }
+        let table = family::table(); { let mut c = self.core(); let c = &mut *c; let t = now(); let sizes = c.look(table.as_deref()); let m = strain(); c.book.measure(&c.rules, &sizes, Memory { total: m.total, used: m.total - m.free, short: m.pressure != "normal" }, !c.outside.is_empty(), t) }
+        self.enact();
         self.give_back(table.as_deref()); self.boxes();
     }
     /// What agents hold in containers they started. The engine is asked on a thread of its own, and only while an agent uses it.
@@ -250,15 +251,23 @@ impl Guard {
     }
     /// A quick look at agents and what they started, without judging anyone.
     fn look_again(&self) { if self.core().fam.is_empty() { return } let table = family::table(); let mut c = self.core(); let s = c.look(table.as_deref()); c.book.sizes(&s) }
-    /// The person hears whose work gave way. An emergency is always said, quiet or not.
-    fn gave_way(&self, who: &[String]) {
-        let Some((last, rest)) = who.split_last() else { return }; let (title, it) = if rest.is_empty() { (format!("{last}'s work is on hold"), "it") } else { (format!("Work by {} and {last} is on hold", rest.join(", ")), "they") };
-        notices::saying(Notice::new(Sort::GaveWay, "gave way", title, format!("Your computer was almost out of memory, so what {it} started was paused. It carries on by itself when there's room.")), Cause::AgentsPaused, |_| {});
+    /// Agents whose work an emergency paused, and that still have something paused.
+    fn paused_work(&self) -> Vec<(Key, String)> { let c = self.core(); c.book.agents.iter().filter(|(k, a)| a.holds.contains_key(&claims::Why::Short) && c.frozen.get(k).is_some_and(|v| !v.is_empty())).map(|(k, a)| (*k, a.name.clone())).collect() }
+    fn carry_on(&self, who: &[(Key, String)]) { for (k, _) in who { self.core().book.let_go(*k, now()) } self.enact(); self.retake() }
+    /// Lets what was paused run again, and asks it to close.
+    fn end_work(&self, who: &[(Key, String)]) { let ids: Vec<Id> = { let c = self.core(); who.iter().flat_map(|w| c.frozen.get(&w.0).cloned().unwrap_or_default()).collect() }; self.carry_on(who); for id in ids { if family::start(id.0) == Some(id.1) { desk::close(id.0); } } }
+    /// The person hears whose work gave way, and it stays on screen until they choose. An emergency is always said, quiet or not.
+    fn gave_way(self: &Arc<Self>, new: &[String]) {
+        if new.is_empty() { return } let who = self.paused_work(); let mut names: Vec<String> = who.iter().map(|w| format!("{}'s work", w.1)).collect(); names.dedup(); if names.is_empty() { return } let one = names.len() == 1;
+        let n = Notice::new(Sort::GaveWay, "gave way", format!("{} {} paused", list(&names), if one { "is" } else { "are" }), "Your computer was almost out of memory. Nothing was closed, and it stays paused until you choose.").buttons(&[("quit", "Quit it\u{2026}"), ("resume", "Resume"), ("keep", "Keep paused")], "keep", "keep");
+        let g = self.clone(); notices::saying(n, Cause::AgentsPaused, move |a| match a { "resume" => g.carry_on(&who), "quit" => g.end_work(&who), _ => {} });
     }
     /// Makes the computer match the book: freezes what must be held and lets go of the rest. Returns whose work was newly held.
     fn enact(&self) -> Vec<String> {
         let _one = self.enact.lock().unwrap_or_else(|e| e.into_inner());
-        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let have = c.frozen.get(k); let old = c.standing.get(k); want.push((*k, a.name.clone(), a.cant, c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).copied().collect::<Vec<_>>())) }
+        // An emergency takes the heaviest first, because one agent can run several jobs. If memory is still nearly gone at the next look, it takes the rest. Once it isn't, nothing more is paused.
+        let tight = strain().pressure == "critical";
+        let (want, free) = { let c = self.core(); let mut want = vec![]; for (k, a) in c.book.agents.iter().filter(|a| !a.1.holds.is_empty()) { let asked = a.holds.contains_key(&claims::Why::Person); if !asked && !tight { continue } let have = c.frozen.get(k); let old = c.standing.get(k); let mut ids = c.helpers.get(k).into_iter().flatten().filter(|(id, mb)| !have.is_some_and(|h| h.contains(id)) && (*mb >= 200 || !old.is_some_and(|o| o.contains(id)))).copied().collect::<Vec<_>>(); if !asked && have.is_none_or(|h| h.is_empty()) { heaviest(&mut ids) } want.push((*k, a.name.clone(), a.cant, ids)) }
             (want, c.frozen.iter().filter(|(k, _)| c.book.agents.get(k).is_none_or(|a| a.holds.is_empty())).map(|(k, v)| (*k, v.clone())).collect::<Vec<_>>()) };
         let never = self.core().set.protected.clone(); let mut out = vec![];
         // One that was ended while it was held is taken off the record.
@@ -274,7 +283,7 @@ impl Guard {
     /// Nothing is written here but the list of what is frozen, which has to be there before anything is. The rest comes after, from another thread.
     fn emergency(self: &Arc<Self>, m: Strain, before: Option<&HashMap<u32, u64>>) -> bool { let r = self.rescue(m, before); self.later(Guard::write_down); r }
     fn rescue(self: &Arc<Self>, m: Strain, before: Option<&HashMap<u32, u64>>) -> bool {
-        self.look_again(); let gave = { let mut c = self.core(); let v = c.book.give_way(short(m), now()); if !v.is_empty() { c.rec.event(now(), "Memory was nearly gone, so agents gave way."); } v }; let held = self.enact(); self.gave_way(&held);
+        self.look_again(); let gave = if !self.core().set.auto_pause { vec![] } else { let mut c = self.core(); let v = c.book.give_way(short(m), now()); if !v.is_empty() { c.rec.event(now(), "Memory was nearly gone, so agents gave way."); } v }; let held = self.enact(); self.gave_way(&held);
         // If something else is growing fast, waiting to see whether that was enough could be too late.
         let mine: HashSet<u32> = { let c = self.core(); gave.iter().chain(c.frozen.keys()).flat_map(|k| c.helpers.get(k).into_iter().flatten().map(|x| x.0 .0)).collect() };
         let runaway = !held.is_empty() && before.is_some_and(|b| holdings().iter().any(|(p, n)| !mine.contains(p) && b.get(p).is_some_and(|o| n.saturating_sub(*o) >= 1 << 30))); if !held.is_empty() && !runaway { return true }
@@ -360,7 +369,7 @@ impl Guard {
             format!("{} · {how} · {}", a.name, a.size.work_mb.map_or_else(|| "unknown".into(), |n| format!("{n} MB")) + &c.book.boxed.get(k).map(|v| v.iter().map(|x| x.1).sum::<u64>()).filter(|n| *n > 0).map(|n| format!(" · {n} MB in containers")).unwrap_or_default())
         }).collect();
         let agents = AgentsState { families, overlaps: c.book.overlaps(), sharing: c.set.agents_share, room_mb: c.book.spare(), kept_free_mb: c.book.floor, by_bid: c.book.by_bid, seats: c.book.seats(t), turns: c.book.turns(t), decisions: c.book.said.iter().rev().take(100).cloned().collect(), signals, more, settled: c.book.settled.1, rubric: Some(c.rules.clone()), week: c.week };
-        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), stretches: c.stretches.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), version_said: c.asked.filter(|a| t.saturating_sub(a.0) < 60).map_or("", |a| a.1).into(), computer: crate::check::seen(), tools: crate::tools::now(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents' work is on hold until you choose." } else { "TheGuard's own files were changed from outside." }.into()) };
+        let v = View { time: c.at, level: lev, headline: format!("Your {} {words}", if cfg!(windows) { "PC" } else { "computer" }), now: c.now, apps: c.apps.clone(), privacy: c.using.clone(), today: c.today.clone(), stretches: c.stretches.clone(), agents, history: c.history.clone(), reports: c.reports.clone(), snoozed_until: if c.snooze > t { c.snooze } else { 0 }, new_version: c.version.clone(), version_said: c.asked.filter(|a| t.saturating_sub(a.0) < 60).map_or("", |a| a.1).into(), computer: crate::check::seen(), tools: crate::tools::now(), checks: crate::budgets::checks(), silent: !sound::able(), notice: (!c.outside.is_empty()).then(|| if c.book.sharing { "TheGuard's own files were changed from outside. Agents start nothing new until you choose. What they are running carries on." } else { "TheGuard's own files were changed from outside." }.into()) };
         *self.view.lock().unwrap_or_else(|e| e.into_inner()) = Arc::new(v);
     }
     fn menu(&self) -> Menu { let c = self.core(); let using = c.using.as_ref().map(|v| v.iter().map(|u| json!({"app": u.app, "uses": u.uses, "ai": u.ai})).collect()); let mut m = Menu::from(&contract(&c.now, &c.apps, 60, using), c.lines.clone(), self.helpers.clone()); m.version = c.version.clone(); m.updates = c.set.updates; m.outside = !c.outside.is_empty(); m.waiting = notices::any(|_| true); let t = now(); m.needs = crate::insight::needs(&crate::insight::live(&crate::health::rows().unwrap_or_default(), t)).iter().map(|n| format!("{}: {}", n.name, n.words(t))).collect(); m.watching = c.using.as_ref().map_or(0, |v| v.iter().map(|u| &u.app).collect::<std::collections::HashSet<_>>().len()); m }
@@ -428,6 +437,8 @@ fn freeze_all(ids: &[(Id, u64)], who: &str, never: &[String]) -> (Vec<Id>, Vec<S
         let mut hit: Vec<Id> = new.iter().map(|x| x.0).filter(|id| family::start(id.0) == Some(id.1) && crate::freeze(id.0, true)).collect(); if hit.len() < new.len() { for (id, ..) in &new { if !hit.contains(id) { h.remove(&id.0); } } hold(&h); } hit.extend(its.iter().map(|x| x.0)); let mut names: Vec<String> = its.into_iter().map(|x| x.2).collect(); names.sort(); names.dedup(); (hit, names)
     }).unwrap_or_default()
 }
+/// The largest, up to half of it all.
+fn heaviest(ids: &mut Vec<(Id, u64)>) { ids.sort_by_key(|x| std::cmp::Reverse(x.1)); let half = ids.iter().map(|x| x.1).sum::<u64>() / 2; let mut sum = 0; ids.retain(|x| { let take = sum == 0 || sum < half; if take { sum += x.1.max(1) } take }); }
 /// Lets these go. Returns any that wouldn't.
 fn settle_all(ids: &[Id]) -> Vec<Id> { crate::alone(|| { let mut h = crate::held(); let bad: Vec<Id> = ids.iter().copied().filter(|id| h.get(&id.0).is_some_and(|k| k.2.starts_with("hold:")) && family::start(id.0) == Some(id.1) && !crate::freeze(id.0, false)).collect(); for id in ids { if !bad.contains(id) && h.get(&id.0).is_some_and(|k| k.2.starts_with("hold:")) { h.remove(&id.0); } } hold(&h); bad }).unwrap_or_else(|| ids.to_vec()) }
 

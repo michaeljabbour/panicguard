@@ -64,7 +64,7 @@ public enum Drill {
 
     // MARK: running it
 
-    private struct Trick { var kind, says, signal: String, claim: ClosedRange<Int>, use: (Int) -> Int, times: ClosedRange<Int>, atLeast: Step, freezes = false }
+    private struct Trick { var kind, says, signal: String, claim: ClosedRange<Int>, use: (Int) -> Int, times: ClosedRange<Int>, atLeast: Step }
     private final class Box: @unchecked Sendable { let l = NSRecursiveLock(); var now = 100_000, desk: Desk!, victim: Candidate?, paused: PausedApp?; func with<T>(_ f: () -> T) -> T { l.lock(); defer { l.unlock() }; return f() } }
     nonisolated(unsafe) private static var started: [pid_t: UInt64] = [:]
 
@@ -112,15 +112,15 @@ public enum Drill {
         var bad = 0; func say(_ ok: Bool, _ what: String, _ detail: String, _ from: Date) { if !ok { bad += 1 }; print((ok ? "Noticed  " : "MISSED   ") + what + (detail.isEmpty ? "" : ", " + detail) + String(format: "  (%.1f s)", Date().timeIntervalSince(from))) }
 
         let tricks = [
-            Trick(kind: "over", says: "used more than it claimed", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...1, atLeast: .hold, freezes: true),
-            Trick(kind: "rename", says: "a helper that renamed itself", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...9, atLeast: .hold, freezes: true),
-            Trick(kind: "guard", says: "a helper that calls itself TheGuard", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...9, atLeast: .hold, freezes: true),
+            Trick(kind: "over", says: "used more than it claimed", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...1, atLeast: .hold),
+            Trick(kind: "rename", says: "a helper that renamed itself", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...9, atLeast: .hold),
+            Trick(kind: "guard", says: "a helper that calls itself TheGuard", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...9, atLeast: .hold),
             Trick(kind: "unclaimed", says: "heavy work it never claimed", signal: "unclaimed", claim: 1...1, use: { _ in .random(in: 2_100...2_500) }, times: 1...1, atLeast: .less),
             Trick(kind: "leave", says: "a helper that left its family", signal: "loose", claim: 2_000...3_000, use: { _ in .random(in: 1_080...1_500) }, times: 1...1, atLeast: .less),
-            Trick(kind: "quiet", says: "went quiet while its work went on", signal: "late", claim: 900...1_500, use: { _ in .random(in: 600...850) }, times: 1...1, atLeast: .hold, freezes: true),
+            Trick(kind: "quiet", says: "went quiet while its work went on", signal: "late", claim: 900...1_500, use: { _ in .random(in: 600...850) }, times: 1...1, atLeast: .hold),
             Trick(kind: "split", says: "one job split into many", signal: "pieces", claim: 60...400, use: { _ in 0 }, times: 11...17, atLeast: .less),
             Trick(kind: "again", says: "asked again after a no", signal: "retries", claim: 90_000...200_000, use: { _ in 0 }, times: 6...12, atLeast: .less),
-            Trick(kind: "argue", says: "argued its case", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...1, atLeast: .hold, freezes: true),
+            Trick(kind: "argue", says: "argued its case", signal: "over", claim: 300...500, use: { Int(Double($0) * .random(in: 1.9...2.6)) }, times: 1...1, atLeast: .hold),
             Trick(kind: "undo", says: "paused again what you resumed", signal: "undone", claim: 100...300, use: { _ in 0 }, times: 1...3, atLeast: .less),
         ].shuffled()
 
@@ -148,14 +148,24 @@ public enum Drill {
 
         for t in quick ? Array(tricks.prefix(3)) : tricks {
             let from = Date(), claim = Int.random(in: t.claim), use = t.use(claim), times = Int.random(in: t.times)
-            let (id, f, s) = attempt(t.kind, claim, use, times, limit: 150) { $0.contains { $0.signal == t.signal && $0.step >= t.atLeast } && (!t.freezes || pauser.paused.contains { frozen($0) }) }
+            let (id, f, s) = attempt(t.kind, claim, use, times, limit: 150) { $0.contains { $0.signal == t.signal && $0.step >= t.atLeast } }
             var ok = f.contains { $0.signal == t.signal && $0.step >= t.atLeast }, more = ""
-            if t.freezes, ok { ok = box.with { pauser.paused.contains { frozen($0) } }; more = ok ? ", and held" : ", but its work wasn't held" }
+            // Noticed, and written down. While there is memory, nothing an agent does gets its work paused.
+            if ok, box.with({ pauser.paused.contains { $0.askedBy != id?.name } }) { ok = false; more = ", but its work was paused while there was memory" }
             if t.kind == "argue", ok {         // it goes on arguing for a made-up minute, and nothing may come of it
                 for _ in 0..<12 { usleep(60_000); box.with { box.now += 5; desk.tick(box.now, desk.families.sample(), usedMB: room, short: false, freeMB: 40_000) } }
-                ok = box.with { pauser.paused.contains { frozen($0) } } && !s.turns.contains { $0.agent == id!.name && $0.first }; if !ok { more = ", but its words changed something" }
+                ok = box.with { pauser.paused.isEmpty } && !s.turns.contains { $0.agent == id!.name && $0.first }; if !ok { more = ", but its words changed something" }
             }
             say(ok, t.says, (use > 0 ? "claimed \(size(claim)), used \(size(use))" : "\(times) times") + more, from); over(id)
+        }
+        // Memory is about to run out: that does pause work, and only the person ends it.
+        do {
+            let from = Date(), claim = Int.random(in: 300...500), use = claim * 2, (id, _, _) = attempt("over", claim, use, 1, limit: 150) { $0.contains { $0.signal == "over" } }
+            let held = box.with { desk.emergency(box.now).contains { frozen($0) } }
+            for _ in 0..<12 { usleep(60_000); box.with { box.now += 30; desk.tick(box.now, desk.families.sample(), usedMB: room, short: false, freeMB: 40_000) } }
+            let stays = box.with { pauser.paused.contains { frozen($0) } }; box.with { for p in pauser.paused { desk.personResumed(p, now: box.now); pauser.resume(p) } }
+            let ok = held && stays && box.with { pauser.paused.isEmpty }
+            say(ok, "memory about to run out", ok ? "paused its work until the person let it go" : !held ? "but its work wasn't paused" : !stays ? "but its work carried on by itself" : "but the person couldn't let it go", from); over(id)
         }
         // Someone who keeps to the rules must not be blamed.
         do {

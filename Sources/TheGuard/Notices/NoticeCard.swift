@@ -30,7 +30,7 @@ struct AlertCard: View {
     @State private var lively = true
     @Environment(\.accessibilityReduceMotion) private var still
 
-    private var app: PausedApp? { if case .paused(let a) = item.kind { return a }; return nil }
+    private var app: PausedApp? { switch item.kind { case .paused(let a), .agentPaused(let a): return a; default: return nil } }
     private var leaving: PausedApp? { if case .quit(let a) = item.kind { return a }; return nil }
     private var text: (String, String) {
         if let a = leaving {
@@ -93,9 +93,6 @@ struct AlertCard: View {
                 Button("Keep paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton(prominent: true)).keyboardShortcut(.cancelAction)
                     .accessibilityHint("You can resume it later from the menu bar")
             }
-        } else if case .agentPaused(let a) = item.kind {
-            Button("Resume") { watch.dismiss(item.id); watch.resume(a) }.buttonStyle(PlainButton())
-            ok
         } else if case .crash = item.kind {
             Button("See what happened") { watch.dismiss(item.id); watch.openReports() }.buttonStyle(PlainButton())
             ok
@@ -127,7 +124,8 @@ struct AlertCard: View {
             Button("Snooze for an hour") { watch.snooze(true); watch.dismiss(item.id) }.buttonStyle(PlainButton())
             ok
         } else if case .safe = item.kind, !watch.paused.isEmpty {
-            Button("Not yet") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).keyboardShortcut(.cancelAction)
+            if watch.paused.count == 1 { Button("Quit it\u{2026}") { let a = watch.paused[0]; watch.dismiss(item.id); watch.ask(a) }.buttonStyle(PlainButton()) }        // the same choices as before memory was back
+            Button("Keep paused") { watch.dismiss(item.id) }.buttonStyle(PlainButton()).keyboardShortcut(.cancelAction)
             Button(watch.paused.count == 1 ? "Resume" : "Resume all") {
                 watch.paused.forEach(watch.resume); watch.dismiss(item.id)
             }.buttonStyle(PlainButton(prominent: true)).accessibilityLabel(watch.paused.count == 1 ? "Resume \(watch.paused[0].name)" : "Resume all")

@@ -18,7 +18,7 @@ enum SourceChoice: String, CaseIterable, Identifiable {
         switch self {
         case .codex: return "Subscription limits and resets"
         case .antigravity: return "Shared model allowances"
-        case .copilot: return "Monthly credits used"
+        case .copilot: return "Monthly allowance and reset"
         case .gemini: return "Quota report · JSON file"
         case .claude: return "Context, activity and available limits"
         case .context: return "Context and activity"
@@ -26,10 +26,28 @@ enum SourceChoice: String, CaseIterable, Identifiable {
         case .llama: return "Model activity · localhost 8080"
         }
     }
+    /// What is missing, in words that don't assume anyone knows the command.
+    var needs: String {
+        switch self {
+        case .codex: return "Install Codex’s command, codex, and sign in"
+        case .antigravity: return "Install Antigravity’s command, agy. It uses the app’s sign-in"
+        case .copilot: return "Install GitHub’s command, gh, and sign in"
+        default: return purpose
+        }
+    }
+    /// The maker's own instructions for it.
+    var guide: URL? {
+        switch self {
+        case .codex: return URL(string: "https://developers.openai.com/codex/cli")
+        case .antigravity: return URL(string: "https://antigravity.google/docs/getting-started?tab=cli#setup")
+        case .copilot: return URL(string: "https://cli.github.com")
+        default: return nil
+        }
+    }
     var icon: String { hook ? "waveform" : local ? "desktopcomputer" : self == .gemini ? "doc" : "gauge.with.dots.needle.50percent" }
     func installed(in home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         guard let cli else { return true }
-        return [home.appendingPathComponent(".local/bin"), home.appendingPathComponent(".antigravity/bin"),
+        return [home.appendingPathComponent(".local/bin"), home.appendingPathComponent(".gemini/bin"), home.appendingPathComponent(".antigravity/bin"),
                 URL(fileURLWithPath: "/opt/homebrew/bin"), URL(fileURLWithPath: "/usr/local/bin")].contains {
             FileManager.default.isExecutableFile(atPath: $0.appendingPathComponent(cli).path)
         }
@@ -105,7 +123,7 @@ private struct SourceLine: View {
         } else {
             if !demo, let msg = resources.messages[source.key], msg != "Updated" { return msg }
             if !managed && resources.messages[source.key] == "Updated" && !demo { return "Reading received · " + source.purpose }
-            if !installed { return "Needs " + (source.cli ?? "client") + " or a JSON report" }
+            if !installed { return source.needs }
             if managed && source.local { return "Local checks on · every 15 seconds" }
             if managed { return "Automatic · every 30 minutes" }
             if resources.rows.contains(where: { $0.provider == source.key && $0.current(Int(Date().timeIntervalSince1970)) }) {
@@ -123,6 +141,7 @@ struct SourcePermission: View {
     let installed: Bool
     let configure: (Bool) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var p
     @State private var picker = false
     @State private var error = false
     var body: some View {
@@ -146,10 +165,12 @@ struct SourcePermission: View {
                     if installed {
                         Text("Use your existing \(cli) sign-in to check usage once or every 30 minutes. The client may contact its provider. Automatic checks begin only after a successful reading.")
                     } else {
-                        Text("The \(cli) command wasn’t found. Use a signed-in client and refresh, or import a quota report.")
+                        Text("TheGuard reads your limits by running \(cli), \(source.rawValue)’s own command. It isn’t on this Mac yet. " + source.needs + ", then come back here and choose Connect.")
+                        if let guide = source.guide { Link("How to install \(cli)", destination: guide) }
                     }
                 }
-                Text("A JSON import reads one quota report locally. TheGuard saves numbers, groups and times. Never import a credentials file.")
+                Text(source == .gemini ? "Gemini has no command that reports limits, so TheGuard reads a report file you saved. It keeps numbers, groups and times. Never choose a file with credentials." : "You don’t need a file. Import is only for a report you saved from another computer. Never choose a file with credentials.")
+                    .font(.callout).foregroundStyle(p.quiet)
                 if error { Text("Couldn’t read the selected report.") }
             }
             if active { Text("Disconnecting keeps earlier readings on this Mac.") }
@@ -171,7 +192,7 @@ struct SourcePermission: View {
                         Button("Allow reports") { configure(true); dismiss() }.buttonStyle(PillButton(prominent: true))
                     }
                 } else {
-                    if !source.local { Button("Import JSON") { picker = true } }
+                    if !source.local { Button(source == .gemini ? "Choose a report…" : "Import a file…") { picker = true } }
                     if installed && source != .gemini {
                         Button(active ? "Refresh" : "Check once") { resources.refresh(source.key); dismiss() }
                         if !active {

@@ -1,4 +1,4 @@
-//! Whatever is frozen is let go again: when sharing stops, when an agent dies, when TheGuard quits. Memory is only pretended to run out. The guard, the agents and
+//! Agents' work is frozen only when memory is nearly gone, and then until the person lets it go or TheGuard quits. Memory is only pretended to run out. The guard, the agents and
 //! what they start are real, `autoPause` is off or limited to one app of the test's own, and only one of these runs at a time.
 #![cfg(feature = "unattended")]
 use serde_json::{json, Value};
@@ -69,21 +69,31 @@ impl Drop for App { fn drop(&mut self) { if self.k.is_none() && self.pid > 1 { #
     does(&format!("printf '{answer}'; cat > /dev/null")); line(&d, json!({"call": "usage", "provider": "Codex", "keep": false})); assert!(within(20, || d.join(".theguard-health/budgets.json").exists())); ms(2_000); assert!(!on(), "once means once");
     line(&d, json!({"call": "usage", "provider": "Codex", "keep": true})); assert!(within(20, on), "a reading worked, so it goes on"); ms(2_000); assert_eq!(calls(), 3, "not before half an hour has passed");
 }
+/// Bids and claims only say who goes first. However much more it uses, and however long, work is never paused for that.
+#[test] fn work_past_its_claim_is_never_paused() {
+    let _one = alone(); let d = folder("over"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody"), ("TG_NOTICES", "1")]); let mut a = Agent::new(&d); let id = a.claim(150); let work = App::new(&d, "work", 400);
+    let mut asked = false; for _ in 0..12 { assert!(work.moves(), "there is memory, so nothing is paused"); asked |= a.call("renew", json!({"claim": id}))["answer"] == "use_less"; ms(1_000) } assert!(asked, "it was asked to use less"); assert!(notice(&d, "gave").is_null());
+}
 #[test] fn turning_sharing_off_lets_everything_go() {
     let _one = alone(); let d = folder("off"); let kept = App::new(&d, "asked", 0); let g = guard(&d, json!({"autoPause": false, "agentsPause": "tell"}), &[]); let mut a = Agent::new(&d); a.claim(150);
-    let r = a.app("pause_app", &kept.name); assert_eq!(r["status"], "paused", "{r}"); assert!(kept.still()); let work = App::new(&d, "work", 400); assert!(within(20, || work.still()), "it uses far more than was claimed");
-    assert_eq!(line(&d, json!({"call": "set", "set": {"agentsShare": false}}))["ok"], true); assert!(work.moves(), "nobody shares any more, so nobody is held"); assert!(kept.moves(), "and what an agent paused is let go");
-    ms(3_000); assert!(work.moves() && kept.moves(), "and nothing is held again"); assert_eq!(a.call("claim", json!({"mb": 1, "why": "x"}))["status"], "off"); drop(g);
+    let r = a.app("pause_app", &kept.name); assert_eq!(r["status"], "paused", "{r}"); assert!(kept.still());
+    assert_eq!(line(&d, json!({"call": "set", "set": {"agentsShare": false}}))["ok"], true); assert!(kept.moves(), "what an agent paused is let go");
+    ms(3_000); assert!(kept.moves(), "and nothing is held again"); assert_eq!(a.call("claim", json!({"mb": 1, "why": "x"}))["status"], "off"); drop(g);
 }
-/// What an emergency froze isn't let go in the middle of it, but it is when there's room.
-#[test] fn an_emergency_outlasts_sharing() {
-    let _one = alone(); let d = folder("both"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1500); put(&d, "free", "300"); assert!(within(30, || work.still())); assert!(said(&d).contains(" work is on hold. Your computer was almost out of memory"), "the person hears whose work it was: {}", said(&d));
-    assert_eq!(line(&d, json!({"call": "set", "set": {"agentsShare": false}}))["ok"], true); ms(2_000); assert!(work.still()); put(&d, "free", "9000"); assert!(within(40, || work.moves()));
+/// What an emergency froze waits for the person: not for sharing to stop, and not for room.
+#[test] fn an_emergency_waits_for_the_person() {
+    let _one = alone(); let d = folder("both"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody"), ("TG_NOTICES", "1")]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1500); put(&d, "free", "300"); assert!(within(30, || work.still()));
+    assert!(within(5, || !notice(&d, "gave").is_null())); let n = notice(&d, "gave"); assert_eq!(n["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]]), "{n}"); ms(16_000); assert!(!notice(&d, "gave").is_null(), "it stays on screen");
+    put(&d, "free", "9000"); assert!(within(40, || !notice(&d, "safe").is_null()), "there's room again, and the person hears so"); assert!(work.still(), "only the person resumes it"); press(&d, "safe", "resume"); assert!(work.moves()); assert!(within(5, || notice(&d, "").is_null()), "{}", notice(&d, ""));
 }
-#[test] fn an_agent_that_dies_leaves_nothing_frozen() {
+/// Someone who turned automatic pauses off has said no to these as well.
+#[test] fn with_pausing_off_agents_are_never_paused() {
+    let _one = alone(); let d = folder("never"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1_500); put(&d, "free", "300"); assert!(within(20, || said(&d).contains("almost out of memory")), "the person is told"); for _ in 0..8 { assert!(work.moves()); ms(1_000) }
+}
+#[test] fn an_agent_that_dies_gives_back_its_turn() {
     let _one = alone(); let d = folder("dies"); let _g = guard(&d, json!({"autoPause": false}), &[]); let (_, exe) = copy(&d, "robot"); let mut bot = begin(Command::new(&exe).args(["--exact", "helper"]).env("TT_AGENT", &*d).stdout(Stdio::null())); let app = App { pid: 0, k: None, name: String::new(), tick: d.join(format!("greedy{}.tick", bot.id())) };
-    let on = within(30, || d.join("began").exists()) && within(30, || app.still()); let mut a = Agent::new(&d); let w = a.call("claim", json!({"mb": 10, "uses": ["simulator"], "why": "Me too"})); bot.kill().ok(); bot.wait().ok(); let moves = within(10, || app.moves());
-    let r = a.call("renew", json!({"claim": w["claim"]})); let pid = std::fs::read_to_string(d.join("kept/paused.json")).unwrap_or_default(); end(&exe.with_file_name(format!("greedy{}", bot.id()))); assert!(on, "it used far more than it claimed, so it's held"); assert_eq!(w["answer"], "wait", "{w}"); assert!(moves, "nobody is left to put it right: {pid}"); assert_eq!(r["answer"], "go", "the tool is free again: {r}");
+    let on = within(30, || d.join("began").exists()); let mut a = Agent::new(&d); let w = a.call("claim", json!({"mb": 10, "uses": ["simulator"], "why": "Me too"})); bot.kill().ok(); bot.wait().ok(); let moves = within(10, || app.moves());
+    let mut r = Value::Null; for _ in 0..30 { r = a.call("renew", json!({"claim": w["claim"]})); if r["answer"] == "go" { break } ms(500) } end(&exe.with_file_name(format!("greedy{}", bot.id()))); assert!(on, "it should begin"); assert_eq!(w["answer"], "wait", "{w}"); assert!(moves, "what it left running carries on"); assert_eq!(r["answer"], "go", "the tool is free again: {r}");
 }
 /// What the agent above started is nobody's child once that has gone. It's found by its file, which only this test has.
 fn end(exe: &Path) {
@@ -91,15 +101,15 @@ fn end(exe: &Path) {
     #[cfg(windows)] { Command::new("taskkill").args(["/F", "/IM", &format!("{}.exe", exe.file_name().unwrap().to_string_lossy())]).stdout(Stdio::null()).stderr(Stdio::null()).status().ok(); }
 }
 #[test] fn work_started_while_on_hold_is_held_too() {
-    let _one = alone(); let d = folder("later"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let id = a.claim(400); let first = App::new(&d, "first", 0); put(&d, "free", "300"); 
+    let _one = alone(); let d = folder("later"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody"), ("TG_NOTICES", "1")]); let mut a = Agent::new(&d); let id = a.claim(400); let first = App::new(&d, "first", 0); put(&d, "free", "300"); 
     // A busy machine can keep any program quiet for a moment, so being still counts only once its agent is told to stop.
     let t = Instant::now(); while !(a.call("renew", json!({"claim": id}))["answer"] == "stop" && first.still()) { assert!(t.elapsed().as_secs() < 30, "it's held, and its agent is told"); ms(100) }
     let more = App::new(&d, "more", 300); assert!(within(6, || more.still()), "it started this while on hold"); for x in [&first, &more] { let r = a.app("resume_app", &x.name); assert_eq!(r["ok"], false, "{r}"); assert!(x.still(), "it can't let itself go") }
-    put(&d, "free", "9000"); assert!(within(40, || first.moves() && more.moves()), "there's room again");
+    put(&d, "free", "9000"); assert!(within(40, || !notice(&d, "safe").is_null())); assert!(first.still() && more.still(), "there's room again, and it's the person's to decide"); press(&d, "safe", "resume"); assert!(within(5, || first.moves() && more.moves()));
 }
 /// Saying which files it is on starts no work, so what it starts between two renewals isn't taken for something older.
 #[test] fn renewing_a_claim_on_files_spares_nothing() {
-    let _one = alone(); let d = folder("files"); let _g = guard(&d, json!({"autoPause": false}), &[]); let mut a = Agent::new(&d); let r = a.call("claim", json!({"worktree": d.to_str().unwrap(), "paths": ["src"], "why": "Editing"})); assert_eq!(r["answer"], "go", "{r}");
+    let _one = alone(); let d = folder("files"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody")]); let mut a = Agent::new(&d); let r = a.call("claim", json!({"worktree": d.to_str().unwrap(), "paths": ["src"], "why": "Editing"})); assert_eq!(r["answer"], "go", "{r}");
     let apps: Vec<App> = (0..3).map(|i| App::new(&d, &format!("small{i}"), 130)).collect(); ms(3_000); assert_eq!(a.call("renew", json!({"claim": r["claim"]}))["answer"], "go"); put(&d, "free", "300");
     assert!(within(40, || apps.iter().all(App::still)), "together they're too much, and all of them are held");
 }

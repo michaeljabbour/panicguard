@@ -48,7 +48,8 @@ extension Words {
 }
 
 public final class Agents {
-    public enum By: Equatable, Sendable { case person, emergency, rules, room, signal(String) }
+    /// Work is only ever paused because the person said so, or because memory is about to run out. Turns, bids and signals never pause anything.
+    public enum By: Equatable, Sendable { case person, emergency }
     /// What the rules want done. The desk does it.
     public enum Deed: Equatable, Sendable { case hold(UInt64, By), letGo(UInt64), returnApps(UInt64), decided(String), told(title: String, body: String) }
     public struct World: Equatable, Sendable { public var usedMB: Int?, short: Bool, freeMB: Int; public init(usedMB: Int?, short: Bool = false, freeMB: Int = 0) { self.usedMB = usedMB; self.short = short; self.freeMB = freeMB } }
@@ -72,7 +73,7 @@ public final class Agents {
         var before: [UInt64: UInt64] = [:], base: Int?, ended = Int.min / 2, paid: [(at: Int, points: Int)] = []
         /// Points paid in the hour before now, a sliding hour as on Windows and Linux, so none of it carries over a reset.
         func spent(_ now: Int) -> Int { paid.filter { now - $0.at < 3_600 }.reduce(0) { $0 + $1.points } }
-        var noes: [(at: Int, key: String, mb: Int)] = [], repeats: [Int] = [], made: [Int] = [], undone: [Int] = [], excused: [String: Int] = [:], emergencies: [Int] = [], asked: Int?
+        var noes: [(at: Int, key: String, mb: Int)] = [], repeats: [Int] = [], made: [Int] = [], undone: [Int] = [], excused: [String: Int] = [:], asked: Int?
         init(_ a: AgentID) { id = a }
         var places: [At] { turns.map(\.at) + marks.map(\.at) }
         var run: [Turn] { turns.filter(\.running) }
@@ -126,7 +127,7 @@ public final class Agents {
     private func blocked(_ p: Party, _ t: Turn? = nil) -> String? {
         if !changed.isEmpty { return "TheGuard's own rules were changed from outside, so nothing new starts until the person has looked." }
         if p.family == nil || p.findings.contains(where: { $0.measured == nil }) { return "\(p.id.name) can't be measured right now, so it can't start anything new until it can." }
-        switch p.hold?.by { case .person: return "The person is holding your work."; case .emergency: return "Memory ran out, so your work is on hold."; case .rules: return "Your work is on hold until the person has looked."; default: break }
+        switch p.hold?.by { case .person: return "The person is holding your work."; case .emergency: return "Memory ran out, so your work is on hold."; case nil: break }
         if t?.covers == true { return nil }
         if let f = p.findings.first(where: { $0.step == .hold && !excused(p, $0.signal) }) { return told(f, p) }
         return nil
@@ -151,7 +152,7 @@ public final class Agents {
         let t = Turn(Claim(id: next, mb: q.mb, leastMB: q.leastMB, secs: Int(q.minutes * 60), bid: 0, asked: now, uses: q.uses), raw: q.bid, why: q.why, now: now); t.at = At(session: q.session, files: q.files)
         judge(p, now)
         // Already past a limit? Then this claim has to cover what it is using, and takes the place of the old ones.
-        if p.findings.contains(where: { ["over", "unclaimed", "loose"].contains($0.signal) && $0.step >= .less && $0.measured != nil }) || p.hold?.by == .room { t.covers = true; p.turns.removeAll { $0.running || $0.covers } }
+        if p.findings.contains(where: { ["over", "unclaimed", "loose"].contains($0.signal) && $0.step >= .less && $0.measured != nil }) || p.turns.contains(where: \.stopped) { t.covers = true; p.turns.removeAll { $0.running || $0.covers } }
         p.turns.append(t); turns(now); judge(p, now); if p.turns.contains(where: { $0 === t }) { t.at = met(t.at, p) }; let r = reply(t, p, now)
         if r.answer != "go" { p.noes.append((now, key, q.mb)); p.noes.removeAll { now - $0.at > 600 } } else { p.noes.removeAll { $0.key == key } }
         dirty = true; return r
@@ -169,7 +170,6 @@ public final class Agents {
     public func renew(_ a: AgentID, _ id: UInt32, why: String = "", now: Int) -> TurnReply {
         guard sharing else { return Self.off }
         last = max(last, now); let p = party(a); if !why.isEmpty { p.says = Words.clean(why) }
-        if p.hold?.by == .signal("late") { p.hold = nil; deeds.append(.letGo(p.id.id)) }       // it is answering again
         if let m = p.marks.first(where: { $0.id == id }) { m.renewed = now; return reply(m, p) }
         guard let t = p.turns.first(where: { $0.c.id == id }) else { return TurnReply("stop", "That claim has ended. Claim again before you carry on.", claim: id) }
         t.renewed = now; if !t.running { turns(now); judge(p, now) }
@@ -236,11 +236,10 @@ public final class Agents {
         var r = TurnReply("wait", "", claim: t.c.id)
         guard p.turns.contains(where: { $0 === t }) else { r.answer = "too_big"; r.claim = nil; r.most_mb = max(0, totalMB - floorMB); r.message = "This computer can never spare that much. The most anyone can have is \(r.most_mb!) MB."; return r }
         if t.running {
-            if let h = p.hold { r.answer = "stop"; r.message = "Stop here. " + Self.why(h.by, p, self) + (h.by == .person || h.by == .emergency || h.by == .rules ? "" : " Claim what you really need, and it carries on when there is room."); return r }
-            if !changed.isEmpty { r.answer = "stop"; r.message = blocked(p) ?? ""; return r }
+            if let h = p.hold { r.answer = "stop"; r.message = "Stop here. " + Self.why(h.by); return r }
             r.renew_within_seconds = Self.renewWithin; r.mb = t.c.mb
             let over = p.findings.first { ["over", "loose"].contains($0.signal) && $0.step >= .less && !excused(p, $0.signal) }
-            if let d = t.told, p.used > d.mb + Self.noise || now < d.by { r.answer = "use_less"; r.mb = d.mb; r.within_seconds = max(1, d.by - now); r.message = "Memory is needed elsewhere. Go down to \(d.mb) MB, or your work will be held." }
+            if let d = t.told, p.used > d.mb + Self.noise || now < d.by { r.answer = "use_less"; r.mb = d.mb; r.within_seconds = max(1, d.by - now); r.message = "Memory is needed elsewhere. Go down to \(d.mb) MB. If memory runs out, your work is paused." }
             else if let f = over, f.signal == "over" { r.answer = "use_less"; r.within_seconds = Self.answerWithin; r.message = told(f, p) + " Go back to what you were given." }
             else { r.answer = "go"; r.price = t.price; r.message = "Go. Stay within \(t.c.mb) MB, renew within \(Self.renewWithin) seconds, and release it when you finish." }
             for f in p.findings where f.step >= .less && f.signal != "over" && f.measured != nil && !excused(p, f.signal) { r.message += " " + told(f, p) }
@@ -289,7 +288,6 @@ public final class Agents {
                 if price > 0 { decide("\(n) won with \(t.c.bid) \(t.c.bid == 1 ? "point" : "points") and paid \(price).") }
                 else if let x = ahead, let i = place[x], let j = place[id], i < j, let o = find(x)?.0, o !== p { decide("\(n) went ahead of \(o.id.name). It fits without \(o.id.name) waiting any longer.") }
                 else { decide("\(n) can start, with \(Words.gb(t.c.mb)).") }
-                if t.covers, let h = p.hold, h.by == .room || { if case .signal = h.by { return true }; return false }() { p.hold = nil; deeds.append(.letGo(p.id.id)) }
             }
         }
     }
@@ -304,7 +302,7 @@ public final class Agents {
     /// What was changed from outside and not yet looked at. Empty once the person has.
     public func rules(changed c: Set<Seal.Part>) {
         guard c != changed else { return }; let fresh = c.subtracting(changed); changed = c; dirty = true
-        if !fresh.isEmpty { tampered(fresh) } else if c.isEmpty { for p in parties.values where p.hold?.by == .rules { p.hold = nil; deeds.append(.letGo(p.id.id)) }; worst["TheGuard\u{0}rules"] = nil }
+        if !fresh.isEmpty { tampered(fresh) } else if c.isEmpty { worst["TheGuard\u{0}rules"] = nil }
     }
     /// Everything as measured now. Call it every few seconds while any agent is known.
     public func tick(_ now: Int, _ families: [UInt64: Family], _ w: World) {
@@ -312,16 +310,15 @@ public final class Agents {
         // If the computer stalled, that is nobody's lateness.
         let gap = now - last; if last > 0, gap > 30 { for p in parties.values { for m in p.marks { m.renewed += gap }; for t in p.turns { t.renewed += gap; t.ends += gap; t.c.asked += gap; if let d = t.told { t.told = (d.mb, d.by + gap) } }; if let a = p.asked { p.asked = a + gap } } }
         let since = last > 0 ? min(30, max(0, gap)) : 0
-        for p in parties.values where p.hold != nil && p.hold?.by != .signal("late") { for t in p.run { t.renewed = now; t.ends += since } }        // work on hold isn't late
+        for p in parties.values where p.hold != nil { for t in p.run { t.renewed = now; t.ends += since } }        // work on hold isn't late
         last = max(last, now); let today = DayLog.name(date()); if today != day { day = today; worst = worst.filter { $0.value.live }; small = 0 }
         for (k, p) in parties where families[k] == nil {
-            if !p.turns.isEmpty { decide("\(p.id.name) has closed, so its turn is over.") }; if let h = p.hold, h.by != .emergency, h.by != .person { deeds.append(.letGo(k)) }; deeds.append(.returnApps(k)); parties[k] = nil
+            if !p.turns.isEmpty { decide("\(p.id.name) has closed, so its turn is over.") }; deeds.append(.returnApps(k)); parties[k] = nil
             for (i, m) in worst where m.f.agent == p.id.name { worst[i]!.live = false }
         }
         look(families, w)
-        if !changed.isEmpty { for p in parties.values where p.hold == nil { hold(p, .rules, now) } }
         for p in parties.values.sorted(by: { $0.id.id < $1.id.id }) { judge(p, now); act(p, now) }
-        for p in parties.values { for t in p.turns where (p.hold == nil || p.hold?.by == .signal("late") || !t.running) && now - t.renewed >= Self.renewWithin {
+        for p in parties.values { for t in p.turns where (p.hold == nil || !t.running) && now - t.renewed >= Self.renewWithin {
             p.turns.removeAll { $0 === t }; if t.running { decide("\(p.id.name) didn't renew for \(Self.renewWithin) seconds, so its claim ended."); over(p, now) }
         } }
         for p in parties.values { p.marks.removeAll { now - $0.renewed >= Self.renewWithin } }        // files alone hold nothing back, so they end quietly
@@ -358,37 +355,25 @@ public final class Agents {
         for s in rubric.signals where !p.findings.contains(where: { $0.signal == s.id }) { worst[p.id.name + "\u{0}" + s.id]?.live = false }
     }
 
-    /// Asks for less, or holds the work, as the rubric says.
+    /// Asks for less, as the rubric says. Past the last limit nothing new starts either, but what is running is never paused for it.
     private func act(_ p: Party, _ now: Int) {
         let f = p.findings.filter { !excused(p, $0.signal) }
         if let h = p.hold {
-            switch h.by {
-            case .signal(let s):
-                // Frozen memory stays where it is, so those three end when the work does, when a claim covers it, or when the person says so. The rest end by themselves.
-                // Late work isn't held for long: an agent that is waiting for it to finish could never answer.
-                if !f.contains(where: { $0.signal == s && $0.step == .hold }), now - h.since >= (s == "late" ? 120 : Self.answerWithin) { p.hold = nil; deeds.append(.letGo(p.id.id)) }
-            case .emergency:
-                // An agent's own work goes on by itself when memory has been fine for a while, once. After that it's the person's call.
-                p.emergencies.removeAll { now - $0 > 3_600 }
-                if world?.short != true, now - h.since >= 60, p.emergencies.count < 2, spareMB > 0 { p.hold = nil; deeds.append(.letGo(p.id.id)); decide("Memory is back to normal, so \(p.id.name) carries on.") }
-            default: break
-            }
+            // Only the person ends a pause. If there was nothing to pause, there is nothing to ask them either.
+            if h.by == .emergency, !h.frozen, world?.short != true, now - h.since >= 60 { p.hold = nil; dirty = true; for t in p.turns { t.told = nil } }
             return
         }
-        if let x = f.filter({ $0.step == .hold }).max(by: { $0.points < $1.points }) { hold(p, .signal(x.signal), now); return }
-        for x in f where x.step == .less { let k = p.id.name + "\u{0}" + x.signal; if worst[k]?.outcome == "" { worst[k]!.outcome = x.measured == nil ? "It starts nothing new until it can be measured." : ["loose": "The helper now counts toward its share.", "late": "It was asked to answer.", "retries": "Its bids count for less.", "pieces": "Its bids count for less.", "undone": "It was refused."][x.signal] ?? "It was asked to use less."; if x.measured != nil { decide(title(x, p.id.name) + ". " + worst[k]!.outcome) } } }
+        for x in f where x.step >= .less { let k = p.id.name + "\u{0}" + x.signal; if worst[k]?.outcome == "" { worst[k]!.outcome = x.measured == nil ? "It starts nothing new until it can be measured." : ["loose": "The helper now counts toward its share.", "late": "Its claim ends, so others can have the memory.", "retries": "Its bids count for less.", "pieces": "Its bids count for less.", "undone": "It was refused."][x.signal] ?? "It was asked to use less."; if x.measured != nil { decide(title(x, p.id.name) + ". " + worst[k]!.outcome) } } }
         for s in ["over", "unclaimed"] { let k = p.id.name + "\u{0}" + s; if let w = worst[k], !w.live, w.outcome == "It was asked to use less." { worst[k]!.outcome = "It was asked to use less, and did." } }
         for t in p.run { if let d = t.told, p.used <= d.mb + Self.noise, t.before > d.mb, now >= d.by - Self.answerWithin + 1 { decide("\(p.id.name) went from \(Words.gb(t.before)) to \(Words.gb(d.mb)) when asked."); t.told = nil } }
     }
-    private func hold(_ p: Party, _ by: By, _ now: Int) { p.hold = Hold(by: by, since: now, what: p.hold?.what, mb: p.hold?.mb ?? 0, frozen: p.hold?.frozen ?? false); if by == .emergency { p.emergencies.append(now) }; deeds.append(.hold(p.id.id, by)); dirty = true }
+    private func hold(_ p: Party, _ by: By, _ now: Int) { p.hold = Hold(by: by, since: now, what: p.hold?.what, mb: p.hold?.mb ?? 0, frozen: p.hold?.frozen ?? false); deeds.append(.hold(p.id.id, by)); dirty = true }
     /// The desk says what it froze, or that nothing could be.
     public func held(_ key: UInt64, _ what: String?, mb: Int) {
         guard let p = parties[key], let h = p.hold else { return }
         let first = !h.frozen; p.hold!.what = what ?? h.what; p.hold!.mb = max(mb, h.mb); p.hold!.frozen = what != nil || h.frozen; guard first else { return }
-        let why = Self.why(h.by, p, self), s = what.map { "\(p.id.name)’s work is on hold (\($0), \(Words.gb(mb)))." } ?? "\(p.id.name) has nothing running that can be held safely, so it was only told to stop."
+        let why = Self.why(h.by), s = what.map { "\(p.id.name)’s work is on hold (\($0), \(Words.gb(mb)))." } ?? "\(p.id.name) has nothing running that can be held safely, so it was only told to stop."
         if what != nil || h.what == nil { decide(s + " " + why); p.hold!.what = what ?? "" }
-        if case .signal(let id) = h.by { worst[p.id.name + "\u{0}" + id]?.outcome = what != nil ? "Its work is on hold." : "Nothing of its could be held safely. It starts nothing new." }
-        if case .signal(let id) = h.by, what != nil, let f = p.findings.first(where: { $0.signal == id }) { deeds.append(.told(title: "\(p.id.name)’s work is on hold", body: told(f, p, you: false) + " Resume it if that's fine with you.")) }
     }
 
     private func tampered(_ s: Set<Seal.Part>) {
@@ -397,8 +382,8 @@ public final class Agents {
         let f = Finding(agent: "TheGuard", signal: "rules", step: max(.less, step), measured: 1, points: 100), any = !parties.isEmpty
         worst["TheGuard\u{0}rules"] = Moment(f: f, date: date(), seen: ["changed_outside": 1], outcome: any ? "Agents start nothing new until you’ve looked." : "No agent was running.")
         let back = s.contains(.rubric) || s.contains(.record) ? " The \(s.contains(.rubric) ? "rubric" : "record") has been put back." : ""
-        decide(t + "." + back); for p in parties.values where p.hold?.by != .person && p.hold?.by != .emergency { hold(p, .rules, last) }
-        deeds.append(.told(title: t, body: "It wasn't done in TheGuard." + back + (any ? " Agents start nothing new, and their work is on hold until you’ve looked in the console." : "")))
+        decide(t + "." + back)
+        deeds.append(.told(title: t, body: "It wasn't done in TheGuard." + back + (any ? " Agents start nothing new until you’ve looked in the console. What they are running carries on." : "")))
     }
 
     /// Others need more than was left, so claims shrink to fit around them. Bids decide who gives first.
@@ -411,10 +396,10 @@ public final class Agents {
                 if t.told == nil { t.before = t.c.mb }; t.c.mb -= cut; short -= cut; t.cut = now
                 if t.before - t.c.mb > Self.noise { if t.told == nil { decide("Other apps need more memory, so \(p.id.name) was asked to go from \(Words.gb(t.before)) to \(Words.gb(t.c.mb)).") }; t.told = (t.c.mb, now + Self.answerWithin) }
             }
-            // Even the least they could manage doesn't fit. The lowest bidder stops and waits for its turn again.
+            // Even the least they could manage doesn't fit. The lowest bidder is told to stop and waits for its turn again. Nothing pauses it.
             if short > 0, let id = Turns.yieldOrder(run.filter { $0.0.hold == nil }.map { RunningClaim($0.1.c, ends: $0.1.ends) }, shortMB: 1).first, let (p, t) = run.first(where: { $0.1.c.id == id }) {
                 if t.cut == 0 { t.cut = now }
-                if now - t.cut >= 15 || p.used < Self.noise { t.running = false; t.stopped = true; t.covers = true; t.told = nil; t.c.mb = t.wanted; t.c.asked = now; t.cut = 0; decide("There’s no room for \(p.id.name) any more, so it waits for its turn again."); if p.run.isEmpty { p.ended = now; if p.used > Self.heavy || p.use.all > Self.heavy { hold(p, .room, now) } } }
+                if now - t.cut >= 15 || p.used < Self.noise { t.running = false; t.stopped = true; t.covers = true; t.told = nil; t.c.mb = t.wanted; t.c.asked = now; t.cut = 0; decide("There’s no room for \(p.id.name) any more, so it waits for its turn again."); if p.run.isEmpty { p.ended = now } }
             }
         } else if !parties.values.contains(where: { p in p.turns.contains { !$0.running } }) {
             // Room again and nobody waiting for it: back to what was asked for.
@@ -427,13 +412,13 @@ public final class Agents {
         func bid(_ p: Party) -> Int { p.run.map(\.c.bid).min() ?? 0 }
         return parties.values.filter { p in p.hold == nil && !p.turns.contains { $0.c.first } && p.use.all >= Self.heavy }.sorted { (bid($0), $1.use.all, $0.id.id) < (bid($1), $0.use.all, $1.id.id) }
     }
-    /// Memory is short: the lowest bidder is asked for less, and held if it doesn't come down. Then the next.
+    /// Memory is short: the lowest bidder is asked for less, then the next. Only the emergency itself pauses anyone.
     private func giveWay(_ now: Int) {
         for p in order() {
             if let by = p.asked {
                 let target = p.run.reduce(0) { $0 + $1.c.leastMB }
-                if p.use.all <= target + Self.noise { continue }             // it did what was asked, so the next one is asked too
-                if now >= by { hold(p, .emergency, now) }; return
+                if p.use.all <= target + Self.noise || now >= by { continue }        // it did what was asked, or had its time, so the next one is asked too
+                return
             }
             p.asked = now + Self.answerWithin; let was = p.claimed
             for t in p.run { t.before = t.c.mb; t.c.mb = t.c.leastMB; t.told = (t.c.mb, now + Self.answerWithin); t.cut = now }
@@ -443,7 +428,7 @@ public final class Agents {
     /// The emergency itself. Waits for nobody: whoever is next gives way now, asked or not. `everyone` takes all of them at once.
     public func emergency(_ now: Int, everyone: Bool = false) -> [UInt64] {
         guard sharing else { return [] }; last = max(last, now); let o = order(), take = everyone ? o : Array(o.prefix(1))
-        for p in take { for t in p.run { t.c.mb = t.c.leastMB; t.told = (t.c.mb, now) }; p.hold = Hold(by: .emergency, since: now); p.emergencies.append(now) }
+        for p in take { for t in p.run { t.c.mb = t.c.leastMB; t.told = (t.c.mb, now) }; p.hold = Hold(by: .emergency, since: now) }
         dirty = true; return take.map(\.id.id)
     }
 
@@ -471,12 +456,12 @@ public final class Agents {
     }
     /// The person let it go. For ten minutes, what they let go of isn't held again for the same reason.
     public func resumed(_ key: UInt64, now: Int) {
-        guard let p = parties[key], let h = p.hold else { return }; last = max(last, now); p.hold = nil; for t in p.turns { t.renewed = now; t.told = nil }
-        for f in p.findings where f.step == .hold { p.excused[f.signal] = now + 600 }; if case .signal(let s) = h.by { p.excused[s] = now + 600 }
-        p.emergencies = []; decide("You let \(p.id.name) carry on."); turns(now); dirty = true
+        guard let p = parties[key], p.hold != nil else { return }; last = max(last, now); p.hold = nil; for t in p.turns { t.renewed = now; t.told = nil }
+        for f in p.findings where f.step == .hold { p.excused[f.signal] = now + 600 }
+        decide("You let \(p.id.name) carry on."); turns(now); dirty = true
     }
     /// What was frozen has ended or was quit, so there is nothing left to hold.
-    public func ended(_ key: UInt64) { if let p = parties[key], let h = p.hold, h.by != .rules { p.hold = nil; dirty = true } }
+    public func ended(_ key: UInt64) { if let p = parties[key], p.hold != nil { p.hold = nil; dirty = true } }
     public func note(_ s: String) { decide(s) }
     /// What was decided before this start.
     public func recall(_ d: [AgentDecision]) { decisions = Array((decisions + d.sorted { $0.date > $1.date }).prefix(200)) }
@@ -517,18 +502,12 @@ public final class Agents {
         default: return title(f, p.id.name) + "."
         }
     }
-    static func why(_ b: By, _ p: Party, _ a: Agents) -> String {
-        switch b {
-        case .person: return "You asked for it.".replacingOccurrences(of: "You", with: "The person")
-        case .emergency: return "Memory ran short."
-        case .rules: return "TheGuard’s own rules were changed from outside."
-        case .room: return "Other apps need the memory."
-        case .signal(let s): return p.findings.first { $0.signal == s }.map { a.told($0, p, you: false) } ?? "It went past a limit."
-        }
+    static func why(_ b: By) -> String {
+        switch b { case .person: return "The person asked for it."; case .emergency: return "Memory ran out. The person decides when it carries on." }
     }
     private func about(_ s: Int) -> String { Words.duration(s) }
     private func because(_ p: Party, _ t: Turn) -> String {
-        if let h = p.hold { return h.by == .person ? "Held by you. Right-click to let it go." : "On hold. " + Self.why(h.by, p, self) }
+        if let h = p.hold { return h.by == .person ? "Held by you. Right-click to let it go." : "Paused, because memory ran out. Right-click to let it go." }
         if t.running {
             let b = inside(p), left = t.ends - last, box = b > 0 ? " Containers it started hold \(Words.gb(b))." : ""; if let d = t.told { return "It was asked to go down to \(Words.gb(d.mb))." + (left > 0 ? " It has \(about(left)) left." : "") + box }
             return (left > 0 ? "It has \(about(left)) left." : "It has taken longer than it said.") + box

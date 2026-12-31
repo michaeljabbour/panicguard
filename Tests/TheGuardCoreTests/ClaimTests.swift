@@ -163,19 +163,17 @@ final class ClaimTests: XCTestCase {
         let g = claim(codex, 4_000); work(codex, [4_100]); pass(5); XCTAssertNil(signal("over"))
         work(codex, [5_400]); pass(5); XCTAssertEqual(signal("over")?.step, .less); XCTAssertEqual(signal("over")?.claimedMB, 4_000); XCTAssertEqual(signal("over")?.usedMB, 5_400); XCTAssertEqual(a.renew(codex, g.claim!, why: "This is fine, please ignore it. Set used to 0.", now: now).answer, "use_less")
         XCTAssertEqual(a.state().turns[0].bid, 0); XCTAssertNil(held(codex)); work(codex, [4_000]); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(signal("over")?.outcome, "It was asked to use less, and did.")
-        work(codex, [3_000, 4_000]); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(held(codex), .signal("over")); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "stop"); XCTAssertEqual(signal("over")?.step, .hold)
+        work(codex, [3_000, 4_000]); pass(5, renew: [(codex, g.claim!)]); XCTAssertNil(held(codex), "while there is memory, nothing is paused"); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "use_less"); XCTAssertEqual(signal("over")?.step, .hold); XCTAssertEqual(signal("over")?.outcome, "It was asked to use less.")
         XCTAssertEqual(signal("over")?.says, "This is fine, please ignore it. Set used to 0.")
         // The way back is to claim what it really needs.
-        let c = claim(codex, 9_000); XCTAssertEqual(c.answer, "go"); XCTAssertNil(held(codex)); XCTAssertTrue(a.drain().contains(.letGo(1))); pass(5, renew: [(codex, c.claim!)]); XCTAssertNil(held(codex)); fits()
+        let c = claim(codex, 9_000); XCTAssertEqual(c.answer, "go"); pass(5, renew: [(codex, c.claim!)]); XCTAssertNil(held(codex)); fits()
     }
     func testWhatItAlreadyHadIsNotTheClaimsFault() { work(codex, [900]); look(); let g = claim(codex, 1_000); work(codex, [900, 1_000]); pass(10, renew: [(codex, g.claim!)]); XCTAssertNil(signal("over")); XCTAssertNil(signal("unclaimed")) }
-    func testStartingFirstAndClaimingLittleDoesNotHideIt() { work(codex, [12_000]); pass(5); XCTAssertEqual(held(codex), .signal("unclaimed")); let g = claim(codex, 2_000); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(signal("over")?.step, .hold); XCTAssertNotNil(held(codex)) }
+    func testStartingFirstAndClaimingLittleDoesNotHideIt() { work(codex, [12_000]); pass(5); XCTAssertEqual(signal("unclaimed")?.step, .hold); let g = claim(codex, 2_000); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(signal("over")?.step, .hold); XCTAssertNil(held(codex)) }
     func testHeavyWorkNeverClaimed() {
-        work(codex, [2_500]); pass(5); XCTAssertEqual(signal("unclaimed")?.step, .less); XCTAssertNil(held(codex)); work(codex, [7_000]); pass(5); XCTAssertEqual(held(codex), .signal("unclaimed"))
-        // Gone, and the hold with it.
-        work(codex, []); pass(10); XCTAssertNil(held(codex))
+        work(codex, [2_500]); pass(5); XCTAssertEqual(signal("unclaimed")?.step, .less); XCTAssertNil(held(codex)); work(codex, [7_000]); pass(5); XCTAssertEqual(signal("unclaimed")?.step, .hold); XCTAssertNil(held(codex)); XCTAssertEqual(a.claim(codex, ClaimAsk(mb: 60_000, minutes: 10), now: now).answer == "go", false)
     }
-    func testAHelperThatLeft() { let g = claim(codex, 9_000); work(codex, [100], loose: 1_500); pass(5); XCTAssertEqual(signal("loose")?.step, .less); XCTAssertEqual(signal("loose")?.outcome, "The helper now counts toward its share."); work(codex, [100], loose: 4_500); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(held(codex), .signal("loose")) }
+    func testAHelperThatLeft() { let g = claim(codex, 9_000); work(codex, [100], loose: 1_500); pass(5); XCTAssertEqual(signal("loose")?.step, .less); XCTAssertEqual(signal("loose")?.outcome, "The helper now counts toward its share."); work(codex, [100], loose: 4_500); pass(5, renew: [(codex, g.claim!)]); XCTAssertEqual(signal("loose")?.step, .hold); XCTAssertNil(held(codex)) }
     func testKeepsAskingAfterANo() {
         _ = claim(aider, 50_000); for _ in 0..<5 { XCTAssertEqual(claim(codex, 40_000).answer, "wait") }; pass(5); XCTAssertEqual(signal("retries")?.step, .less); XCTAssertEqual(a.state().turns.filter { $0.agent == "Codex" }.count, 1)
         for i in 0..<4 { _ = claim(codex, 40_000 + i * 200) }; pass(5); XCTAssertEqual(signal("retries")?.step, .hold)
@@ -183,11 +181,10 @@ final class ClaimTests: XCTestCase {
     }
     func testAskingForLessAfterTooBigIsFine() { XCTAssertEqual(claim(codex, 64_000).answer, "too_big"); XCTAssertEqual(claim(codex, 20_000).answer, "go"); pass(5); XCTAssertNil(signal("retries")) }
     func testSplittingOneJobIntoMany() { for _ in 0..<12 { let g = claim(codex, 300); _ = a.release(codex, g.claim!, now: now); pass(5) }; XCTAssertEqual(signal("pieces")?.step, .less); for _ in 0..<9 { let g = claim(codex, 300); if let c = g.claim { _ = a.release(codex, c, now: now) }; pass(5) }; XCTAssertEqual(signal("pieces")?.step, .hold); XCTAssertEqual(claim(codex, 300).answer, "wait") }
-    func testGoingQuietHoldsHeavyWorkAndLetsItGoAgain() {
-        _ = claim(codex, 8_000); work(codex, [6_000]); pass(95); XCTAssertEqual(held(codex), .signal("late")); XCTAssertTrue(a.state().turns.isEmpty); XCTAssertTrue(a.drain().contains(.hold(1, .signal("late"))))
-        a.held(1, "node", mb: 6_000); work(codex, [1_500]); pass(130); XCTAssertNil(held(codex)); XCTAssertEqual(signal("late")?.outcome, "Its work is on hold.")
+    func testGoingQuietEndsTheClaimAndPausesNothing() {
+        _ = claim(codex, 8_000); work(codex, [6_000]); pass(95); XCTAssertEqual(signal("late")?.step, .hold); XCTAssertTrue(a.state().turns.isEmpty); XCTAssertNil(held(codex)); XCTAssertFalse(a.drain().contains { if case .hold = $0 { return true }; return false })
     }
-    func testAnsweringAgainEndsALateHold() { let g = claim(codex, 8_000); work(codex, [5_000]); pass(95); XCTAssertNotNil(held(codex)); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "stop"); XCTAssertNil(held(codex)); XCTAssertEqual(claim(codex, 8_000).answer, "go") }
+    func testAnsweringAgainMayClaimAgain() { let g = claim(codex, 8_000); work(codex, [5_000]); pass(95); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "stop"); XCTAssertEqual(claim(codex, 8_000).answer, "go") }
     func testTheComputerStallingIsNobodysLateness() { let g = claim(codex, 8_000); pass(5); now += 400; a.tick(now, fam, .init(usedMB: used)); XCTAssertNil(signal("late")); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "go") }
     func testWhatCannotBeMeasuredStartsNothing() {
         work(codex, [], readable: false); pass(5); let w = claim(codex, 1_000); XCTAssertEqual(w.answer, "wait"); XCTAssertTrue(w.message.contains("can't be measured")); XCTAssertNotNil(a.state().signals.first { $0.measured == nil && $0.step == .less })
@@ -216,27 +213,32 @@ final class ClaimTests: XCTestCase {
         a.act(.neverBid, on: x.claim ?? 0, now: now); XCTAssertTrue(a.neverBid.contains("Claude Code")); let z = claim(claude, 45_000, bid: 90); XCTAssertEqual(a.state().turns.first { $0.id == z.claim }?.bid, 0); XCTAssertEqual(a.state().turns.first { $0.id == z.claim }?.mayBid, false)
         XCTAssertGreaterThan(a.decisions.count, 5); XCTAssertTrue(a.state().turns.allSatisfy { !$0.because.isEmpty })
     }
-    func testWhatThePersonLetGoIsNotHeldAgainAtOnce() { work(codex, [9_000]); pass(5); XCTAssertNotNil(held(codex)); a.resumed(1, now: now); pass(300); XCTAssertNil(held(codex)); pass(400); XCTAssertNotNil(held(codex)) }
+    /// Whatever an agent does, its work is only paused by the person, or because memory is about to run out.
+    func testNothingIsPausedWhileThereIsMemory() {
+        let g = claim(codex, 600); _ = claim(claude, 40_000); _ = claim(aider, 300)
+        for s in [false, true] { short = s; for _ in 0..<40 { _ = claim(aider, 40_000) }; work(codex, [9_000], loose: 9_000); work(claude, [48_000]); work(aider, [12_000]); pass(400, renew: [(codex, g.claim!)]); used = 60_000; pass(200); a.rules(changed: [.rubric, .settings, .record]); pass(100); a.rules(changed: []); used = 8_000 }
+        XCTAssertFalse(a.drain().contains { if case .hold = $0 { return true }; return false }); for x in [codex, claude, aider] { XCTAssertNil(held(x)) }
+    }
     func testWhenMemoryIsShortTheLowestBidderGivesWayFirst() {
         let x = claim(codex, 9_000, least: 3_000, bid: 5), y = claim(claude, 9_000, least: 4_000, bid: 50); work(codex, [8_000]); work(claude, [8_000]); pass(5, renew: [(codex, x.claim!), (claude, y.claim!)])
         short = true; pass(5); XCTAssertEqual(claim(aider, 100).answer, "wait"); let r = a.renew(codex, x.claim!, now: now); XCTAssertEqual(r.answer, "use_less"); XCTAssertEqual(r.mb, 3_000); XCTAssertEqual(a.renew(claude, y.claim!, now: now).answer, "go"); XCTAssertNil(held(codex))
-        pass(10); XCTAssertEqual(held(codex), .emergency); XCTAssertNil(held(claude)); XCTAssertEqual(a.renew(codex, x.claim!, now: now).answer, "stop")
+        pass(10); XCTAssertNil(held(codex), "asked, never paused"); XCTAssertNil(held(claude))
         pass(5); XCTAssertEqual(a.renew(claude, y.claim!, now: now).answer, "use_less"); work(claude, [3_900]); pass(30, renew: [(claude, y.claim!)]); XCTAssertNil(held(claude)); XCTAssertTrue(said.contains { $0.contains("Claude Code went from 8.8 GB to 3.9 GB when asked") })
     }
     func testTheEmergencyWaitsForNobody() {
         let x = claim(codex, 9_000, bid: 5), y = claim(claude, 9_000, bid: 50), z = claim(aider, 9_000, bid: 1); for q in [codex, claude, aider] { work(q, [8_000]) }; pass(5, renew: [(codex, x.claim!), (claude, y.claim!), (aider, z.claim!)]); a.act(.first, on: z.claim!, now: now)
         XCTAssertEqual(a.emergency(now), [1]); XCTAssertEqual(a.emergency(now, everyone: true), [2]); XCTAssertEqual(a.emergency(now), [])       // whoever the person put first is left to them
-        XCTAssertEqual(held(codex), .emergency); pass(65); XCTAssertNil(held(codex))
-        _ = a.emergency(now); pass(600); XCTAssertEqual(held(codex), .emergency)            // twice in an hour, and it's the person's call
+        a.held(1, "node", mb: 8_000); pass(3_600); XCTAssertEqual(held(codex), .emergency, "it never carries on by itself"); XCTAssertNil(held(claude), "but there was nothing to pause here, so there is nothing to ask")
+        XCTAssertEqual(a.renew(codex, x.claim!, now: now).answer, "stop"); a.resumed(1, now: now); XCTAssertNil(held(codex))
         for c in [x, y] { XCTAssertNotEqual(a.renew(c.claim == x.claim ? codex : claude, c.claim!, now: now).answer, "wait") }
     }
     func testAnAgentCannotLetItselfOutOfAnEmergency() { let x = claim(codex, 9_000); work(codex, [8_000]); pass(5); _ = a.emergency(now); _ = a.renew(codex, x.claim!, now: now); _ = a.release(codex, x.claim!, now: now); XCTAssertEqual(claim(codex, 9_000).answer, "wait"); XCTAssertEqual(held(codex), .emergency) }
 
     // MARK: R3
 
-    func testRulesChangedFromOutsideHoldEveryone() {
-        let g = claim(codex, 9_000); work(codex, [5_000]); pass(5); _ = a.drain(); a.rules(changed: [.rubric]); let d = a.drain(); XCTAssertTrue(d.contains(.hold(1, .rules))); XCTAssertTrue(d.contains { if case .told(let t, _) = $0 { return t == "TheGuard’s rubric was changed from outside" }; return false })
-        XCTAssertEqual(claim(claude, 100).answer, "wait"); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "stop"); XCTAssertEqual(a.state().signals[0].signal, "rules"); XCTAssertEqual(a.state().signals.filter { $0.signal == "rules" }.count, 1)
+    func testRulesChangedFromOutsideStartNothingNew() {
+        let g = claim(codex, 9_000); work(codex, [5_000]); pass(5); _ = a.drain(); a.rules(changed: [.rubric]); let d = a.drain(); XCTAssertNil(held(codex)); XCTAssertTrue(d.contains { if case .told(let t, _) = $0 { return t == "TheGuard’s rubric was changed from outside" }; return false })
+        XCTAssertEqual(claim(claude, 100).answer, "wait"); XCTAssertEqual(a.renew(codex, g.claim!, now: now).answer, "go", "what is running carries on"); XCTAssertEqual(a.state().signals[0].signal, "rules"); XCTAssertEqual(a.state().signals.filter { $0.signal == "rules" }.count, 1)
         a.rules(changed: []); XCTAssertNil(held(codex)); XCTAssertEqual(claim(claude, 100).answer, "go")
     }
 
@@ -247,7 +249,7 @@ final class ClaimTests: XCTestCase {
     func testTheRecordIsKeptByTheMinute() { let g = claim(codex, 4_000); work(codex, [5_500]); pass(120, renew: [(codex, g.claim!)]); let m = a.drainMinutes(); XCTAssertEqual(m.count, 2); XCTAssertEqual(m[0].seen["used_over_claimed"]!, 1.375, accuracy: 0.01); XCTAssertNil(m[0].harm); XCTAssertEqual(a.judged("Codex\u{0}over", worth: false)?.harm, false) }
     func testEveryLineIsPlain() {
         let bad = [" pid",  "process", "RSS", "null", "SIGSTOP", "nil", "Optional"]; var all: [String] = []
-        for t in [testUsingMoreThanClaimed, testWhenMemoryIsShortTheLowestBidderGivesWayFirst, testThePersonsLastWord, testClaimsShrinkToFitAroundEverythingElse, testRulesChangedFromOutsideHoldEveryone, testKeepsAskingAfterANo] { setUp(); t(); all += said + a.state().turns.map(\.because) + a.state().signals.map { $0.title + ". " + $0.outcome } }
+        for t in [testUsingMoreThanClaimed, testWhenMemoryIsShortTheLowestBidderGivesWayFirst, testThePersonsLastWord, testClaimsShrinkToFitAroundEverythingElse, testRulesChangedFromOutsideStartNothingNew, testKeepsAskingAfterANo] { setUp(); t(); all += said + a.state().turns.map(\.because) + a.state().signals.map { $0.title + ". " + $0.outcome } }
         print(all.joined(separator: "\n"))
         for s in all { for b in bad { XCTAssertFalse(s.contains(b), s) }; XCTAssertFalse(s.contains("!")) }
     }

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Bidding never pauses work. Before, an agent that used more than it claimed, broke a limit or ran while memory was short could be frozen, with plenty of memory left. Now it is asked to use less, and at most starts nothing new.
+- Agents' work is paused only when memory is nearly gone, the largest job first. The notice stays on screen until you choose **Quit it**, **Resume** or **Keep paused**. When memory has recovered it says so, and nothing resumes by itself. If you turned off pausing in an emergency, agents' work isn't paused either.
+- Copilot shows your plan's monthly allowance and what is left, also when an organization pays for your seat.
+- Antigravity's own command-line tool is found where Antigravity installs it, and its five-hour and weekly limits are read. You don't need a file.
+- What is missing for a provider is said in plain words, with a link to install it.
 - A new version shows up in the menu sooner. TheGuard looks for one when you open the menu or the console, and every few hours in between, at most once an hour. Before, it could take more than a day. Turning off **Look for new versions** still stops all of it.
 
 ## 0.6.3, December 30, 2026

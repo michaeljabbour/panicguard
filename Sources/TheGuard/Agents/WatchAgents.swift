@@ -28,11 +28,10 @@ extension Watch {
         d.wrote = { x in work.async { l.add(x) } }; d.save = { f in work.async { f(seal) } }
         d.moved = { [weak self] in MainActor.assumeIsolated {
             guard let self else { return }; self.paused = self.pauser?.paused ?? []; self.mark()
-            self.alerts.removeAll { if case .agentPaused(let p) = $0.kind { return !self.paused.contains { $0.id == p.id } }; return false }
+            self.alerts.removeAll { if case .agentPaused(let p) = $0.kind { return !self.quitting.contains(p.id) && !self.paused.contains { $0.id == p.id } }; return false }
         } }
-        d.tell = { [weak self] title, body, app in MainActor.assumeIsolated {
-            guard let self else { return }; let m = Message(title, body)
-            if let app { self.show(.agentPaused(app), m, icon: app.bundlePath) } else { self.show(a.known.isEmpty ? .warning : .critical, m) }
+        d.tell = { [weak self] title, body in MainActor.assumeIsolated {
+            guard let self else { return }; self.show(a.known.isEmpty ? .warning : .critical, Message(title, body))
         } }
         // macOS posts this for our own changes only, before `set` returns. Anyone else's are found by looking.
         t.watching.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { [weak self] _ in seal.settingsAreOurs(); DispatchQueue.main.async { MainActor.assumeIsolated { self?.settingsChanged() } } })

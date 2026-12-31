@@ -54,7 +54,7 @@ final class AgentWordsTests: XCTestCase {
     }
     func testALimitMovesInStopsAndStaysInRange() {
         let s = signal(), r = AgentWords.range(s, .less); XCTAssertEqual(AgentWords.snap(1.2777, r), 1.3); XCTAssertEqual(AgentWords.snap(99, r), 3); XCTAssertEqual(AgentWords.snap(-4, r), 1)
-        XCTAssertEqual(AgentWords.range(signal("over", 1, 2, 7), .hold).to, 7); XCTAssertEqual(AgentWords.limit(s, 1.25), "1.25×"); XCTAssertEqual(AgentWords.limit(s, 10), "10×"); XCTAssertEqual(AgentWords.editing(s, .hold), "Is it using more than it claimed: hold it at 1.5×")
+        XCTAssertEqual(AgentWords.range(signal("over", 1, 2, 7), .hold).to, 7); XCTAssertEqual(AgentWords.limit(s, 1.25), "1.25×"); XCTAssertEqual(AgentWords.limit(s, 10), "10×"); XCTAssertEqual(AgentWords.editing(s, .hold), "Is it using more than it claimed: start nothing new at 1.5×")
     }
     func testWordsArePlainAndShort() {
         var s = AgentsState(); let all = AgentGuide.first + AgentGuide.short + [AgentWords.room(s), AgentWords.kept(s), AgentWords.answered(1), AgentWords.answered(2), AgentWords.lookAt(0), AgentWords.lookAt(3)]; s.sharing = false
