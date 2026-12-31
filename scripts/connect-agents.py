@@ -266,8 +266,16 @@ def forget(name):
         pass
 
 
+NEEDED = {"claim", "renew", "release"}
+
+
 def lists(value):
     return value if isinstance(value, list) else []
+
+
+def matches(pattern, tool):
+    """The clients' own wildcards: only * and ? are special."""
+    return re.fullmatch(re.escape(str(pattern)).replace(r"\*", ".*").replace(r"\?", "."), tool, re.S) is not None
 
 
 def blocked(name, text):
@@ -283,21 +291,26 @@ def blocked(name, text):
         servers = doc.get("mcp", {}).get("servers", doc.get("mcp", {})) if name == "OpenCode" else doc["mcpServers"]
         entry = servers["theguard"]
     for key in ("tools", "includeTools", "enabled_tools"):
-        if isinstance(entry.get(key), list) and not {"claim", "*"} & set(map(str, entry[key])):
+        # An agent that can claim but not renew loses its turn, so it needs all three.
+        if isinstance(entry.get(key), list) and "*" not in entry[key] and not NEEDED <= set(map(str, entry[key])):
             return True
-    if "claim" in lists(entry.get("excludeTools")) + lists(entry.get("disabled_tools")):
+    if NEEDED & set(map(str, lists(entry.get("excludeTools")) + lists(entry.get("disabled_tools")))):
         return True
     if name in ("Gemini CLI", "Qwen Code"):
         mcp = doc.get("mcp") if isinstance(doc.get("mcp"), dict) else {}
         return "theguard" in lists(mcp.get("excluded")) or isinstance(mcp.get("allowed"), list) and "theguard" not in mcp["allowed"]
     if name == "OpenCode":
-        rules = {**{k: v for k, v in (doc.get("tools") or {}).items()}, **(doc["permission"] if isinstance(doc.get("permission"), dict) else {})}
-        return any(k.startswith("theguard") and v in (False, "deny") for k, v in rules.items())
+        if doc.get("permission") == "deny":
+            return True
+        # The last rule that matches a tool decides, and the older "tools" list comes first.
+        rules = {**(doc.get("tools") or {}), **(doc["permission"] if isinstance(doc.get("permission"), dict) else {})}
+        last = [[list(v.values())[-1] if isinstance(v, dict) and v else v for k, v in rules.items() if matches(k, "theguard_" + t)][-1:] for t in NEEDED]
+        return any(x and x[0] in (False, "deny") for x in last)
     if name == "Claude Code":
         path = HOME / ".claude/settings.json"
         more = json.loads(path.read_text("utf-8")) if path.is_file() else {}
         deny = lists((more.get("permissions") or {}).get("deny"))
-        return any(r in ("mcp__*", "mcp__theguard", "mcp__theguard__*", "mcp__theguard__claim") for r in deny) or any(isinstance(s, dict) and s.get("serverName") == "theguard" for s in lists(more.get("deniedMcpServers")))
+        return any(r == "mcp__theguard" or matches(r, "mcp__theguard__" + t) for r in deny for t in NEEDED) or any(isinstance(s, dict) and s.get("serverName") == "theguard" for s in lists(more.get("deniedMcpServers")))
     return False
 
 

@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import stat
 import subprocess
@@ -114,6 +115,13 @@ def records(source, collector):
         return run.returncode == 0 and (Path(home) / ".theguard-health/health.json").is_file()
 
 
+def hooks_off(path):
+    """Codex runs no hooks at all when its own settings turn that feature off."""
+    text = path.read_text("utf-8") if path.is_file() else ""
+    table = re.search(r"(?ms)^[ \t]*\[[ \t]*features[ \t]*\][^\n]*\n(.*?)(?=^[ \t]*\[|\Z)", text)
+    return bool(table and re.search(r"(?m)^[ \t]*hooks[ \t]*=[ \t]*false\b", table[1]) or re.search(r"(?m)^[ \t]*features[ \t]*\.[ \t]*hooks[ \t]*=[ \t]*false\b", text))
+
+
 def elsewhere(text, source, collector):
     """Whether a handler belongs to another copy of TheGuard, which this one can't answer for."""
     commands = [str(h.get("command", "")) for groups in json.loads(text).get("hooks", {}).values() for g in groups for h in g.get("hooks", [])]
@@ -169,7 +177,7 @@ if __name__ == "__main__":
                 before, collector = profile(folder / target), Path(__file__).resolve().with_name("health.py")
                 if configure(folder / target, name, repair=True) is not False:
                     after = profile(folder / target)
-                    off = json.loads(after).get("disableAllHooks") is True
+                    off = json.loads(after).get("disableAllHooks") is True or name == "Codex" and hooks_off(folder / "config.toml")
                     word = (" off" if off else " elsewhere" if elsewhere(after.decode(), name, collector) else " broken" if not records(name, collector) else " tested" if after == before else " repaired")
                     print(name + word)
                     trouble = trouble or word in (" elsewhere", " broken")

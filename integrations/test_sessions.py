@@ -85,6 +85,14 @@ class SessionSetupTests(unittest.TestCase):
             self.assertEqual(check(run), (0, "Claude off\n"))
             claude.write_text("{")
             self.assertEqual(check(run), (1, "Claude skipped\n"))
+            # Codex has a switch of its own for every hook.
+            switch, by = home / ".codex/config.toml", run + ["--client", "Codex"]
+            subprocess.check_output(by, env=env)
+            self.assertEqual(check(by), (0, "Codex tested\n"))
+            for text, word in (("[features]\nhooks = false\n", "off"), ("features.hooks=false\n", "off"), ("[features]\nhooks = true\n", "tested"), ("[other]\nhooks = false\n", "tested")):
+                switch.write_text(text)
+                self.assertEqual(check(by), (0, f"Codex {word}\n"))
+            codex.unlink()
             copy = home / "Copy"
             copy.mkdir()
             (copy / script.name).write_bytes(script.read_bytes())

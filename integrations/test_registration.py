@@ -442,6 +442,15 @@ for line in sys.stdin:
         (self.home / "tools/claude").unlink()
         self.assertRegex(self.check()[1][1], r"^Set up, but the app wasn\u2019t found: Claude Code \(last connected today at \d\d:\d\d\)\.$")
 
+    def test_a_later_rule_that_allows_it_counts(self):
+        self.profile(".config/opencode/opencode.json", "{}")
+        self.invoke("--apply", "--client", "OpenCode")
+        self.install("opencode")
+        self.connects("OpenCode")
+        f = self.home / ".config/opencode/opencode.json"
+        self.profile(".config/opencode/opencode.json", json.dumps({**json.loads(f.read_text()), "tools": {"*": False}, "permission": {"theguard_*": "allow"}}))
+        self.assertTrue([x for x in self.check()[1] if x.startswith("Last connected: OpenCode")])
+
     def test_blocked_by_the_tools_own_settings(self):
         """The entry is right and the tool was seen, but it no longer hands the tools to its agents."""
         def json_edit(rel, change):
@@ -455,6 +464,11 @@ for line in sys.stdin:
                  ("Gemini CLI", ".gemini/settings.json", "gemini", None, lambda d: d.update(mcp={"allowed": ["other"]})),
                  ("Qwen Code", ".qwen/settings.json", "qwen", None, lambda d: d["mcpServers"]["theguard"].update(excludeTools=["claim"])),
                  ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(tools={"theguard*": False})),
+                 ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(tools={"*": False})),
+                 ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(permission={"*": "deny"})),
+                 ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(permission="deny")),
+                 ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(permission={"theguard_*": "allow", "*_renew": "deny"})),
+                 ("Copilot CLI", ".copilot/mcp-config.json", "copilot", None, lambda d: d["mcpServers"]["theguard"].update(tools=["claim"])),
                  ("Copilot CLI", ".copilot/mcp-config.json", "copilot", None, lambda d: d["mcpServers"]["theguard"].update(tools=[]))]
         for name, profile, command, edited, change in cases:
             with self.subTest(name=name):
