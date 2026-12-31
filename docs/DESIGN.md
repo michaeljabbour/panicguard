@@ -62,7 +62,7 @@ Two agents need the same simulator. One has a turn, the other waits. Show who ho
 | Monitor apps | Readings and history stay on the computer. Programs running under the same user account can request readings through the local interface. |
 | Enable session hooks | The adapter extracts counters and state locally. Client approvals still apply. Disconnect in Settings → AI agents. |
 | Choose Ask | The selected agent receives diagnostic context. An online agent may send it to its provider. |
-| Check for updates | TheGuard contacts GitHub at most once a day automatically. Manual checks and requested downloads also use the network. |
+| Check for updates | TheGuard contacts GitHub automatically every few hours and when it is opened, at most once an hour. Manual checks and requested downloads also use the network. |
 | Report a problem | Review the draft locally. Continuing opens a prefilled GitHub page. Posting there makes the issue public. Feedback can also check GitHub for existing issues and replies. |
 
 See [Privacy](PRIVACY.md) for file locations, retention and network controls. A local interface still needs to distinguish reading a measurement from taking an action.

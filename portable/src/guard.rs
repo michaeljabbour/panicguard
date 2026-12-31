@@ -173,10 +173,10 @@ impl Guard {
                 let looking = now().saturating_sub(self.looked.load(SeqCst)) <= 3;
                 if old(&took, if looking { 1.0 } else if m.pressure != "normal" { 4.0 } else if cfg!(windows) { 60.0 } else { 30.0 }) { let (r, a) = reading(); took = Some(Instant::now()); self.took(r, a); }
                 if old(&filed, 600.0) { filed = Some(Instant::now()); self.later(|g| { reports::keep(&mut g.disk()); let v = Arc::new(reports::views(&reports::recent(7))); g.once(v.iter().filter(|r| r.system).max_by_key(|r| r.latest), None); g.core().reports = v; crate::feedback::daily(now()); g.fresh.store(true, SeqCst) }); }
-                if self.core().set.updates && old(&asked, 43200.0) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::scheduled(crate::state_file().with_file_name("update-check.json"), crate::now()))); }
+                if self.core().set.updates && old(&asked, if looking { updates::HOUR as f64 } else { 14400.0 }) { asked = Some(Instant::now()); let vt = vt.clone(); thread::spawn(move || vt.send(updates::scheduled(crate::state_file().with_file_name("update-check.json"), crate::now()))); }
                 if std::mem::take(&mut self.core().ask) { let g = self.clone(); thread::spawn(move || { let a = updates::ask(); { let mut c = g.core(); let said = match a { updates::Answer::Newer(v) => { c.version = Some(v); "" } updates::Answer::Current => { c.version = None; "You have the latest." } updates::Answer::Unknown => "Couldn\u{2019}t reach GitHub." }; c.asked = Some((now(), said)); } g.publish(); g.fresh.store(true, SeqCst) }); }
                 if old(&limits, 1.0) { limits = Some(Instant::now()); let set = self.core().set.clone(); for p in crate::budgets::tick(&set, now()) { self.later(move |g| { let mut s = g.settings(); if !s.refresh.iter().any(|x| x == p) { s.refresh.push(p.into()); g.set(s); } }) } }
-                if let Ok(v) = vr.try_recv() { if let Some(v) = v.clone() { self.later(move |g| g.once(None, Some(&v))) } self.core().version = v; self.fresh.store(true, SeqCst) }
+                if let Ok(v) = vr.try_recv() { if let Some(v) = v { self.core().version = Some(v.clone()); self.later(move |g| g.once(None, Some(&v))) } self.fresh.store(true, SeqCst) }
                 if fs::metadata(&facts).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 1800)) { fs::remove_file(&facts).ok(); }      // long enough to be read
             }
             // With no agents about, none of this runs.

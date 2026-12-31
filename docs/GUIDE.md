@@ -76,7 +76,7 @@ Open it from the menu, or right-click the icon.
 
 ## Updates
 
-Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub automatically at most once per 24 hours, including across restarts. You can also check manually on any system, in Settings → General. After an update, a note says which version you have now. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
+Choose **Check for updates** among the menu's extra choices. When a newer version is available, the menu offers it by itself. Open Settings → General to control update checks. TheGuard checks GitHub every few hours and when you open the menu or the console, but at most once an hour, including across restarts. You can also check manually on any system, in Settings → General. After an update, a note says which version you have now. When a newer stable build is available, choose **Install and restart** to download and verify it. The menu and Settings show the download percentage, then **Verifying…**. Downloads can take up to 20 minutes. If no data arrives for a minute, retry when the connection improves. A source push or draft release does not trigger an update. People on 0.5.0 still use that version’s existing update flow.
 
 ## Feedback
 

@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- A new version shows up in the menu sooner. TheGuard looks for one when you open the menu or the console, and every few hours in between, at most once an hour. Before, it could take more than a day. Turning off **Look for new versions** still stops all of it.
+
 ## 0.6.3, December 30, 2026
 
 - Watch agents bid. **Bids** is a new page in the console where each agent sits at a table with this computer's memory in the middle, drawn to scale. Chips are the points it has left. A bid is pushed forward and says what it counts for, with what waiting has added. A winner pays the house what the next best bid was and keeps the rest.

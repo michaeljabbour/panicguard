@@ -71,7 +71,7 @@ struct SettingsView: View {
             row("Menu size", "Large shows context, limits and sessions beside your apps.") {
                 choose("Menu size", $widePressure, [(false, "Small"), (true, "Large")])
             }
-            row("Look for new versions", "Checks GitHub at most once every 24 hours. You choose when to install.") { flip("Look for new versions", $updates) }
+            row("Look for new versions", "Checks GitHub every few hours and when you open TheGuard, at most once an hour. You choose when to install.") { flip("Look for new versions", $updates) }
             row("Version \(Watch.version)", answer) { HStack(spacing: 6) {
                 UpdateButton(watch: AppDelegate.watch)
                 Button("View on GitHub") { NSWorkspace.shared.open(Updates.home) }.buttonStyle(PillButton())

@@ -16,7 +16,7 @@ TheGuard checks public project information on GitHub and downloads an update whe
 
 | Asks | When | To stop it |
 |---|---|---|
-| Is there a new version? | At most once every 24 hours | Settings, General, Look for new versions |
+| Is there a new version? | Every few hours, and when you open the menu or the console. At most once an hour. Versions up to 0.6.3: at most once every 24 hours | Settings, General, Look for new versions |
 | Download a release | When you choose Install and restart | Skip the update |
 | What came of my reports, and what has been reported already? | When you open Feedback, and once a day while a report of yours is open | Don't open Feedback. Without an open report it never asks by itself |
 

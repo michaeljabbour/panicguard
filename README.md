@@ -87,7 +87,7 @@ Choose **Send feedback** from the menu, press **Feedback** in the console, or ri
 
 ## Updates
 
-Choose **Install and restart** when a new stable GitHub release appears. TheGuard checks at most once every 24 hours when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
+Choose **Install and restart** when a new stable GitHub release appears. TheGuard checks every few hours and when you open it, at most once an hour, when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
 
 ## For AI agents
 

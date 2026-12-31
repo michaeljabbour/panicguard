@@ -439,13 +439,15 @@ fn release_channel() {
     }
 }
 
+/// Whatever asks, a start, an opened menu or the timer, GitHub is asked at most this often.
+pub const HOUR: u64 = 3600;
 // Persist attempts too, so a restart during an outage cannot turn into a retry loop.
 pub fn scheduled(path: PathBuf, now: u64) -> Option<String> {
     use std::io::Write;
     let (last, cached): (u64, Option<String>) = fs::read(&path).ok()
         .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let cached = cached.filter(|v| newer(v,env!("CARGO_PKG_VERSION")));
-    if last > 0 && last <= now && now-last < 86400 { return cached; }
+    if last > 0 && last <= now && now-last < HOUR { return cached; }
     let save = |v: &Option<String>| -> io::Result<()> {
         let tmp = path.with_extension(format!("{}.tmp",std::process::id()));
         let mut f = fs::File::create_new(&tmp)?;
@@ -480,9 +482,9 @@ fn a_new_version_says_so_once() {
     fs::remove_file(&p).unwrap();
 }
 #[test]
-fn daily_cache_survives_restart() {
+fn hourly_cache_survives_restart() {
     let path = std::env::temp_dir().join(format!("theguard-check-{}.json",std::process::id()));
     fs::write(&path, br#"[100,"99.0.0"]"#).unwrap();
-    assert_eq!(scheduled(path.clone(),86499).as_deref(),Some("99.0.0"));
+    assert_eq!(scheduled(path.clone(),100+HOUR-1).as_deref(),Some("99.0.0"));
     fs::remove_file(path).unwrap();
 }

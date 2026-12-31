@@ -15,7 +15,7 @@ import TheGuardCore
     private(set) var using: [Access] = []
     private var fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read(); lookForVersion() }; pace() } } }
     @Published var today = DayLog()
     @Published var remaining: [Families.Survivor] = []
     @Published var families: [Family] = []
@@ -95,7 +95,7 @@ import TheGuardCore
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
-    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
+    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read(); lookForVersion() }; pace() } } }
 
     let demo: Bool
     let folder: URL
@@ -199,9 +199,11 @@ import TheGuardCore
             Task { await self.checkIfDue() }
         }
         var nextFeedback = Date().addingTimeInterval(86400)
-        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 12 * 3600; u.tolerance = 300; u.qualityOfService = .background
+        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 4 * 3600; u.tolerance = 300; u.qualityOfService = .background
         u.schedule { done in Task { @MainActor in await self.checkIfDue(); if Date() >= nextFeedback { nextFeedback = Date().addingTimeInterval(86400); await self.feedback.daily() }; done(.finished) } }; updates = u
     }
+    /// Someone opened the menu or the console, so a new version should be there to see.
+    private func lookForVersion() { Task { await checkIfDue() } }
     private func checkIfDue() async {
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
         _ = await checkForUpdates(showResult: false)
