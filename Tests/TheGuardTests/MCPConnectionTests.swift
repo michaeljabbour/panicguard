@@ -17,6 +17,46 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path))
     }
 
+    /// As the real clients name themselves in the handshake, read on December 31, 2026.
+    func testRealClientsAreKnownByTheirOwnNames() {
+        for (raw, name) in [("claude-code", "Claude Code"), ("codex-mcp-client", "Codex"), ("gemini-cli-mcp-client", "Gemini CLI"), ("qwen-cli-mcp-client-theguard", "Qwen Code"),
+                            ("opencode", "OpenCode")] { XCTAssertEqual(MCPConnection.client(raw), name) }
+    }
+
+    func testOnlyAKnownClientLeavesProofThatItConnected() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        MCPConnection.saw("Unknown client", program: "/a/TheGuard", in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        MCPConnection.saw("Codex", program: "/a/TheGuard", in: folder)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Codex.json"])
+        let note = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("Codex.json"))) as? [String: Any])
+        XCTAssertEqual(note["program"] as? String, "/a/TheGuard")
+        XCTAssertLessThan(abs(try XCTUnwrap(note["at"] as? Double) - Date().timeIntervalSince1970), 60)
+    }
+
+    func testARowSaysConnectedOnlyWithProof() {
+        XCTAssertEqual(MCPProfile(name: "Codex", status: "Registered", scope: "Resources", skill: "Installed").next, "Registered · Resources · Not seen connecting yet")
+        XCTAssertEqual(MCPProfile(name: "Codex", status: "Registered", scope: "Resources", skill: "Installed", proof: "Last connected today at 10:12").next, "Registered · Resources · Last connected today at 10:12")
+    }
+
+    func testACheckOfTheHooksNeverTurnsAFailureIntoGoodNews() {
+        XCTAssertEqual(SessionSetup.repairs(""), "")
+        XCTAssertEqual(SessionSetup.repairs("Claude tested\nCodex broken"), "Session activity hooks tested: Claude Code.\nSession activity can\u{2019}t be recorded: Codex. Install TheGuard again, then check again.")
+        for failed in ["Setup failed", "Setup could not start", "Setup busy", "Python 3.9 or later needed", "Claude working"] { XCTAssertTrue(SessionSetup.repairs(failed).contains("wasn\u{2019}t checked"), failed) }
+    }
+
+    /// The script says what is wrong and ends with 1. That must reach the person, not "Setup failed".
+    func testACheckThatFoundTroubleIsShownWhole() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("s.py")
+        func say(_ s: String, _ action: MCPSetup.Action) throws -> String { try Data(s.utf8).write(to: script); return MCPSetup.execute(action, script: script, binary: script) }
+        XCTAssertEqual(try say("print('It is off.')\nraise SystemExit(1)", .repair), "It is off.")
+        XCTAssertTrue(try say("raise SystemExit(1)", .repair).hasPrefix("Setup failed"))
+        XCTAssertTrue(try say("print('It is off.')\nraise SystemExit(1)", .register).hasPrefix("Setup failed"))
+    }
+
     func testSymlinkDoesNotRedirectSessionMarkers() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -41,6 +41,7 @@ MainActor.assumeIsolated {
                     activity.observe(result, renewing: tool == "renew", marker: marker, now: Int(Date().timeIntervalSince1970))
                 }
                 print(result)
+                if let client, Prefs.agentsShare, (try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])?["method"] as? String == "tools/list" { MCPConnection.saw(client) }
             }
         }
         if let marker { unlink(marker.path) }

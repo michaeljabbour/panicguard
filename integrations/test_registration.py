@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/connect-agents.py"
@@ -192,7 +193,7 @@ class JSONRegistrationTests(unittest.TestCase):
                 subprocess.check_output(call+["--apply","--remove"], env=env)
                 self.assertEqual(codex.read_text(), kept)
             codex.write_text(kept.replace(json.dumps(sys.executable), '"/old/theguard"'))
-            self.assertIn(b"Repaired: Codex.", subprocess.check_output(call+["--repair"], env=env))
+            self.assertIn(b"until that is put right: Codex.", subprocess.run(call+["--repair"], env=env, stdout=subprocess.PIPE).stdout)
             self.assertEqual(codex.read_text(), kept)
             codex.write_text('[mcp_servers.other]\ncommand = "x"')
             subprocess.check_output(call+["--apply"], env=env)
@@ -270,23 +271,58 @@ class SkillTests(Isolated):
 
 
 class RepairTests(Isolated):
-    """One check of every connection. It puts right what TheGuard wrote and leaves what a person decided."""
+    """One check of every connection. It puts right what TheGuard wrote, leaves what a person decided, and never says more than it saw."""
     SERVER = "#!" + sys.executable + """
 import json, sys
+if sys.argv[1:] == ["--turns"]:
+    print(json.dumps(TURNS))
+    sys.exit("status" in TURNS)
 assert sys.argv[1:] == ["--mcp-resources"]
 for line in sys.stdin:
     m = json.loads(line)
-    print(json.dumps({"id": m["id"], "result": {"tools": [{"name": n} for n in TOOLS]} if m["method"] == "tools/list" else {}}))
+    if "id" in m:
+        print(json.dumps({"id": m["id"], "result": {"tools": [{"name": n} for n in TOOLS]} if m["method"] == "tools/list" else {}}))
 """
+    ALL = "claim", "renew", "release"
+    WELL = "TheGuard is running and answered a test request."
 
     def setUp(self):
         super().setUp()
-        self.server("claim", "renew", "release")
+        self.server(*self.ALL)
 
-    def server(self, *tools):
+    def server(self, *tools, turns={"turns": []}):
         # A name with a space can't stand in a script's first line everywhere, but it can be the script.
-        self.binary.write_text(self.SERVER.replace("TOOLS", repr(list(tools))))
+        self.binary.write_text(self.SERVER.replace("TOOLS", repr(list(tools))).replace("TURNS", repr(turns)))
         self.binary.chmod(0o700)
+
+    def check(self):
+        """(whether it ends well, its lines)"""
+        run = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "--binary", str(self.binary), "--repair"], stdout=subprocess.PIPE, text=True,
+                             env={"HOME": str(self.home), "USERPROFILE": str(self.home), "THEGUARD_FOLDER": str(self.home / "records"), "PATH": str(self.home / "tools")})
+        self.assertIn(run.returncode, (0, 1))
+        return run.returncode == 0, run.stdout.splitlines()
+
+    def install(self, command):
+        self.profile("tools/" + command, "#!/bin/sh\n").chmod(0o700)
+
+    def connects(self, name, program=None, at=None):
+        self.profile(f"records/seen/{name}.json", json.dumps({"at": at or int(time.time()), "program": str(program or self.binary)}))
+
+    def connected(self):
+        """Claude Code, set up, installed and seen: the one state in which anything may be called connected."""
+        self.profile(".claude.json", "{}")
+        self.invoke("--apply")
+        self.install("claude")
+        self.connects("Claude Code")
+        well, said = self.check()
+        self.assertTrue(well)
+        self.assertRegex(said[1], r"^Connected: Claude Code \(last today at \d\d:\d\d\)\.$")
+        self.assertEqual([said[0], len(said)], [self.WELL, 2])
+
+    def nothing_good(self, said):
+        """No line may sound as if all were well."""
+        for word in ("Connected", "Working", self.WELL, "Repaired"):
+            self.assertFalse([x for x in said if x.startswith(word)], said)
 
     def test_every_state_at_once(self):
         gone = {"command": "/old/TheGuard.app/Contents/MacOS/TheGuard", "args": ["--mcp"], "env": {"KEEP": "1"}}
@@ -298,10 +334,14 @@ for line in sys.stdin:
                  self.profile(".amplifier/mcp.json", json.dumps({"mcpServers": {"theguard": {"command": "/my/wrapper", "args": ["--mcp"]}}})),
                  self.profile(".qwen/settings.json", "{")]
         before = [f.read_bytes() for f in still]
-        said = self.invoke("--repair").splitlines()
-        self.assertEqual(said, ["Repaired: Claude Code, Codex, OpenCode.", "Not connected: Cursor.", "Turned off in the app: Copilot CLI.",
-                                "Set up by hand, so left alone: Amplifier.", "Settings can\u2019t be read or changed: Qwen Code.",
-                                "Reopen sessions that are already open, and allow the tools if they ask.", "TheGuard answers, with all its tools."])
+        for name in ("claude", "codex", "opencode"):
+            self.install(name)
+        self.connects("Codex")
+        well, said = self.check()
+        self.assertFalse(well, "a file that can't be read needs somebody")
+        self.assertEqual(said[:-1], [self.WELL, "Repaired: Claude Code, Codex, OpenCode.", "Not connected: Cursor.", "Turned off in the app: Copilot CLI.",
+                                     "Set up by hand, so left alone: Amplifier.", "Settings can\u2019t be read or changed: Qwen Code."])
+        self.assertIn("Reopen those tools", said[-1])
         self.assertEqual(before, [f.read_bytes() for f in still])
         doc = json.loads(claude.read_text())
         self.assertEqual(doc, {"theme": "dark", "mcpServers": {"theguard": {**gone, "command": str(self.binary)}, "other": {"command": "x"}}})
@@ -311,7 +351,7 @@ for line in sys.stdin:
             self.assertIn(str(self.binary), (self.home / d / "skills/theguard/SKILL.md").read_text())
         files = [claude, codex, opencode]
         nodes = [f.stat().st_ino for f in files]
-        self.assertIn("Working: Claude Code, Codex, OpenCode.", self.invoke("--repair"))
+        self.assertIn("Set up, but not seen connecting yet: Claude Code, Codex, OpenCode.", self.check()[1], "what was seen before the repair counts no more")
         self.assertEqual(nodes, [f.stat().st_ino for f in files], "a second check writes nothing")
 
     def test_a_connection_from_before_the_skill(self):
@@ -321,24 +361,93 @@ for line in sys.stdin:
         self.invoke("--apply")
         for d in (".claude", ".agents"):
             (self.home / d / "skills/theguard/SKILL.md").unlink()
-        self.assertIn("Repaired: Claude Code, Codex, Qwen Code.", self.invoke("--repair"))
+        self.assertIn("Repaired: Claude Code, Codex, Qwen Code.", self.check()[1])
         mine = self.home / ".claude/skills/theguard/SKILL.md"
         mine.write_text("mine")
-        said = self.invoke("--repair")
-        self.assertIn("Your own skill was kept: Claude Code.", said)
+        self.assertIn("Your own skill was kept: Claude Code.", self.check()[1])
         self.assertEqual(mine.read_text(), "mine")
 
-    def test_what_the_server_says(self):
-        self.assertIn("No supported tool was found.", self.invoke("--repair"))
-        self.server()
-        self.assertIn("sharing is off", self.invoke("--repair"))
-        self.binary.write_text("")
-        self.assertIn("didn\u2019t answer", self.invoke("--repair"))
+    def test_a_server_that_breaks(self):
+        self.connected()
+        for broken in ("", "#!" + sys.executable + "\nimport sys\nsys.exit(3)\n", "#!" + sys.executable + "\nprint('hello')\n"):
+            self.binary.write_text(broken)
+            well, said = self.check()
+            self.assertFalse(well)
+            self.nothing_good(said)
+            self.assertIn("didn\u2019t answer", said[0])
+            self.assertEqual(said[1], "Set up, but can\u2019t take turns until that is put right: Claude Code.")
         self.assertNotEqual(subprocess.run([sys.executable, "-I", str(SCRIPT), "--binary", str(self.binary), "--repair", "--apply"], stderr=subprocess.DEVNULL).returncode, 0)
+
+    def test_sharing_off_tools_missing_or_not_running(self):
+        self.connected()
+        for tools, turns, words in (((), {"turns": []}, "Sharing is off"), (self.ALL, {"status": "off"}, "Sharing is off"), (("claim",), {"turns": []}, "tools are missing"),
+                                    (self.ALL, {"status": "not_running"}, "isn\u2019t running"), (self.ALL, {"status": "no_answer"}, "didn\u2019t answer")):
+            with self.subTest(words=words, tools=tools):
+                self.server(*tools, turns=turns)
+                well, said = self.check()
+                self.assertFalse(well)
+                self.nothing_good(said)
+                self.assertIn(words, said[0])
+
+    def test_settings_without_the_app(self):
+        self.profile(".amplifier/mcp.json", "{}")
+        self.invoke("--apply")
+        said = self.check()[1]
+        self.assertFalse([x for x in said if x.startswith("Connected")])
+        self.assertIn("Set up, but the app wasn\u2019t found: Amplifier.", said)
+        self.install("amplifier")
+        self.assertIn("Set up, but not seen connecting yet: Amplifier.", self.check()[1])
+
+    def test_only_proof_of_this_copy_counts(self):
+        self.connected()
+        proof = self.home / "records/seen/Claude Code.json"
+        for note in (json.dumps({"at": int(time.time()), "program": "/other/TheGuard"}), json.dumps({"at": int(time.time()) + 9999, "program": str(self.binary)}), "", "{", "[]", '{"at": "x", "program": 1}'):
+            proof.write_text(note)
+            self.assertIn("Set up, but not seen connecting yet: Claude Code.", self.check()[1], note)
+        self.connects("Claude Code", at=86400 * 365)
+        self.assertRegex(self.check()[1][1], r"^Connected: Claude Code \(last (31 Dec|1 Jan) at ")
+
+    @unittest.skipIf(os.name == "nt" or hasattr(os, "geteuid") and os.geteuid() == 0, "Root can write anywhere")
+    def test_a_skills_folder_that_is_locked(self):
+        self.locked(lambda folder: folder.chmod(0o500), lambda folder: folder.chmod(0o700))
+
+    def test_a_skills_folder_that_is_a_file(self):
+        def block(folder):
+            folder.rmdir()
+            folder.write_text("")
+        self.locked(block, lambda folder: None)
+
+    def locked(self, block, free):
+        self.connected()
+        skills = self.home / ".claude/skills"
+        (skills / "theguard/SKILL.md").unlink()
+        (skills / "theguard").rmdir()
+        block(skills)
+        self.addCleanup(free, skills)
+        well, said = self.check()
+        self.assertFalse(well)
+        self.assertEqual(said, [self.WELL, "The skill can\u2019t be written: Claude Code."])
+
+    def test_turned_off_for_one_project(self):
+        self.connected()
+        f = self.home / ".claude.json"
+        f.write_text(json.dumps({**json.loads(f.read_text()), "projects": {"/secret/place": {"disabledMcpServers": ["theguard"]}, "/b": {}, "/c": 1}}))
+        said = self.check()[1]
+        self.assertIn("Turned off for some projects: Claude Code.", said)
+        self.assertNotIn("secret", "".join(said))
+
+    def test_removing_forgets_what_was_seen(self):
+        self.connected()
+        env = {"HOME": str(self.home), "USERPROFILE": str(self.home), "THEGUARD_FOLDER": str(self.home / "records")}
+        subprocess.check_output([sys.executable, "-I", "-B", str(SCRIPT), "--binary", str(self.binary), "--apply", "--remove"], env=env)
+        self.assertFalse((self.home / "records/seen/Claude Code.json").exists())
+
+    def test_no_tool_at_all(self):
+        self.assertEqual(self.check(), (True, [self.WELL, "No supported tool was found. Open one once, then check again."]))
 
     def test_an_unusual_codex_section_is_left_alone(self):
         for kept in ('[mcp_servers.theguard]\ncommand = "/my/wrapper"\nargs = ["--mcp"]\n', 'mcp_servers = { theguard = { command = "/old/theguard", args = ["--mcp"] } }\n',
                      '[mcp_servers.theguard]\ncommand = "/old/theguard"\nargs = ["--mcp", "--more"]\n'):
             f = self.profile(".codex/config.toml", kept)
-            self.assertIn("Set up by hand, so left alone: Codex.", self.invoke("--repair"))
+            self.assertIn("Set up by hand, so left alone: Codex.", self.check()[1])
             self.assertEqual(f.read_text(), kept)

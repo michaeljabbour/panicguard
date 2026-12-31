@@ -8,17 +8,19 @@ struct MCPProfile: Decodable, Identifiable {
     var guidance: String?
     var customStatus: Bool?
     var skill: String?
+    /// When it last loaded TheGuard's tools, or that nobody has seen it do so.
+    var proof: String?
     var id: String { name }
     var canAdd: Bool { status == "Ready" }
     var canRemove: Bool { managed == true }
-    /// Connected, but nothing tells its agents when to ask. So it was up to 0.6.3.
+    /// Set up, but nothing tells its agents when to ask. So it was up to 0.6.3.
     var needsSkill: Bool { status == "Registered" && skill == "Missing" }
     /// The skill is TheGuard's own, unchanged, and from another version or place.
     var hasOldSkill: Bool { status == "Registered" && skill == "Old" }
     /// For a tool with no session open. One that was open before it was connected has to be reopened to load the tools.
     var next: String {
         guard status == "Registered" else { return status + " · " + (scope ?? (status == "Ready" ? "Resource access" : "Review in app")) }
-        return "Registered · " + (scope ?? "Resources") + (needsSkill ? " · Not told when to ask" : " · Reopen it to load")
+        return "Registered · " + (scope ?? "Resources") + (needsSkill ? " · Not told when to ask" : " · " + (proof ?? "Not seen connecting yet"))
     }
     static let sample: [MCPProfile] = ["Claude Code", "Codex", "Amplifier", "Gemini CLI", "Cursor"].map {
             MCPProfile(name: $0, status: "Registered", scope: $0 == "Cursor" ? "Full tools" : "Resources", managed: $0 != "Cursor")
@@ -40,7 +42,7 @@ struct ToolOffer: View {
         if share, !setup.busy, !(new + untold).isEmpty {
             VStack(alignment: .leading, spacing: 7) {
                 Text(new.isEmpty ? "Tell \(Words.list(untold)) when to ask?" : "Connect \(Words.list(new + untold)) to TheGuard?").fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
-                if !small { Text(new.isEmpty ? "They are connected, but nothing tells their agents to ask before heavy work. TheGuard adds a short skill to each tool\u{2019}s own folder. Disconnecting removes it." : "Their agents then ask before heavy work and take turns. TheGuard adds one entry to each tool\u{2019}s settings and a short skill to its folder. They can\u{2019}t see your history, and you can disconnect them here.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+                if !small { Text(new.isEmpty ? "They are set up, but nothing tells their agents to ask before heavy work. TheGuard adds a short skill to each tool\u{2019}s own folder. Disconnecting removes it." : "Their agents then ask before heavy work and take turns. TheGuard adds one entry to each tool\u{2019}s settings and a short skill to its folder. They can\u{2019}t see your history, and you can disconnect them here.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
                 HStack(spacing: 8) {
                     Button(small ? "Review AI tools" : new.isEmpty ? "Add the skill" : "Connect") { if small { watch.openTools() } else { answer(true, new + untold) } }.buttonStyle(PillButton(prominent: true)).accessibilityIdentifier("console.offer.yes")
                     Button("No thanks") { answer(false, []) }.buttonStyle(PillButton()).accessibilityIdentifier("console.offer.no")

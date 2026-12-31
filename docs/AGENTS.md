@@ -48,23 +48,30 @@ If a profile is registered but quiet, reload the client so it starts the updated
 
 If agents don't ask for turns, or you moved or reinstalled TheGuard, choose **Check and repair** in **Settings → AI tools**. It works on every system. From a terminal: `python3 scripts/connect-agents.py --repair`, with `--binary` if TheGuard isn't where the script looks.
 
+It asks TheGuard first, then says one thing about each tool:
+
 | It says | Meaning |
 | --- | --- |
-| Repaired | The entry named another copy of TheGuard, or the skill was missing or old. Both are right now. Reopen that tool's sessions. |
-| Working | The entry and the skill were right already. |
+| TheGuard is running and answered a test request | TheGuard's own server was started and offered `claim`, `renew` and `release`, and the running app answered. No turn was taken. If this fails, it says why, and nothing below is called connected. |
+| Connected, with a time | That tool started this copy of TheGuard and loaded its tools then. It isn't proof that it still does. |
+| Repaired | The entry named another copy of TheGuard, or the skill was missing or old. Both are written. Reopen that tool. |
+| Set up, but not seen connecting yet | The entry and the skill are right, but TheGuard hasn't seen the tool use them. Open it once. |
+| Set up, but the app wasn't found | The settings are there, but the tool isn't in the usual places. |
+| Set up, but can't take turns until that is put right | The settings are right, and TheGuard isn't: it is closed, sharing is off, or it doesn't answer. |
 | Not connected | No entry. Choose **Connect** if you want one. |
-| Turned off in the app | The entry is disabled in that tool, and stays so. |
+| Turned off in the app, or for some projects | You turned it off in that tool. It stays so. |
 | Set up by hand, so left alone | The entry isn't one that TheGuard writes. |
 | Your own skill was kept | You changed the skill or put your own there. |
 | The skill can't be written | Check the permissions of the tool's skills folder. |
 | Settings can't be read or changed | The file is damaged, linked from elsewhere or protected. Nothing in it was changed. |
-| TheGuard answers, with all its tools | TheGuard's own server was started and offered `claim`, `renew` and `release`. |
 
-It changes only TheGuard's entry and skill, and keeps what you approved in the tool. On a Mac it also replaces [session activity](HEALTH.md) hooks that lead to a copy that is gone, if you use them. It can't open the other apps or approve tools in them, so a tool that says **Working** may still ask for your approval.
+It changes only TheGuard's entry and skill, and keeps what you approved in the tool. On a Mac it also tries out the [session activity](HEALTH.md) hooks with an invented event, if you use them, and replaces those that lead to a copy that is gone. It can't open the other apps or approve tools in them, so a tool that is **Connected** may still ask for your approval. From a terminal it ends with 1 when something needs you.
+
+To know who connected, TheGuard's server writes down the name of the tool, the time and which copy it reached, in the `seen` folder beside its other records. Only tools in the list above are written down. Removing a connection removes its note.
 
 ### What was checked with real clients
 
-On December 30, 2026, six clients ran together on Linux: Claude Code 2.1.358, Codex 0.180.0, Gemini CLI 0.74.1, Qwen Code 0.35.0, OpenCode 1.19.6 and Copilot CLI 1.0.129. Each found TheGuard after registration and a restart, waited for its turn on the same tool, was told who had it, released, and let go of TheGuard once it was removed. A script stood in for the model, so this shows what the clients do and not how often a model chooses to ask.
+On December 30 and 31, 2026, six clients ran together on Linux: Claude Code 2.1.358, Codex 0.180.0, Gemini CLI 0.74.1, Qwen Code 0.35.1, OpenCode 1.19.6 and Copilot CLI 1.0.129. On December 31, with every entry and skill broken on purpose first, **Check and repair** put all six right and called none of them connected before it was. Each found TheGuard after registration and a restart, waited for its turn on the same tool, was told who had it, released, and let go of TheGuard once it was removed. A script stood in for the model, so this shows what the clients do and not how often a model chooses to ask.
 
 Without permission from you, Claude Code, Gemini CLI, Qwen Code and Copilot CLI did not claim in their non-interactive modes. Codex and OpenCode allowed the claim by default. Cursor, Antigravity and Amplifier were not checked.
 

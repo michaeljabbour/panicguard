@@ -96,6 +96,13 @@ jobs:
         run: |
           ../scripts/package-linux.sh 0.0.0 target/release/theguard "$RUNNER_TEMP/download"
           python3 tests/download.py "$RUNNER_TEMP/download/theguard-0.0.0-linux-x64.tar.gz"
+      # The versions are fixed, so a new client can't turn this red. Raise them on purpose.
+      - name: Break, repair and use the connections of six real agent apps, with a stand-in for the model (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 8
+        run: |
+          npm install --silent --no-audit --no-fund --prefix "$RUNNER_TEMP/clients" @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0 @google/gemini-cli@0.74.1 @qwen-code/qwen-code@0.35.1 opencode-ai@1.19.6 @github/copilot@1.0.129
+          python3 -B ../scripts/check-clients.py target/release/theguard --bin "$RUNNER_TEMP/clients/node_modules/.bin" --all
       - uses: actions/upload-artifact@v4
         with: { name: "pictures-${{ matrix.os }}", path: portable/pictures }
       - name: Notice a camera in use (Windows)

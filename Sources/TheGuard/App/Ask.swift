@@ -23,6 +23,10 @@ struct Agent: Identifiable, Equatable {
     /// The report is copied beside the facts, so the agent needn't ask to read another folder. `reportName` is what the facts call it.
     static let reportName = "report.txt"
     func open(facts: String, report: String? = nil, in folder: URL) throws {
+        guard NSWorkspace.shared.open(try write(facts: facts, report: report, in: folder)) else { throw CocoaError(.fileReadUnknown) }
+    }
+    /// The script that a terminal then runs.
+    func write(facts: String, report: String? = nil, in folder: URL) throws -> URL {
         let d = folder.appendingPathComponent("ask"); try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let f = d.appendingPathComponent("facts.json"), s = d.appendingPathComponent("Ask \(name).command")
         try facts.write(to: f, atomically: true, encoding: .utf8)
@@ -31,6 +35,6 @@ struct Agent: Identifiable, Equatable {
         let line = ([path] + before + [Self.prompt("facts.json, in this folder")]).map(Self.quote).joined(separator: " ")
         try "#!/bin/zsh -li\ncd \(Self.quote(d.path))\nclear\nexec \(line)\n".write(to: s, atomically: true, encoding: .utf8)
         for x in [f, s] { try FileManager.default.setAttributes([.posixPermissions: x == s ? 0o700 : 0o600], ofItemAtPath: x.path) }
-        NSWorkspace.shared.open(s)
+        return s
     }
 }

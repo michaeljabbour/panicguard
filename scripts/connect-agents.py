@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Connect the AI tools on this computer to TheGuard: its resource-only server in each one's settings, and a skill that says when to ask. Python 3.9+."""
 import argparse
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -214,30 +215,111 @@ def moved(name, text, binary):
     return new
 
 
-def answers(binary):
-    """Whether TheGuard itself answers the way a tool would ask it. Only this program is run, never a command from a settings file."""
-    ask = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "TheGuard check", "version": "1"}}},
-           {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+# Each one's own command, and where a Mac app or a Windows app of that name would be. A window's PATH is short, so the usual places are looked at too.
+COMMANDS = {"Claude Code": ("claude",), "Codex": ("codex",), "Amplifier": ("amplifier",), "Antigravity": ("agy", "antigravity"), "Gemini CLI": ("gemini",),
+            "Qwen Code": ("qwen",), "Cursor": ("cursor", "cursor-agent"), "Copilot CLI": ("copilot",), "OpenCode": ("opencode",)}
+APPS = {"Claude Code": "Claude", "Codex": "Codex", "Antigravity": "Antigravity", "Cursor": "Cursor", "OpenCode": "OpenCode"}
+PLACES = (".local/bin", "bin", ".npm-global/bin", ".bun/bin", ".cargo/bin", ".volta/bin", ".nodenv/shims", ".asdf/shims", ".claude/local", ".gemini/bin",
+          ".gemini/antigravity-cli/bin", ".opencode/bin", ".nvm/versions/node/*/bin", ".local/share/fnm/node-versions/*/installation/bin", "AppData/Roaming/npm")
+
+
+def found(name):
+    """Whether the tool itself is anywhere it is usually installed. Nothing is started."""
+    folders = [str(x) for p in PLACES for x in HOME.glob(p)] + ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", os.getenv("PATH", "")]
+    if any(shutil.which(c, path=os.pathsep.join(folders)) for c in COMMANDS[name]):
+        return True
+    app = APPS.get(name)
+    return bool(app) and any(x.exists() for x in (Path("/Applications") / (app + ".app"), HOME / "Applications" / (app + ".app"), HOME / "AppData/Local/Programs" / app))
+
+
+def records():
+    """TheGuard's own folder, where its server writes down which tool loaded its tools."""
+    own = os.getenv("THEGUARD_FOLDER", "")
+    if os.path.isabs(own):
+        return Path(own)
+    if sys.platform == "darwin":
+        return HOME / "Library/Application Support/TheGuard"
+    if os.name == "nt":
+        return Path(os.getenv("LOCALAPPDATA", HOME / "AppData/Local")) / "theguard"
+    return Path(os.getenv("XDG_STATE_HOME") or HOME / ".local/state") / "theguard"
+
+
+def seen(name, binary):
+    """When this tool last loaded the tools of this copy of TheGuard, in words, or None. A settings file alone is no proof."""
     try:
-        run = subprocess.run([binary, "--mcp-resources"], input="".join(json.dumps(x) + "\n" for x in ask).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        tools = [json.loads(x) for x in run.stdout.decode().splitlines() if x.strip()][-1]["result"]["tools"]
-        if {"claim", "renew", "release"} <= {t["name"] for t in tools}:
-            return "TheGuard answers, with all its tools."
-        return "TheGuard answers, but sharing is off, so agents get no tools." if not tools else "TheGuard answers, but some of its tools are missing."
-    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.SubprocessError):
-        return "TheGuard didn\u2019t answer. Install it again, then check again."
+        with (records() / "seen" / (name + ".json")).open("rb") as src:
+            note = json.loads(src.read(4096))
+        at = datetime.fromtimestamp(note["at"])
+        if os.path.realpath(note["program"]) != os.path.realpath(binary) or at > datetime.now() + timedelta(minutes=5):
+            return None
+        return ("today" if at.date() == datetime.now().date() else f"{at.day} {at:%b}") + f" at {at:%H:%M}"
+    except (OSError, ValueError, LookupError, TypeError, OverflowError):
+        return None
+
+
+def forget(name):
+    """What was seen belongs to a connection that is gone."""
+    try:
+        (records() / "seen" / (name + ".json")).unlink()
+    except OSError:
+        pass
+
+
+def turned_off_somewhere(name, text):
+    """Claude Code can turn a server off for one project only."""
+    if name != "Claude Code":
+        return False
+    projects = json.loads(text).get("projects")
+    return isinstance(projects, dict) and any(isinstance(p, dict) and isinstance(p.get("disabledMcpServers"), list) and "theguard" in p["disabledMcpServers"] for p in projects.values())
+
+
+def answers(binary):
+    """(whether TheGuard works, and that in words). Asks its server the way a tool would, and then the running app, without making a claim.
+    Only this program is run, never a command from a settings file."""
+    def run(argument, given=b""):
+        return subprocess.run([binary, argument], input=given, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    ask = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "TheGuard check", "version": "1"}}},
+           {"jsonrpc": "2.0", "method": "notifications/initialized"}, {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    off = "Sharing is off, so agents can\u2019t take turns. Turn it on in Settings, then check again."
+    try:
+        replies = [json.loads(x) for x in run("--mcp-resources", "".join(json.dumps(x) + "\n" for x in ask).encode()).stdout.decode().splitlines() if x.strip()]
+        tools = next(x for x in replies if x.get("id") == 2)["result"]["tools"]
+        if not tools:
+            return False, off
+        if not {"claim", "renew", "release"} <= {t["name"] for t in tools}:
+            return False, "Some of TheGuard\u2019s tools are missing. Install it again, then check again."
+        turns = run("--turns")
+        if turns.returncode == 0:
+            return True, "TheGuard is running and answered a test request."
+        status = json.loads(turns.stdout.decode()).get("status")
+        if status == "off":
+            return False, off
+        if status == "not_running":
+            return False, "TheGuard isn\u2019t running, so agents can\u2019t take turns. Open it, then check again."
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, StopIteration, subprocess.SubprocessError):
+        pass
+    return False, "TheGuard didn\u2019t answer a test request. Quit and reopen it, or install it again, then check again."
+
+
+WAITS = "Set up, but can\u2019t take turns until that is put right"
+ORDER = (WAITS, "Repaired", "Connected", "Set up, but not seen connecting yet", "Set up, but the app wasn\u2019t found", "Not connected", "Turned off in the app", "Turned off for some projects",
+         "Set up by hand, so left alone", "Your own skill was kept", "The skill can\u2019t be written", "Settings can\u2019t be read or changed")
 
 
 def repair(binary):
-    """Looks at every tool, and puts right what TheGuard wrote. A tool that isn't connected, was turned off or was set up by hand stays so."""
-    result = {}
+    """(whether all is well, and what was found). Looks at every tool, and puts right what TheGuard wrote. A tool that isn't connected, was turned off or was set up by hand stays so.
+    Says "Connected" only of a tool that TheGuard's server has seen, with the time."""
+    well, server = answers(binary)
+    result, folders = {}, []
+
+    def say(what, name):
+        result.setdefault(what, []).append(name)
     for name, path in FILES.items():
         try:
             if path.is_symlink() or not path.is_absolute() or name == "Antigravity" and (path.parent.is_symlink() or path.parent.parent.is_symlink()):
                 raise ValueError("linked")
             if absent(name, path):
-                result.setdefault("Not connected", []).append(name)
+                say("Not connected", name)
                 continue
             if not path.is_file():
                 continue
@@ -250,32 +332,41 @@ def repair(binary):
                 new = moved(name, text, binary)
                 if new is not None and new != text:
                     replace(path, old, new)
+                    forget(name)
                     fixed, status = True, "Registered"
             if status != "Registered":
-                known = {"Ready": "Not connected", "Disabled": "Turned off in the app"}
-                result.setdefault(known.get(status, "Set up by hand, so left alone"), []).append(name)
+                say({"Ready": "Not connected", "Disabled": "Turned off in the app"}.get(status, "Set up by hand, so left alone"), name)
                 continue
+            if turned_off_somewhere(name, text):
+                say("Turned off for some projects", name)
         except (ValueError, LookupError, AttributeError, TypeError, OSError, RecursionError):
-            result.setdefault("Settings can\u2019t be read or changed", []).append(name)
+            say("Settings can\u2019t be read or changed", name)
             continue
         try:
             before = skill(name, binary)
             after = skill(name, binary, "add")
-            # Tools share a folder, so the first one's repair is the others' too.
-            fixed = fixed or before != after or SKILLS.get(name) in result.get("folders", [])
-            if before != after:
-                result.setdefault("folders", []).append(SKILLS[name])
-            if after == "Custom":
-                result.setdefault("Your own skill was kept", []).append(name)
         except (OSError, ValueError):
-            result.setdefault("The skill can\u2019t be written", []).append(name)
-        result.setdefault("Repaired" if fixed else "Working", []).append(name)
-    result.pop("folders", None)
-    order = ["Repaired", "Working", "Not connected", "Turned off in the app", "Set up by hand, so left alone", "Your own skill was kept", "The skill can\u2019t be written", "Settings can\u2019t be read or changed"]
-    lines = [k + ": " + ", ".join(result[k]) + "." for k in order if k in result] or ["No supported tool was found. Open one once, then check again."]
-    if "Repaired" in result:
-        lines.append("Reopen sessions that are already open, and allow the tools if they ask.")
-    return "\n".join(lines + [answers(binary)])
+            say("The skill can\u2019t be written", name)
+            continue
+        # Tools share a folder, so the first one's repair is the others' too.
+        fixed = fixed or before != after or SKILLS.get(name) in folders
+        if before != after:
+            folders.append(SKILLS[name])
+        if after == "Custom":
+            say("Your own skill was kept", name)
+        at = seen(name, binary)
+        if not well:
+            say(WAITS, name)
+        elif fixed:
+            say("Repaired", name)
+        elif at:
+            say("Connected", f"{name} (last {at})")
+        else:
+            say("Set up, but not seen connecting yet" if found(name) else "Set up, but the app wasn\u2019t found", name)
+    lines = [server] + ([k + ": " + ", ".join(result[k]) + "." for k in ORDER if k in result] or ["No supported tool was found. Open one once, then check again."])
+    if "Repaired" in result or "Set up, but not seen connecting yet" in result:
+        lines.append("Reopen those tools, allow TheGuard if they ask, and check again: a tool counts as connected once it has loaded TheGuard\u2019s tools.")
+    return well and not any("can\u2019t" in k for k in result), "\n".join(lines)
 
 
 def replace(path, old, new):
@@ -430,7 +521,7 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true", help="write changes instead of previewing")
     parser.add_argument("--remove", action="store_true", help="remove only matching entries")
     parser.add_argument("--inventory", action="store_true", help="read-only TheGuard profile summary in JSON")
-    parser.add_argument("--repair", action="store_true", help="check every connection, put right what TheGuard wrote, and ask its server for its tools")
+    parser.add_argument("--repair", action="store_true", help="check every connection, put right what TheGuard wrote, and ask TheGuard itself. Exits with 1 if something needs you")
     parser.add_argument("--rule", action="store_true", help="also install the Antigravity global coordination rule")
     parser.add_argument("--client", choices=tuple(FILES), help="limit the operation to one client")
     options = parser.parse_args()
@@ -443,8 +534,9 @@ if __name__ == "__main__":
         parser.error("Install TheGuard first or provide --binary")
     binary = str(options.binary.absolute())
     if options.repair:
-        print(repair(binary))
-        sys.exit(0)
+        well, words = repair(binary)
+        print(words)
+        sys.exit(0 if well else 1)
     for name, path in FILES.items():
         if options.client and options.client != name:
             continue
@@ -475,6 +567,8 @@ if __name__ == "__main__":
                 row = {"name": name, **inventory(name, text, binary)}
                 if row["status"] == "Registered":
                     row["managed"] = modify(name, text, binary, True)[0] != text
+                    at = seen(name, binary)
+                    row["proof"] = "Last connected " + at if at else "Not seen connecting yet" if found(name) else "App not found"
                 try:
                     known = skill(name, binary)
                 except (ValueError, OSError):
@@ -501,6 +595,7 @@ if __name__ == "__main__":
                     status = "Registered" if connected or inventory(name, new, binary)["status"] == "Registered" else "Existing entry kept"
             elif options.apply:
                 replace(path, old, new)
+                forget(name)
                 status = "Registered" if connected else "Removed"
             else:
                 status = "Ready to register" if connected else "Ready to remove"

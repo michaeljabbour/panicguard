@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import shlex
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -100,6 +101,24 @@ def inventory(path, source):
     return row
 
 
+def records(source, collector):
+    """Whether a handler does its work: the same command, given one invented event in a home of its own."""
+    with tempfile.TemporaryDirectory(prefix="theguard-hook-") as home:
+        event = {"hook_event_name": "SessionStart", "session_id": "theguard-check", "cwd": home}
+        try:
+            run = subprocess.run([sys.executable, "-I", "-B", str(collector), source], input=json.dumps(event).encode(), env={**os.environ, "HOME": home, "USERPROFILE": home},
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return run.returncode == 0 and (Path(home) / ".theguard-health/health.json").is_file()
+
+
+def elsewhere(text, source, collector):
+    """Whether a handler belongs to another copy of TheGuard, which this one can't answer for."""
+    commands = [str(h.get("command", "")) for groups in json.loads(text).get("hooks", {}).values() for g in groups for h in g.get("hooks", [])]
+    return any("health.py" in c and str(collector) not in "".join(shlex.split(c)) for c in commands)
+
+
 def configure(path, source, remove=False, repair=False):
     old = profile(path)
     text = old.decode() if old is not None else "{}"
@@ -146,9 +165,10 @@ if __name__ == "__main__":
                 rows.append(inventory(folder / target, name))
                 continue
             if opts.repair:
-                before = profile(folder / target)
+                before, collector = profile(folder / target), Path(__file__).resolve().with_name("health.py")
                 if configure(folder / target, name, repair=True) is not False:
-                    print(name + (" working" if profile(folder / target) == before else " repaired"))
+                    after = profile(folder / target)
+                    print(name + (" elsewhere" if elsewhere(after.decode(), name, collector) else " broken" if not records(name, collector) else " tested" if after == before else " repaired"))
                 continue
             configure(folder / target, name, opts.remove)
             print(name)

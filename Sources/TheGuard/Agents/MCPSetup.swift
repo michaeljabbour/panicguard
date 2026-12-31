@@ -74,7 +74,8 @@ import SwiftUI
             let output = pipe.fileHandleForReading.readDataToEndOfFile()
             task.waitUntilExit()
             if task.terminationStatus == 11 { continue }
-            guard task.terminationStatus == 0 else { return "Setup failed. Check the installation and retry." }
+            // A check ends with 1 when something needs the person, and says what.
+            guard task.terminationStatus == 0 || action == .repair && task.terminationStatus == 1 && !output.isEmpty else { return "Setup failed. Check the installation and retry." }
             let lines = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             return lines.isEmpty ? "No supported profiles found. Set up a client first, then refresh." : lines
         }

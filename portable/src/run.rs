@@ -26,7 +26,7 @@ pub fn cli(a: &[String]) -> Option<i32> {
     for v in ["renew", "release"] { if has(&format!("--{v}")) {
         let Some(id) = after(&format!("--{v}")).and_then(|i| i.parse::<u32>().ok()) else { eprintln!("Say which claim: --{v} <number>"); return Some(2) }; return show(&turn(&json!({"call": v, "claim": id, "outcome": after("--outcome")})), &["go", "wait", "released"])
     } }
-    if has("--turns") { let r = turn(&json!({"call": "status"})); println!("{r:#}"); return Some(!r["turns"].is_array() as i32) } None
+    if has("--turns") { let mut r = turn(&json!({"call": "status"})); if r["turns"].is_array() && !crate::keep::settings().agents_share { r = json!({"answer": "none", "status": "off", "message": crate::OFF}) } println!("{r:#}"); return Some(!r["turns"].is_array() as i32) } None
 }
 fn asked<'a>(mb: u64, after: impl Fn(&str) -> Option<&'a str>, preview: bool) -> (Value, usize) {
     let list = |f: &str| after(f).map(|s| s.split(',').map(str::trim).filter(|x| !x.is_empty()).collect::<Vec<_>>()); let whole = |f: &str| after(f).and_then(|s| s.parse::<f64>().ok()).filter(|x| x.is_finite() && *x > 0.0);

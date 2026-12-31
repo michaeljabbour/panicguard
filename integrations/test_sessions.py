@@ -56,7 +56,7 @@ class SessionSetupTests(unittest.TestCase):
             self.assertFalse(codex.exists())
             subprocess.check_output(run + ["--client", "Claude"], env=env)
             good = claude.read_text()
-            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude working\n")
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude tested\n")
             self.assertEqual(claude.read_text(), good)
             here = str(script.resolve().with_name("health.py"))
             self.assertIn(here, good)
@@ -64,6 +64,23 @@ class SessionSetupTests(unittest.TestCase):
             self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude repaired\n")
             self.assertEqual(json.loads(claude.read_text()), json.loads(good))
             self.assertIn(mine, json.loads(claude.read_text())["hooks"]["Stop"])
+            self.assertFalse((home / ".theguard-health").exists(), "the test event stays out of the person's records")
+            # Another copy that is there but does nothing, and a handler of our own that does nothing.
+            other = home / "Other/health.py"
+            other.parent.mkdir()
+            other.write_text("raise SystemExit(1)")
+            claude.write_text(good.replace(here, str(other)))
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude elsewhere\n")
+            copy = home / "Copy"
+            copy.mkdir()
+            (copy / script.name).write_bytes(script.read_bytes())
+            whole = Path(here).read_text()
+            (copy / "health.py").write_text(whole)
+            broken = [sys.executable, "-I", "-B", str(copy / script.name)]
+            claude.write_text("{}")
+            subprocess.check_output(broken + ["--client", "Claude"], env=env)
+            (copy / "health.py").write_text(whole.replace("def decode(", "def decode(*a): raise SystemExit(1)\ndef unused("))
+            self.assertEqual(subprocess.check_output(broken + ["--repair"], env=env, text=True), "Claude broken\n")
 
     def test_isolated_install_and_events(self):
         with tempfile.TemporaryDirectory() as d:

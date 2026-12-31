@@ -18,19 +18,27 @@ import SwiftUI
     /// Only hooks that TheGuard wrote. Nobody who left them out gets them.
     func repair() {
         repairs = ""
-        guard !busy, Self.available, let script = Bundle.main.url(forResource: "setup_sessions", withExtension: "py") else { return }
+        guard Self.available else { return }
+        guard !busy, let script = Bundle.main.url(forResource: "setup_sessions", withExtension: "py") else { repairs = Self.repairs("Setup busy"); return }
         busy = true
         Task {
             let out = await Task.detached(priority: .utility) { Self.execute(script, ["--repair"]) }.value
-            let lines = out.split(separator: "\n").map(String.init)
-            func named(_ end: String) -> [String] { lines.filter { $0.hasSuffix(end) }.map { String($0.dropLast(end.count)) }.map { $0 == "Claude" ? "Claude Code" : $0 } }
-            let (fixed, fine, odd) = (named(" repaired"), named(" working"), named(" skipped"))
-            repairs = [fixed.isEmpty ? "" : "Session activity repaired: \(fixed.joined(separator: ", ")). Reload it and review the hooks if asked.",
-                       fine.isEmpty ? "" : "Session activity working: \(fine.joined(separator: ", ")).",
-                       odd.isEmpty ? "" : "Session activity couldn\u{2019}t be checked: \(odd.joined(separator: ", "))."].filter { !$0.isEmpty }.joined(separator: "\n")
+            repairs = Self.repairs(out)
             busy = false
             inspect()
         }
+    }
+    /// What the check printed, in the person's words. Nothing printed means that nobody uses the hooks; a line it doesn't know is never taken for good news.
+    nonisolated static func repairs(_ out: String) -> String {
+        let says = [(" repaired", "Session activity repaired: %@. Reload it and review the hooks if asked."), (" tested", "Session activity hooks tested: %@."),
+                    (" elsewhere", "Session activity goes to another copy of TheGuard: %@."), (" broken", "Session activity can\u{2019}t be recorded: %@. Install TheGuard again, then check again."),
+                    (" skipped", "Session activity couldn\u{2019}t be checked: %@.")]
+        let lines = out.split(separator: "\n").map(String.init)
+        guard lines.allSatisfy({ l in says.contains { l.hasSuffix($0.0) } }) else { return "Session activity wasn\u{2019}t checked. It needs Python 3.9 or later. Try again in a moment." }
+        return says.compactMap { end, words in
+            let names = lines.filter { $0.hasSuffix(end) }.map { String($0.dropLast(end.count)) }.map { $0 == "Claude" ? "Claude Code" : $0 }
+            return names.isEmpty ? nil : words.replacingOccurrences(of: "%@", with: names.joined(separator: ", "))
+        }.joined(separator: "\n")
     }
     func apply(_ enable: Bool, client: String? = nil) { run(enable, client: client) }
     private func run(_ enable: Bool?, client: String? = nil) {
