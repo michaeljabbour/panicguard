@@ -52,6 +52,28 @@ def check_docs():
                     require(target.is_relative_to(ROOT) and target.exists(), f"{file.name} has a broken link to {href}")
 
 
+def check_promises(changes=None, promises=None, root=ROOT):
+    """Every line of the newest release notes names tests that exist. What a test can't show is listed, to be tried by hand before publishing."""
+    changes = (root / "CHANGELOG.md").read_text(encoding="utf-8") if changes is None else changes
+    promises = json.loads((root / "scripts/promises.json").read_text(encoding="utf-8")) if promises is None else promises
+    version, body = re.search(r"(?ms)^## ([0-9.]+)[^\n]*\n(.*?)(?=^## |\Z)", changes).groups()
+    notes, kept = re.findall(r"(?m)^- (.+)", body), promises.get(version, [])
+    require(notes, f"{version} has no notes")
+    for note in notes:
+        require(sum(note.startswith(p["note"]) for p in kept) == 1, f"No test is named in scripts/promises.json for: {note[:80]}")
+    for p in kept:
+        require(any(n.startswith(p["note"]) for n in notes), f"scripts/promises.json has a note that {version} doesn't: {p['note']}")
+        require(p["tests"], f"No test for: {p['note']}")
+        for test in p["tests"]:
+            file, name = test.split(": ", 1)
+            require(re.match(r"Tests/|portable/(src|tests)/|integrations/test_|Sources/TheGuard/Checks/|scripts/check-clients\.py$", file), f"{file} holds no tests")
+            text = (root / file).read_text(encoding="utf-8") if (root / file).is_file() else ""
+            found = re.search(r"(?:func|fn|def) " + name + r"\(", text) if re.fullmatch(r"\w+", name) else name in "".join(x for x in text.splitlines(True) if re.search(r"\b(say|check)\(", x))
+            require(found, f"{file} has no test called {name}")
+        if p.get("by_hand"):
+            print(f"No test shows this in {version}: {p['note'].strip('*')}. {p['by_hand']}")
+
+
 class Page(HTMLParser):
     def __init__(self):
         super().__init__()
@@ -98,4 +120,5 @@ if __name__ == "__main__":
         print("focused=" + str(focused(sys.argv[1])).lower())
     else:
         check_docs()
+        check_promises()
         check_site()

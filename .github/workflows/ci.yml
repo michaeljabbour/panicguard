@@ -42,6 +42,7 @@ jobs:
         run: |
           dist/TheGuard.app/Contents/MacOS/TheGuard --check-menu
           dist/TheGuard.app/Contents/MacOS/TheGuard --check-console
+          dist/TheGuard.app/Contents/MacOS/TheGuard --check-agents
       - name: Draw every screen
         timeout-minutes: 8
         run: |

@@ -12,6 +12,8 @@ git tag v0.6.4 && git push origin v0.6.4
 
 People hear about it when you press Publish, not before: the app only sees published releases.
 
+Every line of the release notes names its tests in `scripts/promises.json`, or CI fails. `python3 scripts/check-content.py` prints what no test can show. Try each of those in the finished app before you press Publish, and take out or reword what doesn't work.
+
 Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages and unsigned Windows files out of the public release.
 
 ## Before the first one

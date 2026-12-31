@@ -163,7 +163,7 @@ import TheGuardCore
 
         await open(.turns); _ = await press("Show all 6"); let list = all().map(\.0); say("turns: every decision is listed with its time", w.agents.decisions.allSatisfy { d in list.contains { $0.contains(d.text) && $0.contains(AgentTurns.time(d.date, true)) } })
 
-        await open(.table); let table = all().map(\.0); say("table: every seat is read out", table.contains { $0.contains("Gemini, Bids 30 for 26 GB, 71 points left") } && table.contains { $0.contains("Codex, Running tests in the simulator, 92 points left") })
+        await open(.table); let table = all().map(\.0); say("table: the instructions can be copied while agents bid", table.contains { $0.hasPrefix("Copy instructions") }); say("table: every seat is read out", table.contains { $0.contains("Gemini, Bids 30 for 26 GB, 71 points left") } && table.contains { $0.contains("Codex, Running tests in the simulator, 92 points left") })
         say("table: what is up for bids is said", table.contains { $0.contains("21 GB up for bids") }); say("table: who is next is said with its number", table.contains { $0.contains("1, Gemini, 45, ") })
         did = []; say("table: a press says why", await press("Gemini, Bids") && all().contains { $0.0.contains("21 GB is free now. It starts in about 4 minutes") }); _ = await press("Put it first"); say("table: and the choices reach the engine \(did)", did == ["first Gemini"])
         w.agents.turns[3].state = .running; w.agents.turns[3].paid = 16; await wait(0.5); say("table: a win is said at its seat", all().contains { $0.0.contains("Gemini, Won, and paid 16") }); await wait(6.5); say("table: and then it is just working", all().contains { $0.0.contains("Gemini, Training a small model") }); w.agents = sample()

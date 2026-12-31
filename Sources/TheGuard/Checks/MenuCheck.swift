@@ -31,6 +31,7 @@ import TheGuardCore
         // What VoiceOver is told, asked the way VoiceOver asks.
         _ = actions(win); await rest(); let heard = actions(win)
         for (n, l) in [("Music, ", m.offer(.app("Music"))), ("CPU", m.offer(.reading(.cpu))), ("Camera", m.offer(.sense(.camera)))] { let want = l.filter(\.on).map(\.title), got = heard.first { $0.0.hasPrefix(n) }?.1 ?? []; say("VoiceOver: \(n.prefix { $0 != "," }) has everything on right-click, in order", got.filter(want.contains) == want) }
+        say("The menu shows which version this is", labels(win).contains("TheGuard version " + Watch.version))
         m.click(.feedback)
         await soon("Report sits beside the open menu") { app.menuIsOpen && app.reportFrame.map { !$0.intersects(win.frame) } == true }
         w.feedback.close()
@@ -48,6 +49,16 @@ import TheGuardCore
         said.forEach { tell($0.0, $0.1) }; return true
     }
     /// The menu hangs from the menu bar, where asking from outside doesn't find it, so this asks its window.
+    /// Everything that is read out by its label.
+    private static func labels(_ win: NSWindow) -> [String] {
+        var out: [String] = []
+        func walk(_ e: Any, _ d: Int) {
+            guard d < 25, let o = e as? NSObject else { return }; func ask(_ s: String) -> Any? { o.responds(to: Selector((s))) ? o.perform(Selector((s)))?.takeUnretainedValue() : nil }
+            if let l = ask("accessibilityLabel") as? String { out.append(l) }
+            for c in ask("accessibilityChildren") as? [Any] ?? [] { walk(c, d + 1) }
+        }
+        if let v = win.contentView { walk(v, 0) }; return out
+    }
     private static func actions(_ win: NSWindow) -> [(String, [String])] {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(getpid()), "AXEnhancedUserInterface" as CFString, kCFBooleanTrue); var out: [(String, [String])] = []
         func ask(_ o: NSObject, _ s: String) -> Any? { o.responds(to: Selector((s))) ? o.perform(Selector((s)))?.takeUnretainedValue() : nil }        // SwiftUI's own elements answer without saying they can

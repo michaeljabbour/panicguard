@@ -2,7 +2,8 @@ import runpy
 import unittest
 from pathlib import Path
 
-content_only = runpy.run_path(str(Path(__file__).with_name("check-content.py")))["content_only"]
+module = runpy.run_path(str(Path(__file__).with_name("check-content.py")))
+content_only, check_promises = module["content_only"], module["check_promises"]
 
 
 class ScopeTests(unittest.TestCase):
@@ -17,6 +18,23 @@ class ScopeTests(unittest.TestCase):
                      b"docs/README.md\0" * 400 + b"Tests/a.swift\0"]:
             with self.subTest(diff=diff):
                 self.assertFalse(content_only(diff))
+
+
+class PromiseTests(unittest.TestCase):
+    """A release note without a test behind it stops the build."""
+    CHANGES = "# Changes\n\n## 9.0, today\n\n- It flies.\n- It lands\n\n## 8.0\n\n- Old and untested.\n"
+    REAL = "scripts/check-clients.py: nobody is called connected before it was"
+
+    def kept(self, *tests, more=()):
+        return {"9.0": [{"note": "It flies", "tests": list(tests)}, {"note": "It lands", "tests": [self.REAL]}, *more]}
+
+    def test_only_a_note_with_a_real_test_passes(self):
+        check_promises(self.CHANGES, self.kept(self.REAL))
+        check_promises(self.CHANGES, self.kept("integrations/test_registration.py: test_every_state_at_once"))
+        for wrong in ({}, self.kept(), self.kept("integrations/test_registration.py: test_that_is_gone"), self.kept("docs/AGENTS.md: works"), self.kept("scripts/check-clients.py: it flies"),
+                      self.kept("Tests/Gone.swift: testIt"), self.kept(self.REAL, more=[{"note": "It swims", "tests": [self.REAL]}]), {"9.0": self.kept(self.REAL)["9.0"][:1]}):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                check_promises(self.CHANGES, wrong)
 
 
 if __name__ == "__main__":
