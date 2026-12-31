@@ -3,6 +3,8 @@
 #
 #   VERSION=0.6.1 SIGN_IDENTITY="Developer ID Application: Name (TEAM)" \
 #   NOTARY_KEY_PATH=AuthKey.p8 NOTARY_KEY_ID=... NOTARY_ISSUER_ID=... ./scripts/release-mac.sh
+#
+# BUILT=yes signs the app that is already in dist, so that GitHub can build it before the keys are there.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 stop() { echo "Not released: $*" >&2; exit 1; }
@@ -30,7 +32,11 @@ notarise() {
 }
 
 # One app for Apple silicon and Intel.
-VERSION="$VERSION" SIGN_IDENTITY="$SIGN_IDENTITY" SWIFT_FLAGS="--arch arm64 --arch x86_64" SIGN_FLAGS="--timestamp" ./scripts/build-app.sh
+if [ "${BUILT:-}" != yes ]; then VERSION="$VERSION" SWIFT_FLAGS="--arch arm64 --arch x86_64" ./scripts/build-app.sh; fi
+[ -d "$APP" ] || stop "there's no app in dist."
+says="$(plutil -extract CFBundleShortVersionString raw -o - "$APP/Contents/Info.plist")"
+[ "$says" = "$VERSION" ] || stop "the app says it's $says, not $VERSION."
+codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP"
 for a in arm64 x86_64; do lipo "$APP/Contents/MacOS/TheGuard" -verify_arch "$a" || stop "the $a half is missing."; done
 codesign --verify --strict --verbose=2 "$APP"
 

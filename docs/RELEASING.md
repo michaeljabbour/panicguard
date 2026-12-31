@@ -1,8 +1,6 @@
 # Releasing
 
-Push a tag. Everything is tested and built, and a **draft** release waits for you to look it over. If any part fails, there is no draft.
-
-The keys below are optional. Without the Mac's, make that download on your own Mac and add it to the draft. Without Azure's, the Windows download has "unsigned" in its name, and the homepage keeps it off the download list.
+Push a tag. Everything is tested, then GitHub waits for your yes. It signs the Mac app, has Apple check it, and leaves a **draft** release for you to look over. If any part fails, there is no draft.
 
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
@@ -10,11 +8,15 @@ The keys below are optional. Without the Mac's, make that download on your own M
 git tag v0.6.4 && git push origin v0.6.4
 ```
 
+GitHub emails you when the tests pass. Open the run, choose **Review deployments**, tick `release` and approve. Signing takes a few minutes more. Then download the Mac app from the draft and try it: those are the exact bytes people will get.
+
+If something is wrong with it, delete the draft and the tag, fix it on `main` and tag again.
+
 People hear about it when you press Publish, not before: the app only sees published releases.
 
 Every line of the release notes names its tests in `scripts/promises.json`, or CI fails. `python3 scripts/check-content.py` prints what no test can show. Try each of those in the finished app before you press Publish, and take out or reword what doesn't work.
 
-Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages and unsigned Windows files out of the public release.
+Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages out of the public release. An unsigned Windows build stays with the run and never reaches the draft.
 
 ## Before the first one
 
@@ -24,14 +26,40 @@ Before publishing, move completed preview items into the shipped section in [the
 
 ## Set up once
 
-In the repository's settings, make an environment called `release`. Allow only tags that start with `v`, and add yourself as a reviewer so nothing is signed without a yes. Then add these to it.
+The keys live in a GitHub environment called `release`. Only jobs that you approve can read them, and nobody can read them back, you included.
+
+**1. Lock the environment first.** A key added before this could be used without asking. In [Settings → Environments](https://github.com/michaeljabbour/theguard/settings/environments), open `release`, or make it, then:
+
+- Tick **Required reviewers**, add yourself and save. Leave **Prevent self-review** off, because you push the tags too.
+- Untick **Allow administrators to bypass configured protection rules** and save.
+- Under **Deployment branches and tags**, choose **Selected branches and tags**. Add a rule for the tag `v*` and one for the branch `main`, which trials use.
+
+A release stops at once if the reviewer or the branch limit is missing.
+
+**2. Export the certificate.** In Keychain Access, choose **login**, then **My Certificates**. Right-click **Developer ID Application**, choose **Export**, and save it as `theguard.p12` in Downloads with a new password.
+
+**3. Make a key for Apple's check.** In App Store Connect, open [Users and Access → Integrations](https://appstoreconnect.apple.com/access/integrations/api), then **Team Keys**. Add one called `theguard GitHub` with the **Developer** role. Download its `.p8` file, which Apple offers only once. The page also shows the Key ID and, above the list, the Issuer ID.
+
+**4. Put them in GitHub.** In Terminal, one line at a time. Those without a file ask for the value and don't show it:
+
+```sh
+base64 -i ~/Downloads/theguard.p12 | gh secret set MAC_CERTIFICATE_P12 --env release --repo michaeljabbour/theguard
+gh secret set MAC_CERTIFICATE_PASSWORD --env release --repo michaeljabbour/theguard
+gh secret set NOTARY_KEY_P8 --env release --repo michaeljabbour/theguard < ~/Downloads/AuthKey_KEYID.p8   # your file's name
+gh secret set NOTARY_KEY_ID --env release --repo michaeljabbour/theguard
+gh secret set NOTARY_ISSUER_ID --env release --repo michaeljabbour/theguard
+```
+
+**5. Try them.** On the [Release workflow](https://github.com/michaeljabbour/theguard/actions/workflows/release.yml), choose **Run workflow** on `main` and approve it. It signs and notarises with the real keys, throws the result away and releases nothing. When it's green, delete both files from Downloads and empty the Trash.
+
+If a key leaks, revoke it in App Store Connect, or the certificate in your Apple Developer account, and set the new one the same way. Anything signed in to GitHub as you can also approve a run, so don't let an agent do that for you.
+
+### Windows
+
+These are optional. Without them the Windows program is built as a check, and the release has no Windows download. Add all of them at once: with only some, a release stops.
 
 | Secret | What it is |
 |---|---|
-| `MAC_CERTIFICATE_P12` | A Developer ID Application certificate with its private key, exported from Keychain Access, then `base64 -i cert.p12` |
-| `MAC_CERTIFICATE_PASSWORD` | The password you gave that export |
-| `NOTARY_KEY_P8` | An App Store Connect team key with the Developer role: the whole `.p8` file |
-| `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` | Shown beside that key |
 | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | An app registration that trusts this repository's `release` environment, with the Artifact Signing Certificate Profile Signer role. There is no password to store |
 
 | Variable | What it is |
@@ -39,17 +67,11 @@ In the repository's settings, make an environment called `release`. Allow only t
 | `SIGNING_ENDPOINT` | The Artifact Signing address for your region, such as `https://eus.codesigning.azure.net/` |
 | `SIGNING_ACCOUNT`, `SIGNING_PROFILE` | The names of the account and its public-trust certificate profile |
 
-The app registration's federated credential must name this repository and the `release` environment. Its issuer is `https://token.actions.githubusercontent.com`, its audience `api://AzureADTokenExchange` and its subject `repo:michaeljabbour@51451/theguard@1513183713:environment:release`. GitHub puts the owner's and the repository's numbers in the subject for [repositories made after July 15, 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens). Add all of the Azure values at once: with only some of them, a release stops.
-
-The Mac side needs an Apple Developer Program membership. The Windows side needs a paid Azure subscription and an identity check that takes a few days, so start that first.
+The app registration's federated credential must name this repository and the `release` environment. Its issuer is `https://token.actions.githubusercontent.com`, its audience `api://AzureADTokenExchange` and its subject `repo:michaeljabbour@51451/theguard@1513183713:environment:release`. GitHub puts the owner's and the repository's numbers in the subject for [repositories made after July 15, 2026](https://github.blog/changelog/2026-04-23-immutable-subject-claims-for-github-actions-oidc-tokens). This needs a paid Azure subscription and an identity check that takes a few days.
 
 ## On your own Mac
 
-`scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
-
-```sh
-gh release upload v0.6.4 dist/TheGuard-0.6.4.dmg
-```
+`scripts/release-mac.sh` makes the same Mac download without GitHub, if GitHub is ever down. It says what it needs. Releases don't use it by hand any more.
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
 
