@@ -224,8 +224,8 @@ From a terminal, use `--feedback "<text>" --kind problem` and `--feedback-status
 
 ## Who decides
 
-- **Looking is free.** For pausing, Settings offers three choices. *Never* refuses. *Ask me* answers `asked` and shows a card with who wants what, and why. *Yes, tell me* pauses at once and shows a note with Resume beside it.
-- An agent may pause an app the person hasn't used for ten minutes. In TheGuard's own first ten minutes it can't know that, so it asks. It may always pause its own work, and never another agent's.
+- **Looking is free.** For pausing, Settings offers three choices. *Never* refuses. *Ask me*, the default, answers `asked` and shows a card with who wants what, and why. *Yes, tell me* pauses at once and shows a note with Resume beside it.
+- An agent may pause an app the person hasn't used for ten minutes. In TheGuard's own first ten minutes it can't know that, so it asks whatever you chose. It may always pause its own work, and never another agent's.
 - If the person resumes an app, that agent can't pause it again for ten minutes. An agent can resume only what it paused itself, never what an emergency paused.
 - The name on the card is worked out from the running program, not taken from the agent. An app outside the usual folders is shown with where it is, because anyone can name a folder.
 - A yes covers only the exact processes on the card. If they've closed or changed, nothing happens. A no is respected for ten minutes.

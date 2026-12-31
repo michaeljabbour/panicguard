@@ -203,6 +203,29 @@ struct ConsoleAsk: View {
     }
 }
 
+/// One click from a crash to an agent that has the question, the report and what this Mac was doing.
+struct Investigate: View {
+    let watch: Watch, topic: String
+    var about: String?, report: String?, prominent = false, short = false
+    @AppStorage("agent") private var last = ""
+    @State private var copied = false
+    static func steps(_ s: String) -> String { s + " Find the most likely cause and say how sure you are. Look at what this Mac can tell you, such as the app's version, how it was started and whether earlier reports are alike. Then say what I should do next." }
+    static func start(_ i: LaunchIssue) -> String { steps("Investigate why '\(Words.clean(i.app, 60))' \(i.repeated ? "keeps failing" : "failed") to start. TheGuard noticed: \(i.detail)" + (i.file == nil ? "" : " The crash report is in 'reportFile'.")) }
+    var body: some View {
+        let all = watch.demo ? [Agent(name: "Claude Code", command: "claude", path: "", before: [])] : Agent.installed()
+        if let first = all.first(where: { $0.name == last }) ?? all.first {
+            Button(short ? "Investigate" : "Investigate with \(first.name)") { go(first) }.buttonStyle(PillButton(prominent: prominent)).fixedSize().accessibilityIdentifier("console.investigate")
+                .help("Opens \(first.name) in your terminal with the crash report and what TheGuard recorded. They leave your Mac if it uses an online model. Right-click to use another agent.")
+                .contextMenu { ForEach(all) { a in Button("Investigate with \(a.name)") { go(a) } } }
+                .accessibilityActions { ForEach(all.filter { $0 != first }) { a in Button("Investigate with \(a.name)") { go(a) } } }
+        } else {
+            Button(copied ? "Copied" : "Copy for an agent") { copyText(topic + (report.map { "\nreportFile: " + $0 } ?? "")); Copied.show($copied) }.buttonStyle(PillButton(prominent: prominent)).fixedSize()
+                .help("Copies the question and where the report is, to paste into any agent.")
+        }
+    }
+    private func go(_ a: Agent) { watch.ask(a, topic, about: about, report: report) }
+}
+
 /// The same list on right-click and for VoiceOver.
 struct ConsoleActs: View {
     let acts: [ConsoleAct], run: (ConsoleAct) -> Void

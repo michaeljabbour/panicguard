@@ -166,7 +166,7 @@ struct ConnectionsView: View {
     static func description(_ sessions: [MCPConnection]) -> String {
         guard !sessions.isEmpty else { return "—" }
         let groups = Dictionary(grouping: sessions, by: \.scope)
-        return groups.keys.sorted().map { "\(groups[$0]!.count) × \($0)" }.joined(separator: " · ")
+        return groups.keys.sorted().map { "\(groups[$0]!.count)\u{A0}×\u{A0}\($0)" }.joined(separator: " · ")
     }
 }
 

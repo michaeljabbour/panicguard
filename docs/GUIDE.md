@@ -56,22 +56,21 @@ To stop this happening by itself, turn off Settings, Emergencies, Pause the bigg
 Open it from the menu, or right-click the icon.
 
 - **Now.** All of the memory as 256 lines, grouped by app, and how much is free. Beside it: who needs you, how full each context is, what is left of the subscription, and who uses the microphone, camera or screen. Click or drag along the time record to go back up to a week. Its Mic, Camera and Screen rows show when an app used each. Point at one to see which app. It shows context and sessions under processor, graphics and memory, with waits for approval in their own colour. Replay plays the whole period in ten seconds. Click an app to follow it through time.
-- **Computer.** See how much memory and disk space are free, the average processor load over the last minute and the battery charge when available. Possible slowdowns appear first. Expand **Other checks** for the rest. Switch between **Hardware** and **Containers** to inspect this Mac or see what’s running in Docker. [What it leaves alone](PRIVACY.md#this-computer).
+- **Computer.** See how much memory and disk space are free, the average processor load over the last minute and the battery charge when available. Possible slowdowns appear first. Expand **Other checks** for the rest. On Mac, switch between **Hardware**, **Disk use**, **Ports** and **Containers**. Windows and Linux show them on one page. On Mac, apps that failed to start are listed here too, and **Investigate** opens your agent with the crash report. [What it leaves alone](PRIVACY.md#this-computer).
 
 ![Computer with sample readings and checks on a Mac](pictures/computer-overview.png)
 
 - **Agents.**
   - **Sessions**: every session with its state and context, agents on the same files, subscription limits, and whether several sessions of one provider are failing together. [Session reporting](HEALTH.md) explains the thresholds and setup.
-  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, MCP servers running more than once, open ports, and what fills the disk. [How each is found](HEALTH.md#workload).
+  - **Workload**: which session started which programs, who is using the simulator or emulator and the graphics processor, and MCP servers running more than once. [How each is found](HEALTH.md#workload).
 
-    ![Workload with sample programs, ports and repeated MCP servers](pictures/agents-workload.png)
+    ![Workload with sample programs and repeated MCP servers](pictures/agents-workload.png)
 
-  - On Windows and Linux, **Issues** and **Rules** have their own pages.
 - **Bids.** Agents take turns with heavy work by bidding for memory, and here you can watch.
   - **Table**: the memory is in the middle, to scale, with the part that is up for bids and the part the house always keeps free. Each agent has a seat, chips for the points it has left this hour, and a string to the memory it holds. A bid in front of a seat says what it counts for now, with what waiting has added. Click an agent to see why it waits, put it first, ask it to use less, or hold it. The chips move only when somebody bids or wins, and not at all with less motion.
   - **Timeline**: the same turns by time: who claimed memory or a tool, and until when.
 - **History.** What happened in the last hour, day, three days or week: turns finished, time spent waiting for you, failures, and each slowdown with the session that changed most before it. **Crash reports** has the week's crashes in plain words, with the original text one click away. The week's line breaks on a day the whole computer went down, and only dips on a day an app crashed. Each such day says what happened, and clicking it shows its reports. If the Mac crashed more than once, it says whether it was the same problem.
-- **Settings.** Connect apps and usage sources in **AI tools**. On Mac, choose **AI agents → Edit rules** to review agent limits.
+- **Settings.** Connect apps and usage sources in **AI tools**. Choose **AI agents → Edit rules** to review agent limits.
 
 ![An earlier moment](pictures/timeline.png)
 

@@ -42,7 +42,10 @@ import SwiftUI
         b.highlight(true); markMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 6), in: b); b.highlight(false)
     }
     func markOffers() -> [PartAction] { Offers.mark(Self.watch, open: { [weak self] in self?.toggleMenu() }, settings: { [weak self] in self?.openSettings() }) }
-    func markMenu() -> NSMenu { ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    func markMenu() -> NSMenu {
+        let m = ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        let v = NSMenuItem(title: "TheGuard \(Watch.version)", action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(.separator()); m.addItem(v); return m
+    }
     /// Control-Option-Command-G. An alert comes first, because it is waiting. Otherwise it opens the menu.
     func hotKeyed() { if panel?.showing == true { panel?.focus() } else { toggleMenu() } }
     @objc func toggleMenu() {

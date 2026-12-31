@@ -31,8 +31,9 @@ impl Ui {
             let mut l: Vec<&Row> = seen.rows.iter().filter(|r| r.group == CHECKS).collect(); l.sort_by_key(|r| !r.matters); s.titled(ui, CHECKS, ""); if l.is_empty() { s.words(ui, "What can slow agents or stop them: power, limits, disk space, a proxy, the clock, changed provider addresses, Intel translation and more.", regular(12.5), c.quiet) } for r in l { s.row(ui, r) }
             s.rule(ui); let on = s.set.check_computer; let (q, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover()); ui.painter().text(q.left_center(), Align2::LEFT_CENTER, "Look by itself", finish::medium(13.0), c.ink); if s.toggle(ui, Rect::from_min_size(pos2(q.right() - 44.0, q.top()), vec2(44.0, 26.0)), q, on, "Look by itself") { let mut x = s.act.settings(); x.check_computer = !on; let d = s.act.set(x); s.say(d) }
             s.words(ui, "While a window of TheGuard is open. Nothing is saved or sent, and nothing that tells this computer from another is read.", regular(12.0), c.quiet);
-            s.rule(ui); s.containers(ui, &engines, known);
+            s.rule(ui); s.ports(ui); s.rule(ui); s.containers(ui, &engines, known);
         }, |s, ui| {
+            s.disk_use(ui); s.rule(ui);
             let mut g = ""; for r in seen.rows.iter().filter(|r| r.group != CHECKS) { if r.group != g { if !g.is_empty() { s.rule(ui) } s.titled(ui, &r.group, ""); g = &r.group } s.row(ui, r) }
         });
     }

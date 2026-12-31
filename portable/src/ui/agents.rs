@@ -13,14 +13,15 @@ const STEPS: [&str; 3] = ["write it down", "ask for less", "start nothing new"];
 
 impl Ui {
     pub fn agents_view(&mut self, ui: &mut Egui, r: Rect) {
-        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Workload", "Issues", "Rules"]; let sub = self.agents.sub;
+        let p = ui.painter().clone(); let a = self.v.agents.clone(); let sub = self.agents.sub;
         let (title, note) = match sub {
             Sub::Health => (match crate::insight::needs(&self.feed.live).len() { 0 => "Agent sessions".into(), n => crate::insight::waiting(n) }, "What each session last reported, and what is left of the subscription.".into()),
             Sub::Work => ("What agents are running".into(), "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you.".into()),
             Sub::Signals => (if a.signals.is_empty() { "Nothing to look at".into() } else { finish::count(a.signals.len(), "thing to look at", "things to look at") }, "TheGuard measured these itself. What an agent says never changes the result.".into()),
             Sub::Rules => ("What counts as trouble".into(), "Pick a limit and move it. TheGuard tries the change on your last seven days before using it.".to_string()) };
         self.heading(&p, r.min, &title, &note);
-        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Health, Sub::Work, Sub::Signals, Sub::Rules][i] }
+        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &[("Sessions", None), ("Workload", None)], match sub { Sub::Work => Some(1), Sub::Rules => None, _ => Some(0) }) { self.agents.sub = [Sub::Health, Sub::Work][i] }
+        if matches!(sub, Sub::Signals | Sub::Rules) { let b = self.sized(ui, pos2(r.right() - 220.0, r.top() + 52.0), true, 30.0, "Back to sessions", Look::Plain); if b.clicked() { self.agents.sub = Sub::Health } }
         let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Health => self.sessions_view(ui, body, &a), Sub::Work => self.work_view(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
     }
     pub(super) fn turns(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {

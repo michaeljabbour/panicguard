@@ -68,6 +68,9 @@ import TheGuardCore
             let m = model(.day, mac: true); m.historyPage = .crashes; m.tab = .history; shot(m, watch(), f, "reports-mac"); let g = model(.day); g.go(g.date(0.45)); shot(g, watch(), f, "asleep"); let w = model(.week); w.go(w.date(0.2)); shot(w, watch(), f, "week", ConsoleView.least)
             Studio.write(SessionList(notes: SessionMoment.at(w.date(0.2), w.sessions), at: w.date(0.2)).finished(), dir.appendingPathComponent("console-sessions-\(f.rawValue).png"), scale: 1)
             shot(model(), watch(), f, "offer"); let c = model(); c.tab = .computer; shot(c, watch(), f, "offer-computer", ConsoleView.least)
+            let hurt = watch(); hurt.resources.failures = [LaunchIssue(app: "Blender", detail: "The process stopped within ten seconds of launch. Startup failed (SIGTRAP). 4 similar launches failed within an hour.", repeated: true), LaunchIssue(app: "Notes", detail: "The process stopped within ten seconds of launch. Startup failed (SIGABRT).", repeated: false)]
+            let ill = model(); ill.tab = .computer; shot(ill, hurt, f, "crash-computer"); shot(model(), hurt, f, "crash-now", ConsoleView.least)
+            for part in ["disk", "ports"] { Studio.write(ComputerView(watch: watch(), showing: part).frame(width: 900, height: 640).finished(), dir.appendingPathComponent("console-computer-\(part)-\(f.rawValue).png"), scale: 1) }
             let tools = model(); tools.tab = .settings; tools.section = .tools
             shot(tools, watch(), f, "offer-tools", ConsoleView.least)
             let k = model(); k.tab = .settings; k.section = .agents; shot(k, watch(), f, "settings-smallest", ConsoleView.least)

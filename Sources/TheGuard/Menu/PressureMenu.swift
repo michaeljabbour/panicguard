@@ -94,7 +94,7 @@ struct PressureMenu: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                LaunchWarnings(resources: watch.resources, compact: true)
+                LaunchWarnings(watch: watch, compact: true)
                 VStack(alignment: .leading, spacing: 10) { heading("Subscription"); Subscription(feed: feed) }
                 Divider()
                 sessions

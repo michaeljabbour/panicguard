@@ -433,15 +433,16 @@ import TheGuardCore
         Prefs.d.set(agent.name, forKey: "agent")
         let r = latest, l = level, seen = access, where_ = folder, h = recorder
         Task.detached(priority: .userInitiated) {
+            let written = report.flatMap { FileHandle(forReadingAtPath: $0) }.flatMap { try? $0.read(upToCount: 4 << 20) }.map { Processes.home(String(decoding: $0, as: UTF8.self)) }
             struct Facts: Encodable { var question: String, about: String?, snapshot: Snapshot, reports: [ReportNote], lastHour: [Sample], reportFile: String? }
             let s = Sensors(); _ = s.read(); try? await Task.sleep(for: .milliseconds(600)); _ = s.read()
             let all = Loads.list(Processes.snapshot(cpu: true), gpu: s.gpuShare, protected: Set(Prefs.protected))
             var snap = Snapshot(r, level: l, apps: Array(all.prefix(15)) + all.dropFirst(15).filter { $0.name == about }); snap.privacy = seen
             let past = h?.samples(since: Date().addingTimeInterval(-3600)) ?? [], n = max(1, past.count / 120)
-            let f = Facts(question: topic, about: about, snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }.filter { $0.e == nil }, reportFile: report)
+            let f = Facts(question: topic, about: about, snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }.filter { $0.e == nil }, reportFile: written == nil ? report : Agent.reportName + ", in this folder")
             let text = Processes.home(AgentServer.json(f, pretty: true))
             await MainActor.run { do {
-                try agent.open(facts: text, in: where_)
+                try agent.open(facts: text, report: written, in: where_)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1800) { try? FileManager.default.removeItem(at: where_.appendingPathComponent("ask")) }     // long enough to be read
             } catch { self.note("Couldn't open \(agent.name)") } }
         }

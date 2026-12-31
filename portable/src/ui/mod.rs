@@ -23,7 +23,7 @@ impl Sense4 {
 /// Everything a click, a menu or a key can ask for. The action table is written in these.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Do {
-    Pause(String), Resume(String), Hour(String), Ask, AskOne(&'static str), Files(Option<String>), Protect(String, bool), QuitApp(String), ReallyQuitApp(String),
+    Pause(String), Resume(String), Hour(String), Ask, AskOne(&'static str), Investigate(&'static str, String), Files(Option<String>), Protect(String, bool), QuitApp(String), ReallyQuitApp(String),
     Kind(Kind), Kinds(bool), OneList(bool), Rank(By), History, Monitor, Uses(Sense4), Access(Sense4), TellAlways,
     Agent(u32, AgentAct), WhyAgent(u32), At(u64), Replay(u64), CopyMoment(u64), OpenReport(usize), CopyReport(String), ShowFile(String), Follow(String),
     Open(Which), /** Opens Feedback, about the notice it names. */ Feedback(String), Outside(bool), Snooze, Quit, ReallyQuit, Stay, Version, CheckVersion,
@@ -83,7 +83,7 @@ impl Ui {
         match d {
             Do::Pause(n) => { let r = self.act.pause(&n); self.say(r) } Do::Resume(n) => { let r = self.act.resume(&n); self.say(r) }
             Do::Hour(n) => { let k = lines::id(&n); self.panel.app = if self.panel.app.as_ref() == Some(&n) { None } else { Some(n) }; if !self.still { self.field.pluck(k, 0.3, 5.0) } }
-            Do::Ask => if let Some(h) = self.helper() { self.act.ask_helper(h) }, Do::AskOne(h) => self.act.ask_helper(h),
+            Do::Ask => if let Some(h) = self.helper() { self.act.ask_helper(h) }, Do::AskOne(h) => self.act.ask_helper(h), Do::Investigate(h, f) => self.act.investigate(h, &f),
             Do::Files(f) => { if let Some(f) = f { reveal(&f) } } Do::ShowFile(f) => reveal(&f),
             Do::Protect(n, on) => { let r = self.act.protect(&n, on); self.say(r) }
             Do::Outside(k) => { let d = self.act.outside(k); self.say(d) }
@@ -120,7 +120,8 @@ impl Ui {
     pub fn sense_items(&self, s: Sense4) -> Vec<Item> { vec![item("Show today\u{2019}s uses", Do::Uses(s)), item("Change access", Do::Access(s)), item(if self.set.privacy == "always" { "\u{2713} Tell me every time" } else { "Tell me every time" }, Do::TellAlways).gap()] }
     pub fn agent_items(&self, t: &AgentTurn) -> Vec<Item> { AgentAct::ALL.into_iter().map(|a| { let i = item(match a { AgentAct::First if t.first => "Stop putting it first", AgentAct::Hold if t.state == Turn::Held => "Let it go", AgentAct::NeverBid if !t.may_bid => "Let it bid again", a => a.title() }, Do::Agent(t.id, a)); if a == AgentAct::NeverBid { i.gap().red() } else { i } }).collect() }
     pub fn time_items(&self, t: u64) -> Vec<Item> { vec![item("Go to this moment", Do::At(t)), item("Replay from here", Do::Replay(t)), item("Ask what happened here", Do::Ask).gap().off(self.helper().is_none()), item("Copy", Do::CopyMoment(t))] }
-    pub fn report_items(&self, r: &Report) -> Vec<Item> { vec![item(self.ask_name(), Do::Ask).off(self.helper().is_none()), item(self.os.files(), Do::ShowFile(r.file.clone())), item("Copy the report", Do::CopyReport(r.file.clone())).gap()] }
+    pub fn report_items(&self, r: &Report) -> Vec<Item> { let mut v = self.investigators(r); v.extend([item(self.os.files(), Do::ShowFile(r.file.clone())).gap(), item("Copy the report", Do::CopyReport(r.file.clone()))]); v }
+    fn investigators(&self, r: &Report) -> Vec<Item> { self.act.helpers().into_iter().map(|h| item(format!("Investigate with {h}"), Do::Investigate(h, r.file.clone()))).collect() }
     fn ask_items(&self) -> Vec<Item> { self.act.helpers().into_iter().map(|h| item(format!("Ask {h}"), Do::AskOne(h))).collect() }
 
     // ---- parts every window uses

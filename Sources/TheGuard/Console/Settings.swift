@@ -32,7 +32,6 @@ struct SettingsView: View {
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var problem: String?
     @State private var answer: String?
-    @State private var copied = false
     @State private var lines = LineModel()
     @State private var seen = false
     @State private var last: CGPoint?
@@ -107,10 +106,9 @@ struct SettingsView: View {
             row("Agent rules", "Review the limits TheGuard uses to flag trouble.") {
                 Button("Edit rules…") { editingRules = true }.buttonStyle(PillButton())
             }
-            row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
+            row("Agents can pause your apps", "To make room for their work. One click undoes it, and they never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
             row("Who goes first") { choose("Who goes first", $order, [("bid", "Highest bid"), ("asked", "First to ask")]) }
-            row("Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.") { Button(copied ? "Copied" : "Copy the prompt") { copyText(AgentPrompt.text); Copied.show($copied) }.buttonStyle(PillButton()) }
         case .sound:
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)

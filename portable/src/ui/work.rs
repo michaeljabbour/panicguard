@@ -17,6 +17,7 @@ impl Ui {
     pub fn sessions_view(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
         let c = self.c; self.columns(ui, r, "sessions-page", 270.0, |s, ui| {
             s.needs_strip(ui, 6);
+            if let Some(g) = a.signals.first() { let b = s.sized(ui, ui.cursor().min, false, 30.0, &format!("{} \u{b7} Review issues", g.title), Look::Edge); ui.add_space(42.0); if b.clicked() { s.agents.sub = agents::Sub::Signals } }
             for o in &a.overlaps { s.pair(ui, &format!("{} are working on the same files", o.agents.join(" and ")), "", true); let more = o.paths.len().saturating_sub(4); s.words(ui, &format!("{}{}. Nothing is blocked, but their changes could collide.", o.paths.iter().take(4).map(|p| if p == "." { "the whole worktree" } else { p }).collect::<Vec<_>>().join(", "), if more > 0 { format!(" and {more} more") } else { String::new() }), regular(12.5), c.quiet); ui.add_space(12.0) }
             let all = s.feed.live.clone(); let over = all.iter().filter(|l| l.over()).count(); if over == all.len() { s.words(ui, "No session is reporting now. Connect Claude Code, Codex or Amplifier to see what each one is doing, how full its context is and when it waits for you. docs/HEALTH.md says how.", regular(14.0), c.ink); ui.add_space(12.0) }
             for l in all.iter().filter(|l| s.agents.ended || !l.over()) { s.session(ui, l); s.words(ui, &l.detail, regular(12.0), c.quiet); ui.add_space(12.0) }
@@ -44,16 +45,24 @@ impl Ui {
         self.look_at_work(ui.ctx(), a); let c = self.c; let w = self.agents.work.now.clone(); let looked = self.agents.work.looked.is_some(); let wait = |s: &'static str| if looked { s } else { "Looking\u{2026}" }; self.columns(ui, r, "work-page", 0.48, |s, ui| {
             s.titled(ui, "Workers by session", ""); if w.trees.is_empty() { s.words(ui, wait("No session has said which program it runs in. docs/HEALTH.md says how to connect one."), regular(12.5), c.quiet) }
             for t in &w.trees { s.pair(ui, &t.name, &size(t.total()), true); s.words(ui, &t.words(), regular(12.5), c.quiet); if let Some(g) = t.grew.filter(|g| g.abs() >= 100) { s.words(ui, &format!("{} {} since you opened this page", if g > 0 { "Up" } else { "Down" }, size(g.unsigned_abs())), regular(12.0), if g >= 1024 { c.heavy } else { c.quiet }) } ui.add_space(10.0) }
-            s.rule(ui); s.titled(ui, "Shared tools", ""); for t in &w.shared { s.pair(ui, t.name, "", true); s.words(ui, &format!("{}{}", t.words(), if t.outside() { " Whoever is using it didn\u{2019}t ask for it here." } else { "" }), regular(12.5), if t.outside() { c.heavy } else { c.quiet }); ui.add_space(8.0) }
+        }, |s, ui| {
+            s.titled(ui, "Shared tools", ""); for t in &w.shared { s.pair(ui, t.name, "", true); s.words(ui, &format!("{}{}", t.words(), if t.outside() { " Whoever is using it didn\u{2019}t ask for it here." } else { "" }), regular(12.5), if t.outside() { c.heavy } else { c.quiet }); ui.add_space(8.0) }
             s.rule(ui); let spare: u64 = w.servers.iter().map(|x| x.spare).sum(); s.titled(ui, "MCP servers", &if spare > 0 { format!("{} in extra copies", size(spare)) } else { String::new() }); if w.servers.is_empty() { s.words(ui, wait("No MCP server was recognised."), regular(12.5), c.quiet) }
             for x in w.servers.iter().take(10) { s.pair(ui, &x.name, &size(x.mb), true); s.words(ui, &x.words(), regular(12.5), c.quiet); ui.add_space(8.0) } if spare > 0 { s.words(ui, "Each session starts its own copy. Closing sessions you have finished with gives the memory back.", regular(12.0), c.quiet) }
-        }, |s, ui| {
-            let n = w.ports.iter().filter(|p| p.clash()).count(); s.titled(ui, "Open ports", &if n > 0 { format!("{n} held twice") } else { String::new() }); if w.ports.is_empty() { s.words(ui, wait("Nothing of yours is listening."), regular(12.5), c.quiet) }
-            for x in w.ports.iter().take(12) { let words = format!("{}   {}", x.port, x.words()); s.words(ui, &if x.clash() { format!("{words}. Which one answers depends on the address.") } else { words }, regular(12.5), if x.clash() { c.heavy } else { c.quiet }); ui.add_space(4.0) } if w.ports.len() > 12 { s.words(ui, &format!("and {} more", w.ports.len() - 12), regular(12.0), c.quiet) }
-            s.rule(ui); let d = s.agents.work.disk.clone().unwrap_or_default(); let busy = s.agents.work.measuring.is_some(); let at = ui.cursor().min + vec2(ui.available_width(), -4.0); let b = s.sized(ui, at, true, 28.0, if busy { "Measuring\u{2026}" } else if d.places.is_empty() { "Measure" } else { "Measure again" }, Look::Edge); s.titled(ui, "Disk use", ""); ui.add_space(6.0);
-            if b.clicked() && !busy && s.act.made_up().is_none() { let (tx, rx) = channel(); s.agents.work.measuring = Some(rx); let (f, ctx) = (w.folders.clone(), ui.ctx().clone()); thread::spawn(move || { tx.send(insight::measure(&f)).ok(); ctx.request_repaint() }); }
-            if d.places.is_empty() { s.words(ui, "Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.", regular(12.5), c.quiet) } let now = s.feed.now;
-            for x in d.places.iter().take(12) { s.pair(ui, &x.name, &size(x.mb), true); s.words(ui, &format!("{}. {}", x.kind, x.words(now)), regular(12.0), c.quiet); ui.add_space(6.0) } if d.at > 0 { s.words(ui, &format!("Measured {} ago. TheGuard never deletes any of it.", insight::span(now.saturating_sub(d.at))), regular(12.0), c.quiet) }
         });
+    }
+    /// What listens on this computer, for the Computer page.
+    pub(super) fn ports(&mut self, ui: &mut Egui) {
+        let (c, w, looked) = (self.c, self.agents.work.now.clone(), self.agents.work.looked.is_some());
+        let n = w.ports.iter().filter(|p| p.clash()).count(); self.titled(ui, "Open ports", &if n > 0 { format!("{n} held twice") } else { String::new() }); if w.ports.is_empty() { self.words(ui, if looked { "Nothing of yours is listening." } else { "Looking\u{2026}" }, regular(12.5), c.quiet) }
+        for x in w.ports.iter().take(12) { let words = format!("{}   {}", x.port, x.words()); self.words(ui, &if x.clash() { format!("{words}. Which one answers depends on the address.") } else { words }, regular(12.5), if x.clash() { c.heavy } else { c.quiet }); ui.add_space(4.0) } if w.ports.len() > 12 { self.words(ui, &format!("and {} more", w.ports.len() - 12), regular(12.0), c.quiet) }
+    }
+    /// What fills the disk. Measured only when someone asks.
+    pub(super) fn disk_use(&mut self, ui: &mut Egui) {
+        let c = self.c;
+        let d = self.agents.work.disk.clone().unwrap_or_default(); let busy = self.agents.work.measuring.is_some(); let at = ui.cursor().min + vec2(ui.available_width(), 0.0); let b = self.sized(ui, at, true, 28.0, if busy { "Measuring\u{2026}" } else if d.places.is_empty() { "Measure" } else { "Measure again" }, Look::Edge); self.titled(ui, "Disk use", ""); ui.add_space(10.0);
+        if b.clicked() && !busy && self.act.made_up().is_none() { let (tx, rx) = channel(); self.agents.work.measuring = Some(rx); let (f, ctx) = (self.agents.work.now.folders.clone(), ui.ctx().clone()); thread::spawn(move || { tx.send(insight::measure(&f)).ok(); ctx.request_repaint() }); }
+        if d.places.is_empty() { self.words(ui, "Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.", regular(12.5), c.quiet) } let now = self.feed.now;
+        for x in d.places.iter().take(12) { self.pair(ui, &x.name, &size(x.mb), true); self.words(ui, &format!("{}. {}", x.kind, x.words(now)), regular(12.0), c.quiet); ui.add_space(6.0) } if d.at > 0 { self.words(ui, &format!("Measured {} ago. TheGuard never deletes any of it.", insight::span(now.saturating_sub(d.at))), regular(12.0), c.quiet) }
     }
 }

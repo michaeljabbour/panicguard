@@ -130,6 +130,7 @@ impl Act for Demo {
     fn report(&self, a: Ask) -> Done { if let Ask::Decline(c) = &a { let mut s = self.shown.lock().unwrap(); Arc::make_mut(&mut s).book.decline(c, when()) } self.note(match a { Ask::Look(_) => return Done { ok: true, message: String::new() }, Ask::Send(n) => format!("send {}", feedback::address(&n)), a => format!("{a:?}") }) }
     fn helpers(&self) -> Vec<&'static str> { vec!["Claude Code", "Codex"] }
     fn ask_helper(&self, n: &str) { self.note(format!("ask {n}")); }
+    fn investigate(&self, n: &str, f: &str) { self.note(format!("investigate {n} {f}")); }
     fn open_new_version(&self) { self.note("version".into()); }
     fn check_version(&self) { self.note("check version".into()); self.edit(|v| v.version_said = "You have the latest.".into()) }
     fn held(&self) -> Vec<String> { self.view().apps.iter().filter(|a| a.paused).map(|a| a.name.clone()).collect() }

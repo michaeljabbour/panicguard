@@ -44,7 +44,7 @@ On a Mac, in `~/Library/Application Support/TheGuard`, readable only by you. It 
 | `paused.json` | What is paused now, so it can always be let go |
 | `decisions.jsonl`, `record.jsonl` | What agents asked for and what they really used |
 | `sessions.jsonl` and `sessions.*` | Once a minute, for each agent session reporting through an adapter: a shortened hash of its ID, the client, the name of the folder it works in, its state, the model name of a local runtime, token counts and the memory of its program. Beside them, how much of each subscription limit was used and when it starts again. Two weeks or more with five sessions at ten hours a day |
-| `disk.json` | Only after you press Measure under Agents → Workload: names of project folders, worktrees, caches, logs, container engines and local models with their sizes, to say what grew |
+| `disk.json` | Only after you press Measure under Computer → Disk use: names of project folders, worktrees, caches, logs, container engines and local models with their sizes, to say what grew |
 | `rubric.json`, `seal.json` | The rules for agents, and a seal that notices if something else changes them |
 | `ask` | The question for an agent you asked. Deleted after half an hour |
 | `last-crash.txt` | The name of the last crash report it told you about, so each is told once |
@@ -68,13 +68,13 @@ Press Control-C to stop it, and the port closes.
 
 An agent can name the files it is changing, to be warned when another agent is on them. TheGuard keeps those paths in memory while the claim lasts, and never writes them down or shows them to another agent.
 
-### Workload
+### Workload, ports and disk use
 
-While **Agents → Workload** is open, TheGuard reads the list of your running programs, their commands and the ports they listen on. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
+While **Agents → Workload** is open, TheGuard reads the list of your running programs and their commands. While the **Computer** page shows open ports, it reads which programs listen on them. From a command it takes only the name of an MCP server. Anything that looks like a key, an address or an option is passed over. None of this is saved or sent, except the sizes in `disk.json`.
 
 ### Containers
 
-While the **Computer** page is open, when you press **Measure** under **Agents → Workload**, when a container engine is the reason for a memory notice, when you run `--containers`, or every few seconds while an agent has a memory claim or runs `docker`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
+While the **Computer** page is open, when you press **Measure** under **Computer → Disk use**, when a container engine is the reason for a memory notice, when you run `--containers`, or every few seconds while an agent has a memory claim or runs `docker`, TheGuard asks Docker or a similar engine on this computer what it is running. It uses the engine's own private connection, the one the `docker` command uses, and only ever sends requests that read.
 
 - **Shown:** names of containers, projects and images, their state, memory, limits and processor use, and how much the engine keeps on the disk.
 - **Compared, then forgotten:** the folders a container was set up in or uses, to find the agent session in the same folder. They are never shown.

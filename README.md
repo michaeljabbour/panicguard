@@ -99,9 +99,9 @@ Open **Agents → Sessions** to see what each agent is doing, how full its conte
 
 An agent says how much memory its work needs, and starts when there's room. If several want it, the highest bid goes first, and nobody waits forever. A share is always kept free for you, and no bid can buy it. TheGuard measures what each agent really uses, whatever it says. When memory runs short, agents give way before your apps do.
 
-With the full MCP toolset, an agent may pause an app you aren't using. You're told each time, and one click undoes it. You can make them ask first, or never. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
+With the full MCP toolset, an agent may ask to pause an app you aren't using. You decide each time, and one click undoes it. You can let them do it and only be told, or never allow it. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
 
-It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows.
+It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows. When an app crashes, **Investigate** opens your agent with the crash report and what this computer was doing at the time.
 
 ## The console
 

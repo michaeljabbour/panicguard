@@ -100,6 +100,7 @@ impl Ui {
         y = self.list(ui, y, &ctx);
 
         if self.sized(ui, at(8.0, y), false, 28.0, "Send feedback", Look::Plain).clicked() { self.open_feedback("") }
+        p.text(at(W - 20.0, y + 14.0), Align2::RIGHT_CENTER, concat!("Version ", env!("CARGO_PKG_VERSION")), regular(12.0), c.quiet);
         y += 30.0;
         if let Some(v) = self.v.new_version.clone() { let b = self.sized(ui, at(8.0, y + 4.0), false, 28.0, &format!("Install {v} and restart"), Look::Plain); if b.clicked() { self.run(&ctx, Do::Version) } y += 30.0 }
         y += 8.0; let b = self.sized(ui, at(8.0, y), false, 28.0, "Console", Look::Plain); if b.clicked() { self.run(&ctx, Do::Open(Which::Console(Tab::Now))) }

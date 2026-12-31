@@ -125,7 +125,6 @@ struct SessionsView: View {
                 Text(o.words + ". Nothing is blocked, but their changes could collide.").foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true)
             }
         }
-        LaunchWarnings(resources: watch.resources)
         if let issue = watch.agents.signals.first { Button { navigate(.signals) } label: { Label(issue.title + " · Review issues", systemImage: "exclamationmark.circle") }.buttonStyle(PillButton()) }
         if rows.isEmpty {
             VStack(alignment: .leading, spacing: 8) {

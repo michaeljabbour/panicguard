@@ -10,6 +10,10 @@
 - On a Mac, connections, permissions, usage sources and quota advice are together in **Settings → AI tools**. Agent rules are in **Settings → AI agents**.
 - Bidding never pauses work. Before, an agent that used more than it claimed, broke a limit or ran while memory was short could be frozen, with plenty of memory left. Now it is asked to use less, and at most starts nothing new.
 - Agents' work is paused only when memory is nearly gone, the largest job first. The notice stays on screen until you choose **Quit it**, **Resume** or **Keep paused**. When memory has recovered it says so, and nothing resumes by itself. If you turned off pausing in an emergency, agents' work isn't paused either.
+- Agents now ask you before they pause one of your apps. Before, the default was to pause it and tell you. If you chose an answer in **Settings → AI agents**, it stays.
+- **Investigate** opens your agent from a crash, with the question, the crash report and what this computer was doing. On a Mac it is beside each startup failure and in **History → Crash reports**. On Windows and Linux it is in **Crash reports**, and now says which crash you mean.
+- **Disk use** and **Ports** moved from Agents → Workload to the Computer page. On a Mac, apps that failed to start are there too, instead of among your agent sessions. On Windows and Linux, Issues open from Sessions and Rules from **Settings → AI agents**, as on a Mac.
+- The menu shows which version you have.
 - Copilot shows your plan's monthly allowance and what is left, also when an organization pays for your seat.
 - Antigravity's own command-line tool is found where Antigravity installs it, and its five-hour and weekly limits are read. You don't need a file.
 - What is missing for a provider is said in plain words, with a link to install it.

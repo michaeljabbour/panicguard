@@ -51,10 +51,12 @@ struct ComputerView: View {
     @AppStorage("checkComputer") private var itself = true
     @State private var seen = false
     @State private var engines: [ContainerEngine]?
+    @State private var ports: [OpenPort]?
+    @StateObject private var disk = DiskUse()
     @Environment(\.palette) private var p
-    init(watch: Watch) { self.watch = watch; look = watch.computer; if watch.demo { _engines = State(initialValue: [.sample]) } }
+    init(watch: Watch, showing: String? = nil) { self.watch = watch; look = watch.computer; if let showing { _detail = State(initialValue: showing == "disk" ? .disk : .ports) }; if watch.demo { _engines = State(initialValue: [.sample]); _ports = State(initialValue: PortsView.sample) } }
 
-    private enum Detail { case hardware, containers }
+    private enum Detail { case hardware, disk, ports, containers }
     @State private var detail = Detail.hardware
     @State private var expanded = false
     @State private var explaining = false
@@ -86,12 +88,14 @@ struct ComputerView: View {
                 identity
                 if let snapshot = look.snapshot { ComputerReadings(items: ComputerReading.overview(snapshot)) }
                 HStack(alignment: .top, spacing: 32) {
-                    checks.frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 20) { LaunchWarnings(watch: watch); checks }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .leading, spacing: 16) {
-                        Segments(options: [(.hardware, "Hardware"), (.containers, "Containers")],
+                        Segments(options: [(.hardware, "Hardware"), (.disk, "Disk use"), (.ports, "Ports"), (.containers, "Containers")],
                                  picked: $detail, label: "Computer details")
                         switch detail {
                         case .hardware: parts
+                        case .disk: DiskView(watch: watch, disk: disk)
+                        case .ports: PortsView(ports: ports ?? [], looked: ports != nil)
                         case .containers: ContainersView(engines: engines ?? [], looked: engines != nil)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
@@ -99,10 +103,11 @@ struct ComputerView: View {
                 Divider()
                 choice
             }.frame(maxWidth: 1200).padding(.horizontal, 36).padding(.vertical, 20)
-        }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
+        }.background(Seen { seen = $0; watch.liveOpen = $0 }).task(id: detail) {
             guard !watch.demo else { return }
             while !Task.isCancelled {
-                if seen { let roots = watch.feed.roots; engines = await Task.detached(priority: .utility) { Workload.engines(roots: roots) }.value }
+                if seen, detail == .containers { let roots = watch.feed.roots; engines = await Task.detached(priority: .utility) { Workload.engines(roots: roots) }.value }
+                if seen, detail == .ports { ports = await Task.detached(priority: .utility) { Machine.ports() }.value }
                 try? await Task.sleep(for: .seconds(seen ? 8 : 1))
             }
         }

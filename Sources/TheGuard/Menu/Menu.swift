@@ -355,6 +355,7 @@ struct MenuBody: View {
             button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help(state.snoozed ? "Hear warnings again" : "No warnings for an hour. Emergencies still get through.")
             button(.settings) { Text("Settings") }
             Spacer(minLength: 0)
+            Text(Watch.version).font(.system(size: 11.5, weight: .regular)).foregroundStyle(p.quiet).monospacedDigit().lineLimit(1).fixedSize().padding(.trailing, 2).help("TheGuard \(Watch.version)").accessibilityLabel("TheGuard version \(Watch.version)")
             if state.canExpand || state.wide {
                 button(.size) { Image(systemName: state.wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11)).frame(width: 14) }
                     .help(state.wide ? "Smaller" : "Larger, with subscription and sessions").accessibilityLabel(state.says(.size)).offers({ [] }, made: { state.anchor(.size, $0) })
