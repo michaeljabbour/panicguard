@@ -70,7 +70,8 @@ public struct Family: Equatable, Sendable {
 /// the outermost program under your terminal, or the AI app itself. Shells don't count, and neither does anything the agent started in between,
 /// so an agent gets one share however many windows, sub-agents or scripts it asks through. It is remembered by macOS's number for that process,
 /// not its pid or name, so the same agent is recognised across calls and across several connections, and a restarted one is new.
-/// Two agents in two terminals are two. Two sessions inside one app, or started by one orchestrator, are one, because whoever started them answers for them.
+/// Two agents in two terminals are two. So are two sessions that an AI app keeps, when each is a program its maker signed as an agent and the app started it itself.
+/// Whatever else asks through an app is the app, and what one orchestrator started is one, because whoever started them answers for them.
 ///
 /// **Who belongs to an agent.** macOS keeps the number of the process that really started each one, even after that one is gone. So a helper that renames itself,
 /// changes its process group or is handed to launchd still counts, as long as what started it was seen. macOS says when any member of a family
@@ -159,13 +160,13 @@ public final class Families: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         var seen = walk(pid), tries = 0
         while !seen.whole, tries < 5 { tries += 1; usleep(3_000); seen = walk(pid) }
-        let chain = seen.chain
-        if let i = chain.firstIndex(where: { root($0) != nil }) {
-            let r = root(chain[i])!; for k in chain[...i] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
+        let chain = seen.chain, inside = nested(chain)
+        if let i = chain.firstIndex(where: { root($0) != nil }), let r = inside == nil || !root(chain[i])!.isApp ? root(chain[i]) : roots[chain[inside!].id] {
+            for k in chain[...(max(i, chain.firstIndex { $0.id == r.id } ?? i))] { owner[k.id] = r.id }; if connects { line.formUnion(chain.prefix { $0.id != r.id }.map(\.id)) }; return r
         }
         // Half a chain would make somebody new out of whoever came last, and they would lose their claim. Better to say it can't be seen.
-        guard seen.whole else { return nil }
-        guard let (i, app, bare) = Self.outermost(chain) else { return nil }
+        guard seen.whole || inside != nil else { return nil }
+        guard let (i, app, bare) = inside.map({ ($0, app: false, bare: false) }) ?? Self.outermost(chain) else { return nil }
         // Our own client, handed to launchd by something that was gone before we looked. Somebody started it, and a new name would give them a fresh share.
         if asking == .takesPart, chain.count == 1, let c = chain.first, c.path == Self.me, c.ppid <= 1, c.parent > 1 { return nil }
         if bare {
@@ -197,6 +198,21 @@ public final class Families: @unchecked Sendable {
     }
     /// For tests: a process that can't be read just now.
     var blind: (Int32) -> Bool = { _ in false }
+    /// A session that an AI app started itself, with nothing but the app's own programs in between: an agent of its own. The topmost one, so what it starts still counts as it.
+    func nested(_ chain: [Kin]) -> Int? {
+        chain.indices.dropLast().last { i in
+            guard let b = Processes.bundle(chain[i + 1].path), Privacy.isAI(chain[i + 1].name), Processes.bundle(chain[i].path) != b, session(chain[i]) else { return false }
+            var j = i + 1; while j + 1 < chain.count, Processes.bundle(chain[j + 1].path) == b { j += 1 }
+            return chain[j].ppid <= 1
+        }
+    }
+    /// Only a signature counts here. By name alone, anything in an app could make itself a new agent, with a fresh share, whenever it liked.
+    lazy var session: (Kin) -> Bool = { [unowned self] k in
+        guard k.name == "claude" else { return false }
+        if let known = sessions[k.id] { return known }
+        let yes = Self.signature(k.pid).map { Self.signed[$0] != nil } ?? false; sessions[k.id] = yes; return yes
+    }
+    private var sessions: [UInt64: Bool] = [:]
     /// Where in the chain, from the caller up, the agent is. `bare` means there is none: a person typed it, and only the caller itself can take part.
     static func outermost(_ chain: [Kin]) -> (Int, app: Bool, bare: Bool)? {
         var best: Int?, i = 0, shell = false
@@ -252,11 +268,17 @@ public final class Families: @unchecked Sendable {
         all.sort { $0.1.id < $1.1.id }                     // whoever starts another always has the lower number
         var out: [UInt64: [Kin]] = [:], spent: [UInt64: UInt64] = [:], live = Set<UInt64>(), fresh: [(Int32, UInt64)] = [], mine: [UInt64: Int32] = [:], hangs: [Int32: Bool] = [:]
         for (id, a) in roots where a.isApp { mine[id] = a.pid }
+        var apart = Set<UInt64>()                          // sessions in an app that have never asked, and what they started. Not the app's work
         for (pid, u) in all {
             live.insert(u.id)
             var o = owner[u.id] ?? owner[u.parent]
             if o == nil, !mine.isEmpty, u.parent > 1, let b = Self.short(pid), b.pbsi_ppid == 1, let r = Self.responsible?(pid) {
                 o = mine.first { $0.value == r }?.key       // an app's orphan: macOS still says whose it is
+            }
+            // What an app keeps for a session isn't the app's. That can turn out later, when the session asks for itself.
+            if let was = o, roots[was]?.isApp == true, was != u.id {
+                if let now = owner[u.parent], now != was, roots[now] != nil { o = now; owner[u.id] = now }
+                else if apart.contains(u.parent) || isSession(pid, u, of: was) { apart.insert(u.id); owner[u.id] = nil; continue }
             }
             guard let o, let root = roots[o], let k = look(pid, u) else { continue }
             if owner[u.id] == nil { fresh.append((pid, u.id)) }; owner[u.id] = o
@@ -268,7 +290,7 @@ public final class Families: @unchecked Sendable {
         }
         // Someone who has gone is remembered for one more look, so that whatever it started is still recognised.
         for id in owner.keys where !live.contains(id) { missed[id, default: 0] += 1; if missed[id]! > 2 { owner[id] = nil; missed[id] = nil; line.remove(id) } }
-        paths = paths.filter { live.contains($0.key) }; watching.formIntersection(live)
+        paths = paths.filter { live.contains($0.key) }; sessions = sessions.filter { live.contains($0.key) }; watching.formIntersection(live)
         // An agent that has closed answers for nothing any more, even if something it started is still here, and frozen. A launcher that only stepped aside still has its line to us.
         for (id, a) in roots where !live.contains(id) && out[id]?.contains(where: \.kept) != true && Self.unique(a.pid)?.id != id {
             for k in out[id] ?? [] where !k.own && !k.kept && k.uid == getuid() && k.start > 0 && survivors.count < 256 {
@@ -288,6 +310,11 @@ public final class Families: @unchecked Sendable {
         }
     }
 
+    /// A session started by the app itself, not by something the app runs.
+    private func isSession(_ pid: Int32, _ u: Unique, of app: UInt64) -> Bool {
+        guard let k = look(pid, u), session(k), let up = Self.unique(k.ppid), let above = look(k.ppid, up), let b = Processes.bundle(paths[app]?.1 ?? "") else { return false }
+        return Processes.bundle(above.path) == b && Processes.bundle(k.path) != b
+    }
     private var lastLoads: [UInt64: Double] = [:]
     private static let second: Double = { var t = mach_timebase_info(); mach_timebase_info(&t); return 1e9 * Double(t.denom) / Double(max(1, t.numer)) }()
     /// Memory held and processor time spent, in one question. Both times are in the clock's own units.

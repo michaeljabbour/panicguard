@@ -56,7 +56,7 @@ def check_promises(changes=None, promises=None, root=ROOT):
     """Every line of the newest release notes names tests that exist. What a test can't show is listed, to be tried by hand before publishing."""
     changes = (root / "CHANGELOG.md").read_text(encoding="utf-8") if changes is None else changes
     promises = json.loads((root / "scripts/promises.json").read_text(encoding="utf-8")) if promises is None else promises
-    version, body = re.search(r"(?ms)^## ([0-9.]+)[^\n]*\n(.*?)(?=^## |\Z)", changes).groups()
+    version, body = re.search(r"(?ms)^## ([0-9.]+|Unreleased)[^\n]*\n(.*?)(?=^## |\Z)", changes).groups()
     notes, kept = re.findall(r"(?m)^- (.+)", body), promises.get(version, [])
     require(notes, f"{version} has no notes")
     for note in notes:

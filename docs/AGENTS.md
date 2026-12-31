@@ -196,7 +196,7 @@ On Windows and Linux the program is `theguard`, with the same options. If TheGua
 
 **What is always kept free.** A tenth of a large computer's memory and a fifth of a small one's: 1.6 GB of 8, 6.4 of 64. No bid can buy it. The person can choose 10, 15 or 20%.
 
-**Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents, scripts and several sessions in one app share one set of points. A name given in the call is ignored. A command you type yourself counts as that one command, never as your terminal and everything else you run in it.
+**Who counts as one agent.** The outermost program under your terminal, or the AI app itself, as macOS reports it. Sub-agents and scripts share the points of whoever started them. A Claude Code session that the Claude app started counts by itself, with its own points and its own memory, once macOS confirms that Anthropic signed it. Everything else in the app, such as its MCP servers, counts as the app. Other AI apps, ChatGPT with Codex included, count as one agent with all their sessions. On Windows and Linux it is the first program above the call that isn't a shell, so sessions in one app are told apart there too, unless the app itself has asked for a turn. Then they count as the app. A name given in the call is ignored. A command you type yourself counts as that one command, never as your terminal and everything else you run in it.
 
 ### Working on the same files
 
