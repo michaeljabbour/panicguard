@@ -41,6 +41,30 @@ class SessionSetupTests(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(run, env=env, text=True), "Claude\n")
                 self.assertIn("SessionStart", json.loads((folder / "settings.json").read_text())["hooks"])
 
+    def test_repair_replaces_only_our_own_handlers_that_lead_nowhere(self):
+        script = Path(__file__).with_name("setup_sessions.py")
+        with tempfile.TemporaryDirectory() as d:
+            home, env = Path(d), {"HOME": d, "PATH": os.defpath}
+            run = [sys.executable, "-I", "-B", str(script)]
+            for name in (".claude", ".codex"):
+                (home / name).mkdir()
+            (home / ".codex/config.toml").write_text("")
+            mine = {"hooks": [{"type": "command", "command": "mine"}]}
+            claude, codex = home / ".claude/settings.json", home / ".codex/hooks.json"
+            claude.write_text(json.dumps({"theme": "dark", "hooks": {"Stop": [mine]}}))
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "", "nobody gets hooks they left out")
+            self.assertFalse(codex.exists())
+            subprocess.check_output(run + ["--client", "Claude"], env=env)
+            good = claude.read_text()
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude working\n")
+            self.assertEqual(claude.read_text(), good)
+            here = str(script.resolve().with_name("health.py"))
+            self.assertIn(here, good)
+            claude.write_text(good.replace(here, "/gone/TheGuard.app/health.py"))
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude repaired\n")
+            self.assertEqual(json.loads(claude.read_text()), json.loads(good))
+            self.assertIn(mine, json.loads(claude.read_text())["hooks"]["Stop"])
+
     def test_isolated_install_and_events(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

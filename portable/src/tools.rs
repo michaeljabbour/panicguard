@@ -12,7 +12,7 @@ pub struct Tool { pub name: String, pub status: String, pub managed: bool, /** W
 impl Tool {
     pub fn ready(&self) -> bool { self.status == "Ready" }
     /// Connected, but nothing tells its agents when to ask. So it was up to 0.6.3.
-    pub fn untold(&self) -> bool { self.managed && self.skill == "Missing" }
+    pub fn untold(&self) -> bool { self.status == "Registered" && self.skill == "Missing" }
     /// The inventory's word for it, in the person's.
     pub fn says(&self) -> &str { if self.untold() { return "Connected, but not told when to ask" } match self.status.as_str() { "Registered" => "Connected", "Ready" => "Not connected", "Other command" => "Connected to another copy", "Custom entry" => "Set up by hand", "Disabled" => "Turned off there", "Check profile" => "Its settings can\u{2019}t be read", s => s } }
 }
@@ -21,7 +21,7 @@ impl Tool {
 pub struct Tools { pub known: bool, pub busy: bool, pub all: Vec<Tool>, pub said: String }
 impl Tools { pub fn ready(&self) -> Vec<&str> { self.all.iter().filter(|t| t.ready()).map(|t| t.name.as_str()).collect() } pub fn untold(&self) -> Vec<&str> { self.all.iter().filter(|t| t.untold()).map(|t| t.name.as_str()).collect() } }
 
-#[derive(Clone, Debug, PartialEq)] pub enum Job { Look, Connect(Option<String>), Remove(String) }
+#[derive(Clone, Debug, PartialEq)] pub enum Job { Look, Connect(Option<String>), Remove(String), /** Looks at every connection and puts right what TheGuard wrote. */ Repair }
 /// What is known, when somebody last looked, and what the person asked for meanwhile.
 type State = (Tools, Option<Instant>, Vec<Job>);
 static NOW: Mutex<State> = Mutex::new((Tools { known: false, busy: false, all: vec![], said: String::new() }, None, vec![]));
@@ -34,7 +34,7 @@ pub fn run(job: Job) {
     std::thread::spawn(move || {
         let (said, all) = match (python(), std::env::current_exe()) { (Some(py), Ok(exe)) => work(&py, &exe, &job, None), _ => (if job == Job::Look { String::new() } else { "Python 3.9 or later is needed for this.".into() }, None) };
         // The skill names this program's place and version. One that nobody changed is kept up to date, for tools that are connected already. Once each, so a folder that can't be written isn't tried forever.
-        static RENEWED: Mutex<Vec<String>> = Mutex::new(vec![]); let old: Vec<Job> = { let mut r = RENEWED.lock().unwrap_or_else(|e| e.into_inner()); all.iter().flatten().filter(|t| t.managed && t.skill == "Old").filter_map(|t| (!r.contains(&t.name)).then(|| { r.push(t.name.clone()); Job::Connect(Some(t.name.clone())) })).collect() };
+        static RENEWED: Mutex<Vec<String>> = Mutex::new(vec![]); let old: Vec<Job> = { let mut r = RENEWED.lock().unwrap_or_else(|e| e.into_inner()); all.iter().flatten().filter(|t| t.status == "Registered" && t.skill == "Old").filter_map(|t| (!r.contains(&t.name)).then(|| { r.push(t.name.clone()); Job::Connect(Some(t.name.clone())) })).collect() };
         { let mut n = hold(); n.2.extend(old); n.0 = Tools { known: all.is_some() || n.0.known, busy: false, all: all.unwrap_or_else(|| n.0.all.clone()), said }; }
         let next = { let mut n = hold(); if n.0.busy || n.2.is_empty() { None } else { Some(n.2.remove(0)) } }; if let Some(j) = next { run(j) }
     });
@@ -47,6 +47,7 @@ fn work(py: &[OsString], exe: &Path, job: &Job, home: Option<&Path>) -> (String,
     let look = || serde_json::from_str::<Vec<Tool>>(call(py, exe, &["--inventory"], home).trim()).ok();
     let said = match job {
         Job::Look => String::new(),
+        Job::Repair => { let s = call(py, exe, &["--repair"], home); if s.trim().is_empty() { "The check didn\u{2019}t finish. Try again in a moment.".into() } else { s.lines().collect::<Vec<_>>().join(" ") } }
         Job::Connect(one) => { let mut a = vec!["--apply"]; if let Some(n) = one { a.extend(["--client", n.as_str()]) } connected(&call(py, exe, &a, home)) }
         Job::Remove(n) => if call(py, exe, &["--apply", "--remove", "--client", n], home).contains(" \u{b7} Removed") { format!("{n} is no longer connected. Restart it to finish.") } else { format!("{n} was left as it is. Its entry isn\u{2019}t the one TheGuard writes.") },
     };
@@ -74,6 +75,12 @@ fn call(py: &[OsString], exe: &Path, more: &[&str], home: Option<&Path>) -> Stri
         let (said, t) = work(&py, &exe, &Job::Connect(None), Some(&d)); assert_eq!(said, "Connected: Claude Code. Not changed: Cursor. Reopen sessions that are already open, and allow the tools if they ask."); let t = t.unwrap(); assert!(t[0].managed && t[0].says() == "Connected" && !t[1].managed); assert_eq!(t[0].skill, "Installed");
         let skill = d.join(".claude/skills/theguard/SKILL.md"); assert!(std::fs::read_to_string(&skill).unwrap().contains(&*exe.file_name().unwrap().to_string_lossy())); std::fs::remove_file(&skill).unwrap(); let t = work(&py, &exe, &Job::Look, Some(&d)).1.unwrap(); assert!(t[0].untold(), "as it was up to 0.6.3"); assert_eq!(t[0].says(), "Connected, but not told when to ask"); work(&py, &exe, &Job::Connect(Some("Claude Code".into())), Some(&d)); assert!(skill.exists());
         let (said, t) = work(&py, &exe, &Job::Remove("Claude Code".into()), Some(&d)); assert!(said.contains("no longer") && !skill.exists()); assert_eq!(status(&t)[0], "Claude Code Ready"); assert!(std::fs::read_to_string(d.join(".claude.json")).unwrap().contains("\"theme\": \"dark\"")); std::fs::remove_dir_all(d).unwrap();
+    }
+    #[test] fn a_check_repairs_what_is_ours() {
+        let Some(py) = python() else { return }; let d = std::env::temp_dir().join(format!("tr-{}", std::process::id())); std::fs::remove_dir_all(&d).ok(); std::fs::create_dir_all(d.join(".cursor")).unwrap(); let exe = std::env::current_exe().unwrap();
+        std::fs::write(d.join(".claude.json"), "{\"mcpServers\": {\"theguard\": {\"command\": \"/gone/theguard\", \"args\": [\"--mcp-resources\"]}}}").unwrap(); std::fs::write(d.join(".cursor/mcp.json"), "{}").unwrap();
+        let (said, t) = work(&py, &exe, &Job::Repair, Some(&d)); let t = t.unwrap(); assert!(said.starts_with("Repaired: Claude Code. Not connected: Cursor. "), "{said}"); assert!(!said.contains('\n')); assert!(t[0].managed && t[0].skill == "Installed" && t[1].ready());
+        assert!(work(&py, &exe, &Job::Repair, Some(&d)).0.starts_with("Working: Claude Code. ")); std::fs::remove_dir_all(d).unwrap();
     }
     #[test] fn what_a_person_asks_for_waits_for_a_look() {
         let mut n: State = Default::default(); let all = Job::Connect(None); assert!(starts(&mut n, &Job::Look)); assert!(!starts(&mut n, &all) && !starts(&mut n, &all) && !starts(&mut n, &Job::Look)); assert_eq!(n.2, [all.clone()], "asked once, and not forgotten");

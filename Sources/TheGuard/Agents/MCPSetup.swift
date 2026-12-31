@@ -10,7 +10,7 @@ import SwiftUI
     @Published private(set) var inventoryError = ""
     private var waiting: [(Action, String?)] = []
     private var renewed: Set<String> = []      // once each, so a folder that can't be written isn't tried forever
-    enum Action { case inspect, register, withRule, remove, inventory }
+    enum Action { case inspect, register, withRule, remove, repair, inventory }
 
     static var available: Bool {
         SessionSetup.available && Bundle.main.url(forResource: "connect-agents", withExtension: "py") != nil
@@ -50,7 +50,7 @@ import SwiftUI
     }
 
     nonisolated static func execute(_ action: Action, script: URL, binary: URL, client: String? = nil) -> String {
-        if (action == .register || action == .withRule) && (binary.path.hasPrefix("/Volumes/") || binary.path.contains("/AppTranslocation/")) {
+        if (action == .register || action == .withRule || action == .repair) && (binary.path.hasPrefix("/Volumes/") || binary.path.contains("/AppTranslocation/")) {
             return "Move TheGuard to Applications and reopen it before registering."
         }
         let fm = FileManager.default
@@ -64,6 +64,7 @@ import SwiftUI
             task.arguments = ["-I", "-B", script.path, "--binary", binary.path]
             if let client { task.arguments? += ["--client", client] }
             if action == .inventory { task.arguments?.append("--inventory") }
+            if action == .repair { task.arguments?.append("--repair") }
             if action == .withRule { task.arguments?.append("--rule") }
             if action == .register || action == .withRule || action == .remove { task.arguments?.append("--apply") }
             if action == .remove { task.arguments?.append("--remove") }

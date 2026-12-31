@@ -12,9 +12,9 @@ struct MCPProfile: Decodable, Identifiable {
     var canAdd: Bool { status == "Ready" }
     var canRemove: Bool { managed == true }
     /// Connected, but nothing tells its agents when to ask. So it was up to 0.6.3.
-    var needsSkill: Bool { managed == true && skill == "Missing" }
+    var needsSkill: Bool { status == "Registered" && skill == "Missing" }
     /// The skill is TheGuard's own, unchanged, and from another version or place.
-    var hasOldSkill: Bool { managed == true && skill == "Old" }
+    var hasOldSkill: Bool { status == "Registered" && skill == "Old" }
     /// For a tool with no session open. One that was open before it was connected has to be reopened to load the tools.
     var next: String {
         guard status == "Registered" else { return status + " · " + (scope ?? (status == "Ready" ? "Resource access" : "Review in app")) }
@@ -76,7 +76,9 @@ struct ConnectionsView: View {
                     Label("\(live.count) live", systemImage: "point.3.connected.trianglepath.dotted")
                     Text("\(count) registered").foregroundStyle(p.quiet)
                     Spacer()
-                    Button(setup.busy ? "Checking…" : "Refresh") { inspect() }
+                    Button(setup.busy ? "Checking…" : "Check and repair") { notice = true; hooks.repair(); setup.run(.repair) }
+                        .help("Checks every connection and puts right what TheGuard wrote. Tools you never connected or turned off stay so.")
+                        .accessibilityIdentifier("console.tools.repair")
                         .buttonStyle(PillButton()).disabled(setup.busy || hooks.busy || watch.demo || !MCPSetup.available)
                     MCPControls(setup: setup, sharing: watch.agents.sharing).disabled(watch.demo)
                 }.font(.system(size: 15, weight: .medium))
@@ -96,8 +98,8 @@ struct ConnectionsView: View {
                         if !watch.demo {
                             if !MCPSetup.available { Text("Open the installed app to connect agents.") }
                             else if !setup.inventoryError.isEmpty { Text(setup.inventoryError) }
-                            else if profiles.isEmpty && !setup.busy { Text("Open your agent once, then refresh to find its profile.") }
-                            if notice && !setup.busy { Text(setup.report).font(.callout).fixedSize(horizontal: false, vertical: true) }
+                            else if profiles.isEmpty && !setup.busy { Text("Open your agent once, then check again to find its profile.") }
+                            if notice && !setup.busy { Text(setup.report + (hooks.repairs.isEmpty ? "" : "\n" + hooks.repairs)).font(.callout).fixedSize(horizontal: false, vertical: true) }
                         }
                         clients(live)
                         Text("A tool reads its settings when it starts, so reopen sessions that were already open, and approve the tools if asked. Claude Code picks up the skill in an open session. Only live sessions have completed the handshake.")
@@ -118,7 +120,7 @@ struct ConnectionsView: View {
             }
         }.sheet(item: $client) { profile in
             ClientPermission(profile: profile, sharing: watch.agents.sharing) { action in
-                notice = true
+                notice = true; hooks.repairs = ""
                 setup.run(action, client: profile.name)
             }.finished()
         }

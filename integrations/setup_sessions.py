@@ -50,6 +50,35 @@ def updated(text, source, collector, remove=False):
     return json.dumps(doc, ensure_ascii=False, indent=2) + "\n" if changed else text
 
 
+def repaired(text, source, collector):
+    """Handlers that TheGuard wrote for a copy or a Python that is gone are taken out, and the present ones put in. None if none of ours are there."""
+    doc = json.loads(text, object_pairs_hook=unique)
+    present, found = shlex.join([sys.executable, "-I", "-B", str(collector), source]), False
+
+    def kind(command):
+        try:
+            words = shlex.split(command)
+        except (ValueError, AttributeError, TypeError):
+            return None
+        if words[-1:] == ["--status-line"]:
+            words.pop()
+        if len(words) != 5 or words[1:3] != ["-I", "-B"] or Path(words[3]).name != "health.py" or words[4] != source:
+            return None
+        return "ours" if shlex.join(words) == present or Path(words[0]).is_file() and Path(words[3]).is_file() else "gone"
+    hooks = doc.get("hooks", {})
+    for event, groups in list(hooks.items()):
+        kinds = [kind(g["hooks"][0].get("command")) if len(g.get("hooks", [])) == 1 else None for g in groups]
+        found = found or any(kinds)
+        hooks[event] = [g for g, k in zip(groups, kinds) if k != "gone"]
+        if not hooks[event] and "gone" in kinds:
+            del hooks[event]
+    if source == "Claude" and isinstance(doc.get("statusLine"), dict) and kind(doc["statusLine"].get("command")) == "gone":
+        del doc["statusLine"]
+    if not found:
+        return None
+    return updated(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", source, collector) if doc != json.loads(text) else updated(text, source, collector)
+
+
 def profile(path):
     if path.parent.is_symlink() or path.is_symlink() or (path.exists() and
             (not path.is_file() or path.stat().st_size > 8 * 1024 * 1024)):
@@ -71,12 +100,13 @@ def inventory(path, source):
     return row
 
 
-def configure(path, source, remove=False):
+def configure(path, source, remove=False, repair=False):
     old = profile(path)
     text = old.decode() if old is not None else "{}"
-    new = updated(text, source, Path(__file__).resolve().with_name("health.py"), remove)
-    if new == text:
-        return
+    collector = Path(__file__).resolve().with_name("health.py")
+    new = repaired(text, source, collector) if repair else updated(text, source, collector, remove)
+    if new is None or new == text:
+        return new is not None
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
         temp = Path(fp.name)
         fp.write(new.encode())
@@ -97,6 +127,7 @@ if __name__ == "__main__":
     parser.add_argument("--client", choices=("Claude", "Codex"))
     parser.add_argument("--inventory", action="store_true")
     parser.add_argument("--remove", action="store_true")
+    parser.add_argument("--repair", action="store_true")
     opts = parser.parse_args()
     rows = []
     home = Path.home()
@@ -113,6 +144,11 @@ if __name__ == "__main__":
         try:
             if opts.inventory:
                 rows.append(inventory(folder / target, name))
+                continue
+            if opts.repair:
+                before = profile(folder / target)
+                if configure(folder / target, name, repair=True) is not False:
+                    print(name + (" working" if profile(folder / target) == before else " repaired"))
                 continue
             configure(folder / target, name, opts.remove)
             print(name)

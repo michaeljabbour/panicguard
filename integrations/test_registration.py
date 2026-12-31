@@ -253,3 +253,78 @@ class SkillTests(Isolated):
         self.assertIn("theguard", (self.home / ".cursor/mcp.json").read_text())
         self.assertEqual(stat.S_IMODE((self.home / ".cursor/mcp.json").stat().st_mode), 0o600)
         self.assertFalse((self.home / ".gemini/settings.json").exists() or (self.home / ".config/opencode/opencode.json").exists())
+
+
+class RepairTests(Isolated):
+    """One check of every connection. It puts right what TheGuard wrote and leaves what a person decided."""
+    SERVER = "#!" + sys.executable + """
+import json, sys
+assert sys.argv[1:] == ["--mcp-resources"]
+for line in sys.stdin:
+    m = json.loads(line)
+    print(json.dumps({"id": m["id"], "result": {"tools": [{"name": n} for n in TOOLS]} if m["method"] == "tools/list" else {}}))
+"""
+
+    def setUp(self):
+        super().setUp()
+        self.server("claim", "renew", "release")
+
+    def server(self, *tools):
+        # A name with a space can't stand in a script's first line everywhere, but it can be the script.
+        self.binary.write_text(self.SERVER.replace("TOOLS", repr(list(tools))))
+        self.binary.chmod(0o700)
+
+    def test_every_state_at_once(self):
+        gone = {"command": "/old/TheGuard.app/Contents/MacOS/TheGuard", "args": ["--mcp"], "env": {"KEEP": "1"}}
+        claude = self.profile(".claude.json", json.dumps({"theme": "dark", "mcpServers": {"theguard": gone, "other": {"command": "x"}}}))
+        codex = self.profile(".codex/config.toml", '# mine\n[mcp_servers.theguard]\ncommand = "/old/theguard"\nargs = ["--mcp-resources"]\n\n[mcp_servers.theguard.tools.claim]\napproval_mode = "approve"\n\n[other]\na = 1\n')
+        opencode = self.profile(".config/opencode/opencode.json", json.dumps({"mcp": {"theguard": {"type": "local", "command": ["/old/theguard", "--mcp-resources"]}}}))
+        still = [self.profile(".cursor/mcp.json", "{}"),
+                 self.profile(".copilot/mcp-config.json", json.dumps({"mcpServers": {"theguard": {**gone, "disabled": True}}})),
+                 self.profile(".amplifier/mcp.json", json.dumps({"mcpServers": {"theguard": {"command": "/my/wrapper", "args": ["--mcp"]}}})),
+                 self.profile(".qwen/settings.json", "{")]
+        before = [f.read_bytes() for f in still]
+        said = self.invoke("--repair").splitlines()
+        self.assertEqual(said, ["Repaired: Claude Code, Codex, OpenCode.", "Not connected: Cursor.", "Turned off in the app: Copilot CLI.",
+                                "Set up by hand, so left alone: Amplifier.", "Settings can\u2019t be read or changed: Qwen Code.",
+                                "Reopen sessions that are already open, and allow the tools if they ask.", "TheGuard answers, with all its tools."])
+        self.assertEqual(before, [f.read_bytes() for f in still])
+        doc = json.loads(claude.read_text())
+        self.assertEqual(doc, {"theme": "dark", "mcpServers": {"theguard": {**gone, "command": str(self.binary)}, "other": {"command": "x"}}})
+        self.assertEqual(codex.read_text(), '# mine\n[mcp_servers.theguard]\ncommand = ' + json.dumps(str(self.binary)) + '\nargs = ["--mcp-resources"]\n\n[mcp_servers.theguard.tools.claim]\napproval_mode = "approve"\n\n[other]\na = 1\n')
+        self.assertEqual(json.loads(opencode.read_text())["mcp"]["theguard"]["command"], [str(self.binary), "--mcp-resources"])
+        for d in (".claude", ".agents"):
+            self.assertIn(str(self.binary), (self.home / d / "skills/theguard/SKILL.md").read_text())
+        files = [claude, codex, opencode]
+        nodes = [f.stat().st_ino for f in files]
+        self.assertIn("Working: Claude Code, Codex, OpenCode.", self.invoke("--repair"))
+        self.assertEqual(nodes, [f.stat().st_ino for f in files], "a second check writes nothing")
+
+    def test_a_connection_from_before_the_skill(self):
+        self.profile(".claude.json", "{}")
+        self.profile(".qwen/settings.json", "{}")
+        self.profile(".codex/config.toml", "")
+        self.invoke("--apply")
+        for d in (".claude", ".agents"):
+            (self.home / d / "skills/theguard/SKILL.md").unlink()
+        self.assertIn("Repaired: Claude Code, Codex, Qwen Code.", self.invoke("--repair"))
+        mine = self.home / ".claude/skills/theguard/SKILL.md"
+        mine.write_text("mine")
+        said = self.invoke("--repair")
+        self.assertIn("Your own skill was kept: Claude Code.", said)
+        self.assertEqual(mine.read_text(), "mine")
+
+    def test_what_the_server_says(self):
+        self.assertIn("No supported tool was found.", self.invoke("--repair"))
+        self.server()
+        self.assertIn("sharing is off", self.invoke("--repair"))
+        self.binary.write_text("")
+        self.assertIn("didn\u2019t answer", self.invoke("--repair"))
+        self.assertNotEqual(subprocess.run([sys.executable, "-I", str(SCRIPT), "--binary", str(self.binary), "--repair", "--apply"], stderr=subprocess.DEVNULL).returncode, 0)
+
+    def test_an_unusual_codex_section_is_left_alone(self):
+        for kept in ('[mcp_servers.theguard]\ncommand = "/my/wrapper"\nargs = ["--mcp"]\n', 'mcp_servers = { theguard = { command = "/old/theguard", args = ["--mcp"] } }\n',
+                     '[mcp_servers.theguard]\ncommand = "/old/theguard"\nargs = ["--mcp", "--more"]\n'):
+            f = self.profile(".codex/config.toml", kept)
+            self.assertIn("Set up by hand, so left alone: Codex.", self.invoke("--repair"))
+            self.assertEqual(f.read_text(), kept)

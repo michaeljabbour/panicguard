@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 if sys.version_info < (3, 9):
@@ -156,6 +157,113 @@ def inventory(name, text, binary):
     if command != binary:
         return {"status": "Other command"}
     return {"status": "Registered", "scope": "Resources" if args == ["--mcp-resources"] else "Full tools"}
+
+
+def ours(command):
+    return isinstance(command, str) and re.split(r"[\\/]", command)[-1].lower() in ("theguard", "theguard.exe")
+
+
+def moved(name, text, binary):
+    """The settings with an entry that names another copy of TheGuard pointed at this one, or None if that isn't what is there.
+    Whatever else the entry says stays: its scope, and what the person approved."""
+    if name != "Codex":
+        doc = json.loads(text, object_pairs_hook=unique_object)
+        servers = doc["mcp"].get("servers", doc["mcp"]) if name == "OpenCode" else doc["mcpServers"]
+        entry = servers["theguard"]
+        if isinstance(entry["command"], list):
+            if not ours(entry["command"][0]):
+                return None
+            entry["command"][0] = binary
+        elif ours(entry["command"]):
+            entry["command"] = binary
+        else:
+            return None
+        return json.dumps(doc, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    # One plain section with a one-line command. Anything else is somebody's own work.
+    found = re.findall(r"(?m)^\[mcp_servers\.theguard\][ \t]*\n(?:(?!\[).*\n?)*", text)
+    if len(found) != 1 or "'''" in text or '"""' in text:
+        return None
+    lines = re.findall(r"(?m)^command[ \t]*=[ \t]*(\"(?:[^\"\\\n]|\\.)*\"|'[^'\n]*')[ \t]*$", found[0])
+    args = re.findall(r"(?m)^args[ \t]*=[ \t]*\[[ \t]*[\"']--mcp(?:-resources)?[\"'][ \t]*\][ \t]*$", found[0])
+    if len(lines) != 1 or len(args) != 1:
+        return None
+    try:
+        old = lines[0][1:-1] if lines[0][0] == "'" else json.loads(lines[0])
+    except ValueError:
+        return None
+    if not ours(old):
+        return None
+    new = text.replace(found[0], found[0].replace(lines[0], json.dumps(binary, ensure_ascii=False), 1), 1)
+    if tomllib is not None:
+        expected = tomllib.loads(text)
+        expected["mcp_servers"]["theguard"]["command"] = binary
+        if tomllib.loads(new) != expected:
+            return None
+    return new
+
+
+def answers(binary):
+    """Whether TheGuard itself answers the way a tool would ask it. Only this program is run, never a command from a settings file."""
+    ask = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "TheGuard check", "version": "1"}}},
+           {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    try:
+        run = subprocess.run([binary, "--mcp-resources"], input="".join(json.dumps(x) + "\n" for x in ask).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        tools = [json.loads(x) for x in run.stdout.decode().splitlines() if x.strip()][-1]["result"]["tools"]
+        if {"claim", "renew", "release"} <= {t["name"] for t in tools}:
+            return "TheGuard answers, with all its tools."
+        return "TheGuard answers, but sharing is off, so agents get no tools." if not tools else "TheGuard answers, but some of its tools are missing."
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, subprocess.SubprocessError):
+        return "TheGuard didn\u2019t answer. Install it again, then check again."
+
+
+def repair(binary):
+    """Looks at every tool, and puts right what TheGuard wrote. A tool that isn't connected, was turned off or was set up by hand stays so."""
+    result = {}
+    for name, path in FILES.items():
+        try:
+            if path.is_symlink() or not path.is_absolute() or name == "Antigravity" and (path.parent.is_symlink() or path.parent.parent.is_symlink()):
+                raise ValueError("linked")
+            if absent(name, path):
+                result.setdefault("Not connected", []).append(name)
+                continue
+            if not path.is_file():
+                continue
+            if path.stat().st_size > 8 * 1024 * 1024:
+                raise ValueError("profile too large")
+            old = path.read_bytes()
+            text, fixed = old.decode(), False
+            status = inventory(name, text, binary)["status"]
+            if status == "Other command" or status == "Custom entry" and name == "Codex" and tomllib is None:
+                new = moved(name, text, binary)
+                if new is not None and new != text:
+                    replace(path, old, new)
+                    fixed, status = True, "Registered"
+            if status != "Registered":
+                known = {"Ready": "Not connected", "Disabled": "Turned off in the app"}
+                result.setdefault(known.get(status, "Set up by hand, so left alone"), []).append(name)
+                continue
+        except (ValueError, LookupError, AttributeError, TypeError, OSError, RecursionError):
+            result.setdefault("Settings can\u2019t be read or changed", []).append(name)
+            continue
+        try:
+            before = skill(name, binary)
+            after = skill(name, binary, "add")
+            # Tools share a folder, so the first one's repair is the others' too.
+            fixed = fixed or before != after or SKILLS.get(name) in result.get("folders", [])
+            if before != after:
+                result.setdefault("folders", []).append(SKILLS[name])
+            if after == "Custom":
+                result.setdefault("Your own skill was kept", []).append(name)
+        except (OSError, ValueError):
+            result.setdefault("The skill can\u2019t be written", []).append(name)
+        result.setdefault("Repaired" if fixed else "Working", []).append(name)
+    result.pop("folders", None)
+    order = ["Repaired", "Working", "Not connected", "Turned off in the app", "Set up by hand, so left alone", "Your own skill was kept", "The skill can\u2019t be written", "Settings can\u2019t be read or changed"]
+    lines = [k + ": " + ", ".join(result[k]) + "." for k in order if k in result] or ["No supported tool was found. Open one once, then check again."]
+    if "Repaired" in result:
+        lines.append("Reopen sessions that are already open, and allow the tools if they ask.")
+    return "\n".join(lines + [answers(binary)])
 
 
 def replace(path, old, new):
@@ -310,15 +418,21 @@ if __name__ == "__main__":
     parser.add_argument("--apply", action="store_true", help="write changes instead of previewing")
     parser.add_argument("--remove", action="store_true", help="remove only matching entries")
     parser.add_argument("--inventory", action="store_true", help="read-only TheGuard profile summary in JSON")
+    parser.add_argument("--repair", action="store_true", help="check every connection, put right what TheGuard wrote, and ask its server for its tools")
     parser.add_argument("--rule", action="store_true", help="also install the Antigravity global coordination rule")
     parser.add_argument("--client", choices=tuple(FILES), help="limit the operation to one client")
     options = parser.parse_args()
     if options.inventory and (options.apply or options.remove):
         parser.error("Inventory is read-only")
+    if options.repair and (options.inventory or options.apply or options.remove or options.client):
+        parser.error("Repair goes over every client by itself")
     profiles = []
     if not options.binary or not (options.remove or os.access(options.binary, os.X_OK)):
         parser.error("Install TheGuard first or provide --binary")
     binary = str(options.binary.absolute())
+    if options.repair:
+        print(repair(binary))
+        sys.exit(0)
     for name, path in FILES.items():
         if options.client and options.client != name:
             continue
@@ -371,7 +485,8 @@ if __name__ == "__main__":
                 if options.remove:
                     status = "Unchanged"
                 else:
-                    status = "Registered" if connected else "Existing entry kept"
+                    # A tool may add to our entry, such as what the person approved. It is still ours to tell when to ask.
+                    status = "Registered" if connected or inventory(name, new, binary)["status"] == "Registered" else "Existing entry kept"
             elif options.apply:
                 replace(path, old, new)
                 status = "Registered" if connected else "Removed"
