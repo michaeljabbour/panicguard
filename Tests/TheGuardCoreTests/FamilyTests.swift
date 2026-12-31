@@ -42,6 +42,81 @@ final class FamilyTests: XCTestCase {
         XCTAssertEqual(who([us, "/bin/zsh", "/Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper", "/Applications/Claude.app/Contents/MacOS/Claude"]), "Claude app")
         XCTAssertEqual(who([us, "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"]), "Python")       // Apple's tools aren't Xcode
     }
+    /// Found on a real Mac: the Claude app, a helper of its own, then the session. The app's MCP servers hang from the same helper.
+    func testASessionInAnAppIsItsOwnAgent() {
+        let f = Families(); f.session = { $0.name == "claude" }
+        let app = "/Applications/Claude.app/Contents/MacOS/Claude", helper = "/Applications/Claude.app/Contents/Helpers/disclaimer", claude = "/Users/me/Library/Application Support/Claude/claude-code/a/claude.app/Contents/MacOS/claude", us = "/Applications/TheGuard.app/Contents/MacOS/TheGuard"
+        func nested(_ p: [String], _ last: Int32 = 1) -> Int? { f.nested(p.enumerated().map { kin(Int32(900 - $0), $0 == p.count - 1 ? last : Int32(899 - $0), $1, 1) }) }
+        XCTAssertEqual(nested([us, "/bin/zsh", claude, helper, app]), 2); XCTAssertEqual(nested([us, claude, app]), 1)
+        XCTAssertEqual(nested([us, claude, "/bin/zsh", claude, helper, app]), 3, "what a session starts still counts as the session")
+        XCTAssertNil(nested([us, "/opt/python", helper, app]), "the app's own MCP server is the app")
+        XCTAssertNil(nested([us, claude, "/bin/zsh", helper, app]), "something the app runs can't make new agents")
+        XCTAssertNil(nested([us, claude, "/bin/zsh", "/usr/bin/login", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"]), "a terminal is no such app")
+        f.session = { _ in false }; XCTAssertNil(nested([us, claude, helper, app]), "a name without the signature is nothing")
+    }
+    /// An app with two sessions, each with work that holds real memory, and a server of the app's own. Gives the number of each program.
+    private func oneApp(_ name: String) throws -> [String: Int32] {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tg-one-app-\(name)-\(getpid())"), bin = dir.appendingPathComponent("\(name).app/Contents/MacOS"); try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true); addTeardownBlock { try? FileManager.default.removeItem(at: dir) }      // they must still have a file when they are looked up
+        // "app" starts two sessions and a server, a session starts its work, and "hold" fills memory with what can't be squeezed.
+        let code = dir.appendingPathComponent("one.c"); try Data("""
+        #include <spawn.h>
+        #include <stdio.h>
+        #include <stdlib.h>
+        #include <string.h>
+        #include <unistd.h>
+        extern char **environ;
+        static void run(char *p, char *role, char *mb, char *next) { pid_t k; char *a[] = { p, role, mb, next, NULL }; if (posix_spawn(&k, p, NULL, NULL, a, environ)) exit(1); }
+        static void say(char *what) { char b[64]; int n = snprintf(b, sizeof b, "%s %d\\n", what, getpid()); write(1, b, n); }
+        int main(int n, char **a) {
+            if (!strcmp(a[1], "app")) { run(a[2], "agent", "300", a[3]); run(a[2], "agent", "500", a[3]); run(a[3], "hold", "700", NULL); say("app"); }
+            else if (!strcmp(a[1], "agent")) { run(a[3], "hold", a[2], NULL); say(!strcmp(a[2], "300") ? "one" : "two"); }
+            else { size_t m = (size_t)atoi(a[2]) << 20; char *p = malloc(m); arc4random_buf(p, m); say(a[2]); alarm(90); pause(); return p[0]; }
+            alarm(90); pause(); return 0;
+        }
+        """.utf8).write(to: code)
+        let app = bin.appendingPathComponent(name).path, claude = dir.appendingPathComponent("claude").path, work = dir.appendingPathComponent("render").path
+        for to in [app, claude, work] { let c = Process(); c.executableURL = URL(fileURLWithPath: "/usr/bin/cc"); c.arguments = ["-o", to, code.path]; try c.run(); c.waitUntilExit(); XCTAssertEqual(c.terminationStatus, 0) }
+        // Through a shell that leaves, so that it hangs from launchd as an app does.
+        let sh = Process(), out = Pipe(); sh.executableURL = URL(fileURLWithPath: "/bin/sh"); sh.arguments = ["-c", "\"$0\" app \"$1\" \"$2\" &", app, claude, work]; sh.standardOutput = out; try sh.run(); sh.waitUntilExit()
+        var said = "", pid: [String: Int32] = [:]
+        while pid.count < 6 { let d = out.fileHandleForReading.availableData; if d.isEmpty { break }; said += String(decoding: d, as: UTF8.self); for l in said.split(separator: "\n") { let w = l.split(separator: " "); if w.count == 2, let p = Int32(w[1]) { pid[String(w[0])] = p } } }
+        XCTAssertEqual(Set(pid.keys), ["app", "one", "two", "300", "500", "700"]); return pid
+    }
+    /// Two agents and other work under one app. Each is measured by what it started, and by nothing else.
+    func testAgentsInOneAppAreMeasuredApart() throws {
+        let pid = try oneApp("Claude"); defer { for p in pid.values { kill(p, SIGKILL) } }
+        let f = Families(); f.session = { $0.path.hasSuffix("/claude") }
+        // The app asks first, through its server. What its sessions run is not its work, although they haven't asked for anything yet.
+        let whole = try XCTUnwrap(f.agent(of: try XCTUnwrap(pid["700"]))); XCTAssertTrue(whole.isApp); XCTAssertEqual(whole.pid, pid["app"])
+        XCTAssertEqual(f.sample()[whole.id]?.work.map(\.pid), [try XCTUnwrap(pid["700"])])
+        // Each session asks through what it started, before and after the other is known.
+        let one = try XCTUnwrap(f.agent(of: try XCTUnwrap(pid["300"]))), first = f.sample(), two = try XCTUnwrap(f.agent(of: try XCTUnwrap(pid["500"])))
+        XCTAssertEqual(one.pid, pid["one"]); XCTAssertEqual(two.pid, pid["two"]); XCTAssertNotEqual(one.name, two.name); XCTAssertFalse(one.isApp)
+        XCTAssertEqual(first[one.id]?.work.map(\.pid), [try XCTUnwrap(pid["300"])])
+        for _ in 0..<3 {
+            let s = f.sample(); XCTAssertEqual(s.count, 3)
+            for (a, k, mb) in [(one, "300", 300), (two, "500", 500), (whole, "700", 700)] {
+                let w = try XCTUnwrap(s[a.id]).work; XCTAssertEqual(w.map(\.pid), [pid[k]!], a.name); XCTAssertEqual(Double(w.reduce(0) { $0 + $1.bytes } >> 20), Double(mb), accuracy: 30, a.name)
+            }
+        }
+        XCTAssertEqual(f.agent(of: pid["300"]!), one, "the same one every time")
+        // What the person saw: told off for memory that was somebody else's, before its own work had begun.
+        let turns = Agents(totalMB: 65_536), used = { Agents.World(usedMB: 9_000) }; turns.look(f.sample(), used())
+        let g = turns.claim(one, ClaimAsk(mb: 400), now: 100); XCTAssertEqual(g.answer, "go"); XCTAssertEqual(turns.claim(two, ClaimAsk(mb: 600), now: 100).answer, "go")
+        for t in stride(from: 105, through: 125, by: 5) { turns.tick(t, f.sample(), used()); let r = turns.renew(one, try XCTUnwrap(g.claim), now: t); XCTAssertEqual(r.answer, "go", r.message); XCTAssertFalse(r.message.contains("You used"), r.message) }
+        // By name alone it would be one agent, as before.
+        let plain = Families(); XCTAssertEqual(plain.agent(of: pid["300"]!)?.pid, pid["app"])
+    }
+    /// Whatever isn't told apart when it asks must not be left out when it's measured, or nobody would answer for it.
+    func testASessionInAnotherAppStaysTheApps() throws {
+        let pid = try oneApp("Editor"); defer { for p in pid.values { kill(p, SIGKILL) } }
+        let whole = AgentID(id: try XCTUnwrap(Families.number(pid["app"]!)), pid: pid["app"]!, name: "Editor", isApp: true)
+        let f = Families(); f.session = { $0.path.hasSuffix("/claude") }; f.remember(whole, chain: [])
+        for _ in 0..<2 {
+            XCTAssertTrue(try XCTUnwrap(f.sample()[whole.id]).work.contains { $0.pid == pid["300"] }, "measured with the app")
+            XCTAssertEqual(f.agent(of: pid["300"]!), whole, "and it asks as the app")
+        }
+    }
     /// One failed look must not turn an agent into somebody else, or its own claim would answer "stop".
     func testAFailedLookMakesNobodyNew() throws {
         let f = Families(), a = try XCTUnwrap(f.agent(of: getpid())); f.blind = { $0 != getpid() }

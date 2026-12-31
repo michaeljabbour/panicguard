@@ -22,6 +22,9 @@ impl Agent {
 }
 #[test] fn helper() {
     if let Ok(d) = std::env::var("TT_FILES") { let d = PathBuf::from(d); let r = Agent::new(&d).call("claim", json!({"mb": 50, "worktree": d.join("app"), "paths": ["src"], "why": "Editing"})).1; std::fs::write(d.join("began"), r.to_string()).unwrap(); ms(60_000); return }
+    // One app, with whoever its folder says: sessions that each take a turn for work of their own, and the app's own server.
+    if let Ok(d) = std::env::var("TT_APP") { let d = PathBuf::from(d); let _k: Vec<Kid> = std::fs::read_to_string(d.join("starts")).unwrap().lines().map(|n| Kid(Command::new(d.join(n)).args(["--exact", "helper"]).env_remove("TT_APP").env("TT_SESSION", &d).stdout(Stdio::null()).spawn().unwrap())).collect(); ms(60_000); return }
+    if let Ok(d) = std::env::var("TT_SESSION") { let d = PathBuf::from(d); let me = std::env::current_exe().unwrap(); let me = me.file_name().unwrap().to_string_lossy().into_owned(); let r = Agent::new(&d).call("claim", json!({"mb": 50, "minutes": 5, "why": "A session"})).1; std::fs::write(d.join(format!("{me}.new")), r.to_string()).unwrap(); std::fs::rename(d.join(format!("{me}.new")), d.join(format!("{me}.said"))).unwrap(); ms(60_000); return }
     let Ok(f) = std::env::var("TT_TICK") else { return }; for i in 0..3000u32 { std::fs::write(&f, i.to_string()).ok(); ms(20); }
 }
 /// A program under its own name whose file shows whether it's moving. It isn't this test's helper in the eyes of the guard: it's started apart.
@@ -81,6 +84,16 @@ fn turns(d: &Path) -> Value { serde_json::from_slice::<Value>(&tg(d, &["--turns"
     for n in ["bash", "explorer", "no such app"] { assert!(!a.call("pause_app", q(n)).0, "{n}") }
 }
 /// Memory is only pretended to run out. The guard, the agent and its helper are real. `TG_ONLY` names nobody, so no app on this computer is touched.
+/// Two sessions and a server that one app started: three that ask, and none answers for another.
+#[test] fn agents_in_one_app_are_told_apart() {
+    let _h = unheld(); let d = folder("oneapp"); let _g = guard(&d); let exe = |n: &str| if cfg!(windows) { format!("{n}.exe") } else { n.to_string() };
+    for n in ["theapp", "sessiona", "sessionb", "server"] { std::fs::copy(std::env::current_exe().unwrap(), d.join(exe(n))).unwrap(); }
+    std::fs::write(d.join("starts"), ["sessiona", "sessionb", "server"].map(exe).join("\n")).unwrap();
+    let _app = Kid((0..30).find_map(|_| Command::new(d.join(exe("theapp"))).args(["--exact", "helper"]).env("TT_APP", &d).stdout(Stdio::null()).spawn().map_err(|_| ms(100)).ok()).expect("the app should start"));
+    let said = ["sessiona", "sessionb", "server"].map(|n| { let f = d.join(format!("{}.said", exe(n))); for _ in 0..200 { if f.exists() { break } ms(100) } serde_json::from_str::<Value>(&std::fs::read_to_string(&f).unwrap()).unwrap() });
+    for r in &said { assert_eq!(r["answer"], "go", "{r}"); assert!(!r["message"].as_str().unwrap_or("").contains("You used"), "{r}"); }
+    let (_, s) = Agent::new(&d).call("mac_status", json!({"limit": 1})); let t = s["agents"]["turns"].to_string(); for n in ["sessiona", "sessionb", "server"] { assert_eq!(t.matches(n).count(), 1, "{n}: {t}") }
+}
 #[test] fn agents_give_way_before_apps_do() {
     let _all = HELD.write().unwrap_or_else(|e| e.into_inner()); let d = folder("short"); set(&d, json!({"autoPause": true})); let f = d.join("free"); std::fs::write(&f, "9000").unwrap(); let g = Kid(tg(&d, &["--guard"]).env("TG_STRAIN", &f).env("TG_ONLY", "nobody").env("TG_NOTICES", "1").stdout(Stdio::null()).spawn().unwrap()); ready(&d); let mut a = Agent::new(&d);
     let (_, r) = a.call("claim", json!({"mb": 400, "least_mb": 200, "minutes": 5, "why": "A build"})); assert_eq!(r["answer"], "go", "{r}"); let id = r["claim"].clone(); let app = App::new(&d, "helper"); ms(1500); assert!(app.moves());

@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- On a Mac, each Claude Code session in the Claude app counts by itself, with its own points. Before, all of them and the app were one agent, so a session could be told it used memory that belonged to another session or to the app.
+
 ## 0.6.4, December 31, 2026
 
 - Agents are told when to ask for a turn. Connecting a tool also adds a short skill that asks Claude Code, Codex and others to take a turn before heavy work. Each agent still decides whether to follow it. An open Claude Code session picks it up. Tools that are connected already are asked about once.

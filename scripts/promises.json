@@ -1,4 +1,15 @@
 {
+ "Unreleased": [
+  {
+   "note": "On a Mac, each Claude Code session in the Claude app",
+   "tests": [
+    "Tests/TheGuardCoreTests/FamilyTests.swift: testASessionInAnAppIsItsOwnAgent",
+    "Tests/TheGuardCoreTests/FamilyTests.swift: testAgentsInOneAppAreMeasuredApart",
+    "Tests/TheGuardCoreTests/FamilyTests.swift: testASessionInAnotherAppStaysTheApps"
+   ],
+   "by_hand": "The tests stand in for Anthropic's signature. Start two sessions in the Claude app, let both ask for a turn, and see two agents."
+  }
+ ],
  "0.6.4": [
   {
    "note": "Agents are told",
