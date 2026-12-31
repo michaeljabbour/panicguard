@@ -364,7 +364,7 @@ public final class Agents {
             return
         }
         for x in f where x.step >= .less { let k = p.id.name + "\u{0}" + x.signal; if worst[k]?.outcome == "" { worst[k]!.outcome = x.measured == nil ? "It starts nothing new until it can be measured." : ["loose": "The helper now counts toward its share.", "late": "Its claim ends, so others can have the memory.", "retries": "Its bids count for less.", "pieces": "Its bids count for less.", "undone": "It was refused."][x.signal] ?? "It was asked to use less."; if x.measured != nil { decide(title(x, p.id.name) + ". " + worst[k]!.outcome) } } }
-        for s in ["over", "unclaimed"] { let k = p.id.name + "\u{0}" + s; if let w = worst[k], !w.live, w.outcome == "It was asked to use less." { worst[k]!.outcome = "It was asked to use less, and did." } }
+        for s in ["over", "unclaimed"] { let k = p.id.name + "\u{0}" + s; if let w = worst[k], w.outcome.hasPrefix("It was asked to use less") { worst[k]!.outcome = w.live ? "It was asked to use less." : "It was asked to use less, and did." } }
         for t in p.run { if let d = t.told, p.used <= d.mb + Self.noise, t.before > d.mb, now >= d.by - Self.answerWithin + 1 { decide("\(p.id.name) went from \(Words.gb(t.before)) to \(Words.gb(d.mb)) when asked."); t.told = nil } }
     }
     private func hold(_ p: Party, _ by: By, _ now: Int) { p.hold = Hold(by: by, since: now, what: p.hold?.what, mb: p.hold?.mb ?? 0, frozen: p.hold?.frozen ?? false); deeds.append(.hold(p.id.id, by)); dirty = true }
