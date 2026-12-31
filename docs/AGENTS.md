@@ -37,6 +37,7 @@ Open **Console → Settings → AI tools**. Agent apps can request resources. [A
 | Status | How to read it |
 | --- | --- |
 | Profile | **Registered** points to this installation. **Ready** has no TheGuard entry. **Disabled**, **Custom entry** and **Other command** need review in the client. **Check profile** means the file could not be inspected safely. |
+| Last connected | When that tool last asked this copy of TheGuard for its tools, or **Not seen connecting yet**. |
 | Configured tools | **Resources** supports claims, renewals and releases. A claim can include a bid. **Full tools** also offers Mac status, reports, history, app control requests and feedback. Client permissions still apply. |
 | Live sessions | Each count represents a running local stdio server that completed the MCP handshake. Two windows can open two sessions. The scope shown here comes from the running server. Registered alone means no session was observed. |
 
