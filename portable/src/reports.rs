@@ -34,6 +34,8 @@ pub fn keep(k: &mut crate::keep::Keep) {
 }
 /// The start of one report's own text. Only a plain name is accepted, so nothing else can be opened with it.
 pub fn text(f: &str) -> Option<String> { if f.contains(['/', '\\']) || f.starts_with('.') { return None } std::fs::read(kept().join(f)).ok().map(|b| String::from_utf8_lossy(&b).into_owned()) }
+/// Where a report is, for an agent the person asked to read it. The kept copy first, because a cleaning program can remove the other.
+pub fn find(f: &str) -> Option<String> { if f.contains(['/', '\\']) || f.starts_with('.') { return None } std::iter::once(kept()).chain(folders()).map(|d| d.join(f)).find(|p| p.exists()).map(|p| p.display().to_string()) }
 pub fn views(v: &[Value]) -> Vec<crate::state::Report> { let t = |v: &Value| v.as_str().unwrap_or("").to_string(); v.iter().map(|r| crate::state::Report { title: t(&r["title"]), explanation: t(&r["explanation"]), app: t(&r["app"]), times: r["times"].as_u64().unwrap_or(1), latest: r["latest"].as_u64().unwrap_or(0), system: r["title"] == "Your computer crashed", file: t(&r["file"]), each: r["each"].as_array().into_iter().flatten().map(|s| crate::state::Seen { at: s["at"].as_u64().unwrap_or(0), file: t(&s["file"]) }).collect() }).collect() }
 /// The name of the file says enough: whether it was the system, and which app.
 fn read(f: &str) -> Option<(bool, String)> {

@@ -15,9 +15,9 @@ TheGuard is a small menu for Mac, Windows and Linux. [Try it in your browser](ht
 
 **[Latest downloads](https://github.com/michaeljabbour/theguard/releases/latest)** for Mac and Linux. Windows builds from source while signing is pending. [Release history](CHANGELOG.md) · [Roadmap](docs/ROADMAP.md)
 
-**0.6.3** looks inside Docker, gives the computer a page of its own, shows agents bidding live and adds camera and screen use to the time record. **0.6.2** fixed missed Claude Code approvals and agents losing their connection after an update. It also kept subscription limits in the history and gave the voice shorter sentences. **0.6.1** started the menu and console with the agents that need you, then context and subscription limits, and added History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
+**0.6.4** never pauses an agent for its bid, gives connected agents a skill that says when to ask for a turn, reads Copilot and Antigravity limits through their own command-line tools once you allow it, and hands a crash to an agent to investigate. **0.6.3** looks inside Docker, gives the computer a page of its own, shows agents bidding live and adds camera and screen use to the time record. **0.6.2** fixed missed Claude Code approvals and agents losing their connection after an update. It also kept subscription limits in the history and gave the voice shorter sentences. **0.6.1** started the menu and console with the agents that need you, then context and subscription limits, and added History, a Workload page, warnings when agents edit the same files, and optional token and cost figures. [Connections](docs/AGENTS.md#connect) adds one agent or usage source at a time, with [usage and forecasts](docs/USAGE.md) for several providers. [See what changed](CHANGELOG.md).
 
-**0.5.4** added Small and Large menus on Mac. Open **Agents → Setup** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
+**0.5.4** added Small and Large menus on Mac. Open **Settings → AI tools** to see which clients have TheGuard configured, which are connected now and what tools they can use. [Session reporting](docs/HEALTH.md) adds context usage and approval requests when clients report them.
 
 ## Install
 
@@ -87,11 +87,11 @@ Choose **Send feedback** from the menu, press **Feedback** in the console, or ri
 
 ## Updates
 
-Choose **Install and restart** when a new stable GitHub release appears. TheGuard checks at most once every 24 hours when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
+Choose **Install and restart** when a new stable GitHub release appears. TheGuard checks every few hours and when you open it, at most once an hour, when enabled. Updating restarts monitoring and resumes held apps. Older builds that open the release page need one manual upgrade first.
 
 ## For AI agents
 
-**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI agents → MCP registration**. Reload each client and review its approval prompts. Session reporting and resource registration are independent.
+**[Register MCP for resource bidding](docs/AGENTS.md#connect)** once per client profile. On Mac, use the first-launch option or **Settings → AI tools**. Reopen sessions that are already open, and review the approval prompts. Session reporting and resource registration are independent.
 
 Open **Agents → Sessions** to see what each agent is doing, how full its context is and what is left of your subscription. **Workload** shows what they started. [Connect local adapters](docs/HEALTH.md) for approvals, context estimates, retry counts, possible stalls and local model use.
 
@@ -99,9 +99,9 @@ Open **Agents → Sessions** to see what each agent is doing, how full its conte
 
 An agent says how much memory its work needs, and starts when there's room. If several want it, the highest bid goes first, and nobody waits forever. A share is always kept free for you, and no bid can buy it. TheGuard measures what each agent really uses, whatever it says. When memory runs short, agents give way before your apps do.
 
-With the full MCP toolset, an agent may pause an app you aren't using. You're told each time, and one click undoes it. You can make them ask first, or never. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
+With the full MCP toolset, an agent may ask to pause an app you aren't using. You decide each time, and one click undoes it. You can let them do it and only be told, or never allow it. No agent can quit an app, change a setting or send a report. [How to connect one](docs/AGENTS.md).
 
-It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows.
+It works the other way too: **Ask** opens Claude Code, Codex, Gemini, Copilot or another agent you have, with what TheGuard knows. When an app crashes, **Investigate** opens your agent with the crash report and what this computer was doing at the time.
 
 ## The console
 

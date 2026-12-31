@@ -113,16 +113,17 @@ pub struct Settings {
     pub updates: bool, pub protected: Vec<String>,
     pub agents_share: bool, pub share_advice: bool, pub adjust_bids: bool,
     pub check_computer: bool,                            // look at this computer by itself while a window is open
+    pub skills_offered: bool,                            // telling tools that were connected before there was a skill
     pub tools_offered: bool,                             // connecting the AI tools here has been offered and answered
     pub refresh: Vec<String>,                            // providers asked for their limits every half hour. Only ones the person allowed
     pub usage_reserve: u64, pub consider: Vec<String>,   // percent of a limit to go easy on, and providers agents may be told about instead
-    pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen: asks before the first-run page has been seen, tells after
+    pub agents_pause: Option<String>,                    // never, ask or tell. None until chosen, which asks
     pub keep_free: u64,                                  // percent: 10, 15 or 20; 0 is automatic
     pub turn_order: String,                              // bid or asked
     pub never_bid: Vec<String>,                          // programs whose bids don't count
 }
-impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: true, adjust_bids: true, check_computer: true, tools_offered: false, refresh: vec![], usage_reserve: 10, consider: vec![], agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
-impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None if self.welcomed => "tell", None => "ask" } } }
+impl Default for Settings { fn default() -> Self { Settings { welcomed: false, open_at_login: false, finish: "system".into(), movement: true, line_sound: false, sounds: true, volume: 0.7, speak: false, voice: "marshall".into(), grouped: true, auto_pause: true, privacy: "first".into(), updates: true, protected: vec![], agents_share: true, share_advice: true, adjust_bids: true, check_computer: true, tools_offered: false, skills_offered: false, refresh: vec![], usage_reserve: 10, consider: vec![], agents_pause: None, keep_free: 0, turn_order: "bid".into(), never_bid: vec![] } } }
+impl Settings { pub fn agents_pause(&self) -> &str { match self.agents_pause.as_deref() { Some(x @ ("never" | "ask" | "tell")) => x, Some(_) => "never", None => "ask" } } }
 
 /// Whether it worked, and one sentence for the person.
 #[derive(Clone, Debug, PartialEq)] pub struct Done { pub ok: bool, pub message: String }
@@ -172,6 +173,8 @@ pub trait Act: Send + Sync {
     /// Agents installed here that can be asked, and asking one.
     fn helpers(&self) -> Vec<&'static str>;
     fn ask_helper(&self, name: &str);
+    /// Opens an agent about one crash, with its report. `file` is a report's plain name.
+    fn investigate(&self, name: &str, file: &str);
     fn open_new_version(&self);
     /// Looks for a new version now. The answer comes in `View::version_said` or `View::new_version`.
     fn check_version(&self) {}

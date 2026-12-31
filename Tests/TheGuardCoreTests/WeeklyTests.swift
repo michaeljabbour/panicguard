@@ -13,9 +13,9 @@ final class WeeklyTests: XCTestCase {
         let hw = Weekly.hardware(model:"MacBook-alice", cpu:"Intel Alice", gpu:"Apple M5 Max Alice")
         XCTAssertFalse(hw.lowercased().contains("alice"))
     }
-    func testDailyThrottle() {
-        XCTAssertTrue(Updates.due(last: 0, now: 20))
-        XCTAssertFalse(Updates.due(last: 100000, now: 186399))
-        XCTAssertTrue(Updates.due(last: 100000, now: 186400))
+    func testHourlyThrottle() {
+        XCTAssertTrue(Updates.due(last: 0, now: 20)); XCTAssertTrue(Updates.due(last: 100000, now: 50), "a clock that was set back")
+        XCTAssertFalse(Updates.due(last: 100000, now: 103599))
+        XCTAssertTrue(Updates.due(last: 100000, now: 103600))
     }
 }

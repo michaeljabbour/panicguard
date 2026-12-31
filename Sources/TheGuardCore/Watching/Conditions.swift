@@ -20,17 +20,23 @@ public struct Conditions: Equatable, Sendable {
     public var moved: [String]?               // AI providers that the hosts file sends elsewhere
     public var up: Int?                       // seconds since it started
     public var parts: [Row]                   // what it is made of, in the order to show it. Only what could be told
+    /// Raw readings for the console. Keep the rounded text and CLI output separate.
+    public private(set) var availableMB: Part?
+    public private(set) var load: Double?
+    public private(set) var chargePercent: Int?
     public struct Part: Equatable, Sendable { public var some, all: Int; public init(_ some: Int, of all: Int) { self.some = some; self.all = all } }
-    public init(power: Power, saving: Bool?, virtualMachine: Bool?, processors: Part?, diskMB: Part?, proxy: Bool?, translated: [String]? = nil, clock: Int? = nil, moved: [String]? = nil, up: Int? = nil, parts: [Row] = []) {
+    public init(power: Power, saving: Bool?, virtualMachine: Bool?, processors: Part?, diskMB: Part?, proxy: Bool?, translated: [String]? = nil, clock: Int? = nil, moved: [String]? = nil, up: Int? = nil, parts: [Row] = [], availableMB: Part? = nil, load: Double? = nil, chargePercent: Int? = nil) {
+        self.availableMB = availableMB; self.load = load; self.chargePercent = chargePercent
         self.power = power; self.saving = saving; self.virtualMachine = virtualMachine; self.processors = processors; self.diskMB = diskMB; self.proxy = proxy
         self.translated = translated; self.clock = clock; self.moved = moved; self.up = up; self.parts = parts
     }
     public static let sample = Conditions(power: .battery, saving: false, virtualMachine: false, processors: Part(16, of: 16), diskMB: Part(38_000, of: 953_000), proxy: true, translated: ["Codex"], clock: 3, moved: [], up: 17 * 86_400, parts: [
         part("Computer", "Model", "MacBook Pro (16-inch, 2024)"), part("Computer", "System", "macOS 26.2"), part("Computer", "Kind of processor", "Apple silicon"), part("Processor", "Name", "Apple M4 Max"), part("Processor", "Cores", "16: 12 performance, 4 efficiency"), part("Processor", "Work in line", "5.2 for 16", queue), part("Processor", "Heat", "Normal"),
-        part("Graphics", "Name", "Apple M4 Max"), part("Graphics", "Cores", "40"), part("Memory", "Installed", "64 GB"), part("Memory", "Available now", "46 GB", available), part("Memory", "Moved to disk", "1 GB", swap), part("Battery", "Charge", "64%"), part("Battery", "Still holds", "91% of what it did when new"), part("Battery", "Times charged", "212")])
+        part("Graphics", "Name", "Apple M4 Max"), part("Graphics", "Cores", "40"), part("Memory", "Installed", "64 GB"), part("Memory", "Available now", "46 GB", available), part("Memory", "Moved to disk", "1 GB", swap), part("Battery", "Charge", "64%"), part("Battery", "Still holds", "91% of what it did when new"), part("Battery", "Times charged", "212")],
+        availableMB: Part(46 * 1024, of: 64 * 1024), load: 5.2, chargePercent: 64)
     static let queue = "How many things wanted a processor in the last minute. Above the number of processors, they wait for each other.", available = "Free, plus what the system can take back at once.", swap = "Memory with no room left in the chips. Reading it back is slow.", vram = "A local model that fits in it runs much faster."
     static func part(_ group: String, _ name: String, _ x: String, _ why: String = "") -> Row { Row(group: group, name: name, is: x, why: why, matters: false) }
-    static func size(_ mb: Int) -> String { mb < 1024 ? "\(mb) MB" : "\(Int((Double(mb) / 1024).rounded())) GB" }
+    public static func size(_ mb: Int) -> String { mb < 1024 ? "\(mb) MB" : "\(Int((Double(mb) / 1024).rounded())) GB" }
     static func ago(_ s: Int) -> String { func n(_ n: Int, _ w: String) -> String { "\(n) \(w)\(n == 1 ? "" : "s") ago" }; return s < 3600 ? n(max(1, s / 60), "minute") : s < 2 * 86_400 ? n(s / 3600, "hour") : n(s / 86_400, "day") }
 
     public var rows: [Row] {
@@ -66,8 +72,9 @@ public struct Conditions: Equatable, Sendable {
         let v = try? URL(fileURLWithPath: NSHomeDirectory()).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
         var disk: Part?; if let free = v?.volumeAvailableCapacityForImportantUsage, let all = v?.volumeTotalCapacity, all > 0 { disk = Part(Int(free >> 20), of: all >> 20) }
         var vm: Int32 = 0, n = MemoryLayout<Int32>.size; let known = sysctlbyname("kern.hv_vmm_present", &vm, &n, nil, 0) == 0
+        let hardware = Inside.parts()
         return Conditions(power: source(), saving: info.isLowPowerModeEnabled, virtualMachine: known ? vm != 0 : nil, processors: Part(info.activeProcessorCount, of: info.processorCount), diskMB: disk, proxy: proxied(info.environment),
-                          translated: Inside.translated(), clock: Clock.ahead(), moved: hosts(), up: Clock.running(), parts: Inside.parts())
+                          translated: Inside.translated(), clock: Clock.ahead(), moved: hosts(), up: Clock.running(), parts: hardware.rows, availableMB: hardware.available, load: hardware.load, chargePercent: hardware.charge)
     }
     private static func source() -> Power {
         guard let all = IOPSCopyPowerSourcesInfo()?.takeRetainedValue() else { return .unknown }
@@ -142,20 +149,26 @@ enum Inside {
     private static func words(_ v: Any?) -> String? { (v as? String ?? (v as? Data).map { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }).flatMap(tidy) }
     private static func number(_ v: Any?) -> Int? { (v as? NSNumber)?.intValue }
 
-    static func parts() -> [Conditions.Row] {
+    static func parts() -> (rows: [Conditions.Row], available: Conditions.Part?, load: Double?, charge: Int?) {
         var v: [Conditions.Row] = []
         func add(_ g: String, _ n: String, _ x: String?, _ why: String = "") { if let x { v.append(Conditions.part(g, n, x, why)) } }
         let info = ProcessInfo.processInfo, os = info.operatingSystemVersion, all = info.processorCount
         let product = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product"); if product != 0 { defer { IOObjectRelease(product) }; add("Computer", "Model", words(value(product, "product-name")) ?? text("hw.model")) } else { add("Computer", "Model", text("hw.model")) }
         add("Computer", "System", "macOS \(os.majorVersion).\(os.minorVersion)" + (os.patchVersion > 0 ? ".\(os.patchVersion)" : "")); add("Computer", "Kind of processor", apple ? "Apple silicon" : "Intel")
         add("Processor", "Name", text("machdep.cpu.brand_string")); add("Processor", "Cores", cores(all))
-        var load = [0.0]; if getloadavg(&load, 1) == 1 { add("Processor", "Work in line", String(format: "%.1f for %d", load[0], all), Conditions.queue) }
+        var reading = [0.0]
+        let load = getloadavg(&reading, 1) == 1 ? reading[0] : nil
+        if let load { add("Processor", "Work in line", String(format: "%.1f for %d", load, all), Conditions.queue) }
         let heat = info.thermalState.rawValue; add("Processor", "Heat", ["Normal", "Warm", "Hot", "Too hot"][min(3, max(0, heat))], heat > 1 ? "macOS slows the processors until it cools down." : "")
         graphics(add)
         add("Memory", "Installed", Conditions.size(Int(info.physicalMemory >> 20)))
-        if let used = Sensors.memoryUsed(host: host) { add("Memory", "Available now", Conditions.size(Int((info.physicalMemory - min(used, info.physicalMemory)) >> 20)), Conditions.available) }
+        let available = Sensors.memoryUsed(host: host).map { used in
+            Conditions.Part(Int((info.physicalMemory - min(used, info.physicalMemory)) >> 20), of: Int(info.physicalMemory >> 20))
+        }
+        if let available { add("Memory", "Available now", Conditions.size(available.some), Conditions.available) }
         let swap = Int(Sensors.swap() >> 20); add("Memory", "Moved to disk", swap == 0 ? "Nothing" : Conditions.size(swap), swap == 0 ? "" : Conditions.swap)
-        battery(add); return v
+        let charge = battery(add)
+        return (v, available, load, charge)
     }
     /// Each kind has a name of its own, which has changed with the chips, so macOS is asked for it.
     private static func cores(_ threads: Int) -> String {
@@ -173,14 +186,16 @@ enum Inside {
             if !apple, let mb = number(value(s, "VRAM,totalMB")), mb > 0 { add("Graphics", "Own memory", Conditions.size(mb), Conditions.vram) }
         }
     }
-    private static func battery(_ add: (String, String, String?, String) -> Void) {
-        let b = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery")); guard b != 0 else { return }; defer { IOObjectRelease(b) }
-        func share(_ a: Int?, _ of: Int?) -> String? { guard let a, let of, a >= 0, of > 0 else { return nil }; return "\(min(100, a * 100 / of))%" }
-        guard value(b, "BatteryInstalled") as? Bool != false else { return }
-        add("Battery", "Charge", share(number(value(b, "CurrentCapacity")), number(value(b, "MaxCapacity"))), "")
+    private static func battery(_ add: (String, String, String?, String) -> Void) -> Int? {
+        let b = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSmartBattery")); guard b != 0 else { return nil }; defer { IOObjectRelease(b) }
+        func share(_ a: Int?, _ of: Int?) -> Int? { guard let a, let of, a >= 0, of > 0 else { return nil }; return min(100, a * 100 / of) }
+        guard value(b, "BatteryInstalled") as? Bool != false else { return nil }
+        let charge = share(number(value(b, "CurrentCapacity")), number(value(b, "MaxCapacity")))
+        add("Battery", "Charge", charge.map { String($0) + "%" }, "")
         let holds = number(value(b, "NominalChargeCapacity")) ?? number(value(b, "AppleRawMaxCapacity")) ?? (apple ? nil : number(value(b, "MaxCapacity")))
-        add("Battery", "Still holds", share(holds, number(value(b, "DesignCapacity"))).map { $0 + " of what it did when new" }, "")
+        add("Battery", "Still holds", share(holds, number(value(b, "DesignCapacity"))).map { String($0) + "% of what it did when new" }, "")
         add("Battery", "Times charged", number(value(b, "CycleCount")).flatMap { $0 > 0 ? String($0) : nil }, "")
+        return charge
     }
 
     // MARK: translation

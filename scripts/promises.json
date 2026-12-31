@@ -1,0 +1,166 @@
+{
+ "0.6.4": [
+  {
+   "note": "Agents are told",
+   "tests": [
+    "integrations/test_registration.py: test_comes_with_the_connection_and_goes_with_the_last",
+    "scripts/check-clients.py: lists the skill",
+    "scripts/check-clients.py: a Claude Code session that was already open learns of the skill",
+    "portable/src/ui/tests.rs: tools_are_offered_once"
+   ],
+   "by_hand": "How often a real model follows the skill isn't known. The note says that each agent decides."
+  },
+  {
+   "note": "**Check and repair**",
+   "tests": [
+    "integrations/test_registration.py: test_every_state_at_once",
+    "integrations/test_registration.py: test_a_server_that_breaks",
+    "integrations/test_registration.py: test_sharing_off_tools_missing_or_not_running",
+    "integrations/test_registration.py: test_settings_without_the_app",
+    "integrations/test_registration.py: test_only_proof_of_this_copy_counts",
+    "integrations/test_registration.py: test_a_skills_folder_that_is_a_file",
+    "integrations/test_registration.py: test_turned_off_for_one_project",
+    "integrations/test_sessions.py: test_repair_replaces_only_our_own_handlers_that_lead_nowhere",
+    "Tests/TheGuardTests/MCPConnectionTests.swift: testACheckThatFoundTroubleIsShownWhole",
+    "Tests/TheGuardTests/MCPConnectionTests.swift: testACheckOfTheHooksNeverTurnsAFailureIntoGoodNews",
+    "scripts/check-clients.py: entries that lead nowhere and missing skills are repaired",
+    "scripts/check-clients.py: nobody is called connected before it was",
+    "scripts/check-clients.py: with TheGuard closed, nothing is called connected",
+    "portable/src/ui/tests.rs: this_computer_is_one_click_from_now",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: settings: one button checks every connection",
+    "integrations/test_registration.py: test_blocked_by_the_tools_own_settings",
+    "integrations/test_registration.py: test_an_app_that_was_removed_since"
+   ],
+   "by_hand": "Press it in the signed app, then make a claim from a new Claude Code and a new Codex session. Cursor, Antigravity and Amplifier were not run."
+  },
+  {
+   "note": "Gemini CLI and Qwen",
+   "tests": [
+    "Tests/TheGuardTests/MCPConnectionTests.swift: testRealClientsAreKnownByTheirOwnNames",
+    "scripts/check-clients.py: each is called connected after it was, with the time"
+   ]
+  },
+  {
+   "note": "Codex connects with",
+   "tests": [
+    "integrations/test_registration.py: test_json_only_setup_does_not_require_toml"
+   ]
+  },
+  {
+   "note": "Tools that have no settings",
+   "tests": [
+    "integrations/test_registration.py: test_a_tool_without_a_settings_file_gets_one"
+   ]
+  },
+  {
+   "note": "**Copy instructions**",
+   "tests": [
+    "portable/src/ui/tests.rs: the_instructions_can_be_copied_whoever_is_bidding",
+    "Sources/TheGuard/Checks/StudioAgents.swift: table: the instructions can be copied while agents bid",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: settings: the instructions can be copied"
+   ]
+  },
+  {
+   "note": "The Computer page on a Mac",
+   "tests": [
+    "Tests/TheGuardTests/ComputerReadingsTests.swift: testOverviewUsesMeasuredRatiosAndTheDiskCheck",
+    "Tests/TheGuardTests/ComputerReadingsTests.swift: testMissingValuesAreNotZeroAndDesktopHasNoBatteryDial",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: hardware details",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: container details"
+   ]
+  },
+  {
+   "note": "On a Mac, connections",
+   "tests": [
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: now: opens AI tools in Settings",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: settings: both permissions are available",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: agents: no second setup page"
+   ]
+  },
+  {
+   "note": "Bidding never pauses",
+   "tests": [
+    "Tests/TheGuardCoreTests/ClaimTests.swift: testNothingIsPausedWhileThereIsMemory",
+    "portable/tests/held.rs: work_past_its_claim_is_never_paused",
+    "Tests/TheGuardCoreTests/ClaimTests.swift: testGoingQuietEndsTheClaimAndPausesNothing",
+    "portable/src/claims.rs: a_claim_not_renewed_ends"
+   ]
+  },
+  {
+   "note": "Agents' work is paused only",
+   "tests": [
+    "Tests/TheGuardCoreTests/SafetyTests.swift: testAnEmergencyTakesTheHeaviestJobFirst",
+    "Tests/TheGuardCoreTests/SafetyTests.swift: testWhatWasPausedWaitsForThePersonEvenIfTheAgentCloses",
+    "portable/tests/held.rs: an_emergency_waits_for_the_person",
+    "portable/tests/held.rs: with_pausing_off_agents_are_never_paused"
+   ],
+   "by_hand": "Tested with pretended readings, not on a computer that ran out of memory. The note says so."
+  },
+  {
+   "note": "Agents now ask you",
+   "tests": [
+    "Tests/TheGuardCoreTests/ComingTests.swift: testANewPersonSeesEverythingOn",
+    "portable/src/ui/tests.rs: agents_ask_before_they_pause_unless_someone_chose"
+   ]
+  },
+  {
+   "note": "**Investigate**",
+   "tests": [
+    "Tests/TheGuardTests/InvestigateTests.swift: testTheAgentStartsWithTheQuestionTheFactsAndTheReport",
+    "portable/src/guard.rs: an_agent_gets_the_question_and_the_facts_about_a_crash",
+    "portable/src/ui/tests.rs: a_crash_and_its_report",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: report: an agent can investigate it",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: an app that failed to start can be investigated"
+   ],
+   "by_hand": "Press it in the signed app and see the terminal open with the agent. The window itself isn't part of any test."
+  },
+  {
+   "note": "**Disk use** and",
+   "tests": [
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: disk use",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: open ports",
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: computer: an app that failed to start can be investigated",
+    "portable/src/ui/tests.rs: work_and_history_say_what_was_found"
+   ]
+  },
+  {
+   "note": "The menu shows",
+   "tests": [
+    "Sources/TheGuard/Checks/MenuCheck.swift: The menu shows which version this is",
+    "portable/src/ui/tests.rs: the_menu_shows_which_version_this_is"
+   ]
+  },
+  {
+   "note": "Copilot shows",
+   "tests": [
+    "integrations/test_budgets.py: test_a_plan_paid_by_an_organization",
+    "integrations/test_budgets.py: test_copilot_falls_back_to_billing_and_says_when_it_is_empty"
+   ],
+   "by_hand": "Compare one reading with GitHub's own page. Tested with recorded answers only."
+  },
+  {
+   "note": "Antigravity's own",
+   "tests": [
+    "integrations/test_budgets.py: test_clients_are_found_outside_a_terminal",
+    "integrations/test_budgets.py: test_what_agy_prints"
+   ],
+   "by_hand": "Compare one reading with Antigravity itself. Tested with recorded answers only."
+  },
+  {
+   "note": "What is missing",
+   "tests": [
+    "integrations/test_budgets.py: test_a_missing_github_permission_is_named",
+    "integrations/test_budgets.py: test_copilot_falls_back_to_billing_and_says_when_it_is_empty"
+   ],
+   "by_hand": "Press the install link."
+  },
+  {
+   "note": "A new version shows",
+   "tests": [
+    "Tests/TheGuardCoreTests/WeeklyTests.swift: testHourlyThrottle",
+    "portable/src/updates.rs: hourly_cache_survives_restart"
+   ],
+   "by_hand": "Whether opening the menu starts the check is seen only once a newer version is out."
+  }
+ ]
+}

@@ -3,12 +3,14 @@ import ServiceManagement
 import SwiftUI
 import TheGuardCore
 
-enum SettingsSection: String, CaseIterable { case general = "General", emergencies = "Emergencies", never = "Never pause", watching = "Watching", agents = "AI agents", sound = "Sound and movement" }
+enum SettingsSection: String, CaseIterable { case general = "General", emergencies = "Emergencies", never = "Never pause", watching = "Watching", agents = "AI agents", tools = "AI tools", sound = "Sound and movement" }
 
-/// The console's Settings tab. Six sections. Whatever doesn't fit the window scrolls under the heading.
+/// The console's Settings tab. Whatever doesn't fit the window scrolls under the heading.
 struct SettingsView: View {
     @ObservedObject var model: ConsoleModel
-    let total: UInt64
+    @ObservedObject var watch: Watch
+    private var total: UInt64 { watch.reading.totalBytes }
+    @State private var editingRules = false
     @AppStorage("finish") private var finish = "system"
     @AppStorage("widePressure") private var widePressure = false
     @AppStorage("updates") private var updates = true
@@ -30,7 +32,6 @@ struct SettingsView: View {
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var problem: String?
     @State private var answer: String?
-    @State private var copied = false
     @State private var lines = LineModel()
     @State private var seen = false
     @State private var last: CGPoint?
@@ -43,9 +44,22 @@ struct SettingsView: View {
                     Button { model.section = s } label: { Text(s.rawValue).font(.system(size: 14, weight: .medium)).frame(maxWidth: .infinity, alignment: .leading) }.buttonStyle(QuietButton(on: model.section == s, quiet: model.section != s, height: 36, side: 12)).accessibilityAddTraits(model.section == s ? .isSelected : []).accessibilityIdentifier("console.section.\(s.rawValue)")
                 }
             }.frame(width: 196).padding(.leading, 28).padding(.top, 22)
-            GeometryReader { g in page(min(674, g.size.width - 110)).padding(.leading, min(72, max(40, g.size.width - 674 - 110))) }
+            GeometryReader { g in
+                if model.section == .tools {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("AI tools").font(.system(size: 30, weight: .light)).accessibilityAddTraits(.isHeader)
+                            .padding(.leading, 28).padding(.top, 22)
+                        ConnectionsView(stacked: g.size.width < 800, watch: watch)
+                    }
+                } else {
+                    page(min(674, g.size.width - 110)).padding(.leading, min(72, max(40, g.size.width - 674 - 110)))
+                }
+            }
         }
         .background(Seen { seen = $0 })
+        .sheet(isPresented: $editingRules) {
+            AgentsView(watch: watch, page: .rubric).frame(width: 900, height: 544).finished()
+        }
         .task(id: answer) { guard answer != nil, answer != "Checking…", (try? await Task.sleep(for: .seconds(60))) != nil else { return }; answer = nil }      // an answer is about the moment it was given
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: DispatchQueue.main)) { _ in if protected != Prefs.protected { protected = Prefs.protected }; if may != Prefs.agentsPause { may = Prefs.agentsPause } }     // the menu can change them too
     }
@@ -61,6 +75,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var options: some View {
         switch model.section {
+        case .tools: EmptyView() // Has its own scrolling list.
         case .general:
             row("Open when I log in", problem) { flip("Open when I log in", $login) }.onChange(of: login) { _, on in
                 guard on != (SMAppService.mainApp.status == .enabled) else { return }
@@ -71,7 +86,7 @@ struct SettingsView: View {
             row("Menu size", "Large shows context, limits and sessions beside your apps.") {
                 choose("Menu size", $widePressure, [(false, "Small"), (true, "Large")])
             }
-            row("Look for new versions", "Checks GitHub at most once every 24 hours. You choose when to install.") { flip("Look for new versions", $updates) }
+            row("Look for new versions", "Checks GitHub every few hours and when you open TheGuard, at most once an hour. You choose when to install.") { flip("Look for new versions", $updates) }
             row("Version \(Watch.version)", answer) { HStack(spacing: 6) {
                 UpdateButton(watch: AppDelegate.watch)
                 Button("View on GitHub") { NSWorkspace.shared.open(Updates.home) }.buttonStyle(PillButton())
@@ -88,13 +103,12 @@ struct SettingsView: View {
             row("Tell me about camera, microphone and screen use", "The menu always shows what's in use now.") { choose("Tell me about camera, microphone and screen use", $privacy, [("first", "First time"), ("ai", "AI apps"), ("always", "Every time"), ("never", "Never")]) }
         case .agents:
             row("Let agents share this computer", "They see what's busy, claim room and bid for a turn.") { flip("Let agents share this computer", $share) }
-            row("Agents and AI sources", "Connect individual clients, review permissions and manage usage reports.") {
-                Button("Setup") { model.showAgents(.connections) }.buttonStyle(PillButton())
+            row("Agent rules", "Review the limits TheGuard uses to flag trouble.") {
+                Button("Edit rules…") { editingRules = true }.buttonStyle(PillButton())
             }
-            row("Agents can pause your apps", "You're told each time, and one click undoes it. They never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
+            row("Agents can pause your apps", "To make room for their work. One click undoes it, and they never quit anything.") { choose("Agents can pause your apps", Binding(get: { may }, set: { may = $0; Prefs.agentsPause = $0 }), [("never", "Never"), ("ask", "Ask me"), ("tell", "Yes, tell me")]) }
             row("Always keep free", "No agent can use this memory. Automatic is \(Self.automatic(total)) here.") { choose("Always keep free", $keepFree, [(0, "Automatic"), (10, "10%"), (15, "15%"), (20, "20%")]) }
             row("Who goes first") { choose("Who goes first", $order, [("bid", "Highest bid"), ("asked", "First to ask")]) }
-            row("Tell your agents", "Agents connected to TheGuard know already. Paste this for the rest.") { Button(copied ? "Copied" : "Copy the prompt") { copyText(AgentPrompt.text); Copied.show($copied) }.buttonStyle(PillButton()) }
         case .sound:
             row("Play sounds") { flip("Play sounds", $sounds) }
             row("Volume") { Slider(value: $volume, in: 0.1...1).frame(width: 180).tint(p.ink).accessibilityLabel("Volume") }.disabled(!sounds && !speak && !lineSound)
@@ -152,7 +166,7 @@ struct SettingsView: View {
         case .emergencies: return [l("a", width: 7, swing: 4, color: autoPause ? p.line : p.veryHeavy, felt: autoPause)]
         case .never: return (0..<3).map { l("\($0)", y: 21 + Double($0) * 16, width: 1 + Double($0) * 0.7, swing: 0.8 + Double($0) * 0.5) }
         case .watching: return [l("a", width: 1.6, swing: 1.4, bead: privacy != "never")]
-        case .agents: return share ? [l("a", y: 16, 0, w * 0.6, width: 5, swing: 2.4), l("b", 0, w * 0.34, width: 2, swing: 3), l("c", y: 60, w * 0.37, width: 8, swing: 0, color: p.line, felt: true, at: 0.03, size: CGSize(width: 14, height: 22))] : [l("a", width: 1.6, swing: 0.4, color: p.line)]
+        case .agents, .tools: return share ? [l("a", y: 16, 0, w * 0.6, width: 5, swing: 2.4), l("b", 0, w * 0.34, width: 2, swing: 3), l("c", y: 60, w * 0.37, width: 8, swing: 0, color: p.line, felt: true, at: 0.03, size: CGSize(width: 14, height: 22))] : [l("a", width: 1.6, swing: 0.4, color: p.line)]
         case .sound: return [l("a", width: 2.4, swing: movement ? 3 : 0)]
         }
     }

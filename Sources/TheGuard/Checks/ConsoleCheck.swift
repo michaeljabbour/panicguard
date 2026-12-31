@@ -39,11 +39,22 @@ import TheGuardCore
 
         // C1
         let free = parts().first { $0.value.contains("free of") || $0.name.contains("free of") }; say("now: says how much is free", (free.map { $0.name + $0.value } ?? "").contains("46 GB"), "\(String(describing: free))")
-        say("now: opens agent connections", await press("console.connections") && m.tab == .agents && m.agentPage == .connections)
+        say("now: opens AI tools in Settings", await press("console.connections") && m.tab == .settings && m.section == .tools)
+        say("settings: both permissions are available", part("Connect Antigravity MCP") != nil && part("Connect Antigravity usage") != nil)
+        say("settings: one button checks every connection", part("console.tools.repair") != nil)
+        say("settings: the instructions can be copied", part("Copy instructions") != nil)
         m.tab = .now; await wait(0.5)
         say("now: opens AI activity", await press("console.activity") && m.tab == .agents && m.agentPage == .health)
+        say("agents: no second setup page", part("Setup") == nil && part("Manage all") == nil)
         m.tab = .now; await wait(0.5)
         say("now: opens this computer", await press("console.computer") && m.tab == .computer)
+        say("computer: readings without registration controls", parts().contains { ($0.name + $0.value).contains("Memory available") } && part("AI tools") == nil && part("Connect Antigravity MCP") == nil)
+        say("computer: container details", await press("Containers") && parts().contains { ($0.name + $0.value).contains("Docker") })
+        say("computer: hardware details", await press("Hardware") && part("How to read the gauges") != nil)
+        say("computer: disk use", await press("Disk use") && (part("Measure again") ?? part("Measure")) != nil)
+        say("computer: open ports", await press("Ports") && parts().contains { ($0.name + $0.value).contains("Open ports") })
+        watch.resources.failures = [LaunchIssue(app: "Blender", detail: "It stopped within ten seconds.", repeated: true)]; await wait(0.4)
+        say("computer: an app that failed to start can be investigated", parts().contains { ($0.name + $0.value).contains("Repeated startup failures") } && part("console.investigate") != nil); watch.resources.failures = []
         m.tab = .now; await wait(0.5)
         // C2, and the action table's rows for a bundle and the record
         let bundle = part("Music"); say("bundle: offers everything without a mouse", bundle.map { Set(["Pause", "Show in Finder", "Never pause it", "Quit it…"]).isSubset(of: offers($0)) } ?? false, "\(bundle?.actions ?? [])")
@@ -84,7 +95,7 @@ import TheGuardCore
         say("record: Left goes back and Right goes on", k0 != nil && k1 != nil && k1! < k0! && m.pos! > k0!, "\(String(describing: k0)) \(String(describing: k1)) \(String(describing: m.pos))"); m.toNow(); await wait(0.3)
         // C3, a crash mark and a report
         let mark = part("console.mark"); say("crash mark: says what crashed, and when", mark?.name.contains("3 app crashes") ?? false, mark?.name ?? "none"); say("crash mark: offers the record's choices", mark.map { offers($0).contains("Replay from here") } ?? false)
-        await press("console.mark"); say("crash mark: opens its report", m.tab == .history && m.current != nil && part("console.story") != nil)
+        await press("console.mark"); say("crash mark: opens its report", m.tab == .history && m.current != nil && part("console.story") != nil); say("report: an agent can investigate it", part("console.investigate") != nil)
         say("report: the raw text isn't the first thing shown", !parts().contains { $0.value.contains("bug_type") }); await press("console.raw"); say("report: and is one click away", parts().contains { $0.value.contains("bug_type") })
         let rep = part("console.report"); say("report: offers everything without a mouse", rep.map { Set(["Show in Finder", "Copy the report"]).isSubset(of: offers($0)) } ?? false, "\(rep?.actions ?? [])")
         let rows = parts().filter { $0.id == "console.report" }; if let x = rows.last { AXUIElementPerformAction(x.e, kAXPressAction as CFString) }; await wait(0.4); say("report: click shows what happened", m.picked == ConsoleModel.notes)

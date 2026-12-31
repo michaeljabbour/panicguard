@@ -59,7 +59,7 @@ struct MenuBody: View {
 
     private var overview: some View {
         HStack {
-            button(.connections) { Label("Setup", systemImage: "link") }.accessibilityLabel(state.says(.connections))
+            button(.connections) { Label("AI tools", systemImage: "link") }.accessibilityLabel(state.says(.connections))
             Spacer(minLength: 0)
             button(.agents) { Label("Open Agents", systemImage: "arrow.up.right.square") }.accessibilityLabel(state.says(.agents))
         }.font(.system(size: 13, weight: .medium)).padding(.horizontal, 8).padding(.vertical, 5).overlay(alignment: .top) { Divider() }
@@ -355,6 +355,7 @@ struct MenuBody: View {
             button(.snooze) { Text(state.snoozed ? "Unsnooze" : "Snooze") }.help(state.snoozed ? "Hear warnings again" : "No warnings for an hour. Emergencies still get through.")
             button(.settings) { Text("Settings") }
             Spacer(minLength: 0)
+            Text(Watch.version).font(.system(size: 11.5, weight: .regular)).foregroundStyle(p.quiet).monospacedDigit().lineLimit(1).fixedSize().padding(.trailing, 2).help("TheGuard \(Watch.version)").accessibilityLabel("TheGuard version \(Watch.version)")
             if state.canExpand || state.wide {
                 button(.size) { Image(systemName: state.wide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 11)).frame(width: 14) }
                     .help(state.wide ? "Smaller" : "Larger, with subscription and sessions").accessibilityLabel(state.says(.size)).offers({ [] }, made: { state.anchor(.size, $0) })
@@ -366,7 +367,7 @@ struct MenuBody: View {
         VStack(spacing: 0) {
             if state.linksSetup || watch.newer == nil {
                 HStack(spacing: 2) {
-                    if state.linksSetup { button(.connections) { Text("Setup") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
+                    if state.linksSetup { button(.connections) { Text("AI tools") }.help("Connect agent apps and usage sources").accessibilityLabel(state.says(.connections)) }
                     Spacer(minLength: 0)
                     if watch.newer == nil { button(.update) { Text(watch.updateTitle) }.disabled(watch.checkingVersion).help("TheGuard " + Watch.version + ". Checks GitHub for a stable release").accessibilityLabel(watch.updateTitle + ", installed version " + Watch.version) }
                 }

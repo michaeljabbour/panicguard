@@ -4,7 +4,7 @@ import Foundation
 public enum AgentGuide {
     public static let told = AgentPrompt.text.components(separatedBy: "\n\n")
     public static let first = ["The memory kept free", "You, and the app in front of you", "The agent you put first", "The highest bid", "The longest wait"]
-    public static let short = ["No new claims", "The lowest bidder is asked to use less", "If it doesn’t, its work is held", "Then the biggest app is held, and you’re asked"]
+    public static let short = ["No new claims", "The lowest bidder is asked to use less", "Then the next lowest is asked", "Only when memory is nearly gone, work is paused, and you’re asked"]
 }
 
 /// The stretch of time the turns are drawn on. It grows with the work, and stops at eight hours.
@@ -127,12 +127,12 @@ public enum AgentWords {
     // MARK: the rubric
 
     public enum Limit: String, CaseIterable, Sendable { case note, less, hold
-        public var title: String { self == .note ? "Write it down" : self == .less ? "Ask for less" : "Hold it" }
+        public var title: String { self == .note ? "Write it down" : self == .less ? "Ask for less" : "Nothing new" }
         public var path: WritableKeyPath<RubricSignal, Double> { self == .note ? \.note : self == .less ? \.less : \.hold }
     }
     static func number(_ x: Double) -> String { let r = (x * 100).rounded() / 100; return r == r.rounded() && abs(r) < 1e9 ? "\(Int(r))" : String(format: "%.2f", r).replacingOccurrences(of: "0+$", with: "", options: .regularExpression) }
     public static func limit(_ s: RubricSignal, _ x: Double) -> String { number(x) + (s.measure == "used_over_claimed" ? "×" : s.measure.hasSuffix("_gb") ? " GB" : s.measure.hasSuffix("_secs") ? " s" : "") }
-    public static func editing(_ s: RubricSignal, _ l: Limit) -> String { plain(s.asks).trimmingCharacters(in: CharacterSet(charactersIn: "?")) + ": " + l.title.lowercased() + " at " + limit(s, s[keyPath: l.path]) }
+    public static func editing(_ s: RubricSignal, _ l: Limit) -> String { plain(s.asks).trimmingCharacters(in: CharacterSet(charactersIn: "?")) + ": " + (l == .hold ? "start nothing new" : l.title.lowercased()) + " at " + limit(s, s[keyPath: l.path]) }
     /// How far a limit can move, and by how much at a time. It always reaches the value it has.
     public static func range(_ s: RubricSignal, _ l: Limit) -> (from: Double, to: Double, step: Double) {
         let r: (Double, Double, Double) = ["over": (1, 3, 0.05), "unclaimed": (0, 16, 0.5), "loose": (0, 8, 0.1), "late": (30, 120, 5), "retries": (1, 20, 1), "pieces": (2, 40, 1), "undone": (1, 5, 1), "rules": (1, 2, 1)][s.id] ?? (0, max(1, s.hold * 2), max(1, s.hold * 2) / 40)
@@ -160,6 +160,6 @@ public enum AgentWords {
         return Verdict(text: "Passed. " + (more > 0 ? "It catches \(more) more that mattered" : trial.caught == 0 ? "It does as well as before" : trial.missed == 0 ? "It still catches all \(trial.caught)" : "It still catches \(trial.caught)") + (fewer > 0 ? ", with \(fewer) fewer false alarm\(fewer == 1 ? "" : "s") a week." : fewer < 0 ? ", with \(-fewer) more false alarm\(fewer == -1 ? "" : "s") a week." : "."), same: false, refused: false)
     }
     private static func step(_ s: RubricSignal, _ x: Double?) -> Step { guard let x, x.isFinite else { return .less }; return x >= s.hold ? .hold : x >= s.less ? .less : x >= s.note ? .note : .fine }
-    private static func does(_ s: Step) -> String { switch s { case .fine: return "count as fine"; case .note: return "only be written down"; case .less: return "mean asking for less"; case .hold: return "hold the work" } }
+    private static func does(_ s: Step) -> String { switch s { case .fine: return "count as fine"; case .note: return "only be written down"; case .less: return "mean asking for less"; case .hold: return "mean it starts nothing new" } }
     public static func refusal(_ why: [String]) -> String { let r = why.prefix(3).map { plain($0, 160) }.filter { !$0.isEmpty }.joined(separator: " "); return r.hasPrefix("Refused") ? r : "Refused. " + r }
 }

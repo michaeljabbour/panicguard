@@ -139,6 +139,16 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 - [x] Give the computer a page of its own that looks by itself, with four more checks and what the machine is made of.
 - [x] Connect the AI tools found on a computer by default, and ask once after an update.
 
+## 0.6.4: agents that take part, and are left to work
+
+- [x] Never pause an agent's work for its bid or its claim. Only nearly running out of memory does, and the notice stays until you choose.
+- [x] Teach connected agents when to ask for a turn, with a skill beside the connection.
+- [x] Check and repair every agent connection with one button.
+- [x] Read Copilot's plan limits for seats an organization pays for, and find Antigravity's own command.
+- [x] Put connections, permissions and usage sources in one place in Settings on a Mac, and show the computer as gauges.
+- [x] Hand a crash to an agent to investigate, with the report and what the computer was doing.
+- [x] Look for a new version when TheGuard is opened.
+
 ## Release and validation work
 
 - [x] Verify reload, approval and competing claims in Claude Code, Codex, Gemini CLI, Qwen Code, OpenCode and Copilot CLI. `scripts/check-clients.py` repeats this on Linux with the real clients and a stand-in for the model.

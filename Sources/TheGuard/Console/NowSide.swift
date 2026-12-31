@@ -17,7 +17,7 @@ struct NowSide: View {
             HStack(spacing: 4) {
                 Button("Open Agents") { watch.openAgents(.health) }.accessibilityIdentifier("console.activity").tabbed { watch.openAgents(.health) }
                 Spacer(minLength: 0)
-                Button("Setup") { watch.openAgents(.connections) }.accessibilityIdentifier("console.connections").tabbed { watch.openAgents(.connections) }
+                Button("AI tools") { watch.openTools() }.accessibilityIdentifier("console.connections").tabbed { watch.openTools() }
             }.buttonStyle(QuietButton(quiet: true, height: 24, side: 0)).padding(.vertical, 6)
             Divider()
             ConsoleSenses(watch: watch, at: at).padding(.vertical, 12)
@@ -33,10 +33,10 @@ struct NowSide: View {
                 if needs.count > 2 { link("\(needs.count - 2) more", .health) }
             }.padding(.horizontal, 10).padding(.vertical, 4).background(p.wash, in: RoundedRectangle(cornerRadius: 10)).padding(.horizontal, -6).accessibilityElement(children: .contain).accessibilityLabel(AgentNeed.title(needs.count))
         }
-        LaunchWarnings(resources: watch.resources, compact: true)
+        LaunchWarnings(watch: watch, compact: true)
         if needs.isEmpty { ComputerStrip(watch: watch, asks: true) }
         Text("Context").partHeading()
-        if rows.isEmpty { Text("No session is reporting.").foregroundStyle(p.quiet); link("Connect your agents", .connections) }
+        if rows.isEmpty { Text("No session is reporting.").foregroundStyle(p.quiet); Button("Connect your agents") { watch.openTools() }.buttonStyle(QuietButton(quiet: true, height: 24, side: 0)).tabbed { watch.openTools() } }
         ForEach(rows.prefix(3)) { SessionLine(row: $0, now: feed.now) }
         if rows.count > 3 { link("\(rows.count - 3) more", .health) }
         if !feed.budgets.isEmpty || !rows.isEmpty { Text("Subscription").partHeading().padding(.top, 2); Subscription(feed: feed) }

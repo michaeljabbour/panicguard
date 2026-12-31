@@ -46,7 +46,11 @@ def bucket(key):
 def normalize(source, data, now, slot="default"):
     if source == "Antigravity":
         # Accept structured CLI envelopes as well as the direct status-line map.
-        if isinstance(data, dict) and not {"quota","quotas","buckets"}.intersection(data):
+        command = data.get("command") if isinstance(data, dict) else None
+        groups = (command.get("data") or {}).get("groups") if isinstance(command, dict) else None
+        if isinstance(groups, list):        # what `agy usage --json` prints
+            data = {"buckets": [w for g in groups if isinstance(g, dict) for w in g.get("buckets") or []]}
+        elif isinstance(data, dict) and not {"quota","quotas","buckets"}.intersection(data):
             data = data.get("result", data.get("response", data))
             if isinstance(data, str):
                 try:
@@ -91,6 +95,13 @@ def normalize(source, data, now, slot="default"):
                 used = w.get("usedPercent")
                 if number(used, 100):
                     add(key, w.get("windowDurationMins") or 0, 100-used, w.get("resetsAt"))
+    elif source == "Copilot" and "quota_snapshots" in data:
+        # The plan itself, whoever pays for it. Parts without a limit have nothing to count.
+        for name, w in (data["quota_snapshots"] or {}).items():
+            if isinstance(w, dict) and not w.get("unlimited") and number(w.get("entitlement")) and w["entitlement"]:
+                left = w.get("percent_remaining")
+                add("copilot" if name == "premium_interactions" else name, 0,
+                    max(0, left) if type(left) in (int, float) else None, data.get("quota_reset_date_utc"), w.get("remaining"))
     elif source == "Copilot" and "usageItems" in data:
         # Gross consumption alone cannot establish a plan balance.
         rows = [i.get("grossQuantity") for i in data["usageItems"]
@@ -100,7 +111,7 @@ def normalize(source, data, now, slot="default"):
     else:
         pools = data.get("quota") or data.get("quotas") or data.get("buckets") or {}
         if isinstance(pools, list):
-            pools = {w.get("bucketId") or w.get("bucket_id") or w.get("modelId") or str(i): w
+            pools = {w.get("bucketId") or w.get("bucket_id") or w.get("id") or w.get("modelId") or str(i): w
                      for i, w in enumerate(pools) if isinstance(w, dict)}
         for key, w in pools.items():
             if not isinstance(w, dict) or w.get("disabled"):
@@ -110,10 +121,13 @@ def normalize(source, data, now, slot="default"):
             reset = w.get("reset_time") or w.get("resetTime")
             if not reset and number(w.get("reset_in_seconds")):
                 reset = now + w["reset_in_seconds"]
+            if isinstance(reset, str) and reset.startswith("1970-01-01"):
+                reset = None                     # not known, because nothing has been used yet
             minutes = w.get("minutes", 10080 if key.endswith(("-weekly", "-7d")) else
                             300 if key.endswith("-5h") else 1440 if key.endswith("-daily") else 0)
             # A group can have both a weekly and a five-hour window.
             group = re.sub(r"-(weekly|daily|5h|7d)$", "", key) if minutes else key
+            group = "partner" if group == "3p" else group
             amount = w.get("remaining_amount", w.get("remainingAmount"))
             # A positive count gives no denominator. Zero remaining is exhausted.
             if remaining is None and number(amount) and amount == 0:
@@ -162,16 +176,16 @@ def save(root, rows, now):
             Path(f.name).unlink(missing_ok=True)
 
 
-def ingest(source, payload, root=ROOT, slot="default"):
+def ingest(source, payload, root=None, slot="default"):
     now = int(time.time())
     rows = normalize(source, payload, now, slot)
-    save(root, rows, now)
+    save(root or ROOT, rows, now)
     return len(rows)
 
 
 def places():
     home = Path.home()
-    yield from (home/".local/bin", home/".antigravity/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
+    yield from (home/".local/bin", home/".gemini/bin", home/".antigravity/bin", Path("/opt/homebrew/bin"), Path("/usr/local/bin"))
     if sys.platform != "darwin":
         # Opened at login, a program sees less of PATH than a terminal does.
         yield from (Path(p) for p in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(p))
@@ -231,7 +245,7 @@ def codex():
 
         try:
             threading.Thread(target=read, daemon=True).start()
-            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.3"), capabilities={})))
+            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.4"), capabilities={})))
             send(dict(method="initialized"))
             return send(dict(id=2, method="account/rateLimits/read"))
         finally:
@@ -240,6 +254,10 @@ def codex():
                 child.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 child.kill()
+
+
+class Unlimited(ValueError):
+    """The plan has nothing to run out of, or its owner keeps the numbers."""
 
 
 class Scope(ValueError):
@@ -253,13 +271,24 @@ def fetch(source):
         executable("gh"), "api", "--hostname", "github.com",
         "/users/{owner}/settings/billing/ai_credit/usage"]
     if source == "Copilot":
+        # What Copilot's own clients read. GitHub doesn't document it, so anything unexpected falls through to the billing report,
+        # which only knows a plan that the person pays for themselves.
+        try:
+            plan = json.loads(subprocess.run([args[0], "api", "--hostname", "github.com", "/copilot_internal/user"], cwd=Path.home(),
+                                             timeout=8, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                             env=beside(args[0])).stdout[:MAX])
+            if normalize(source, plan, int(time.time())):
+                return plan
+        except (ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+            pass
         # gh's {owner} refers to a repository, never the account we want.
         login = subprocess.check_output([args[0], "api", "--hostname", "github.com", "user", "--jq", ".login"],
                                         stderr=subprocess.DEVNULL, timeout=8, cwd=Path.home()).decode().strip()
         if not re.fullmatch("[a-zA-Z0-9_-]{1,100}", login):
             raise ValueError("account")
         args[-1] = args[-1].replace("{owner}", login) + datetime.now(timezone.utc).strftime("?year=%Y&month=%m")
-    done = subprocess.run(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    # agy usually takes 3 to 7 seconds, and sometimes over 12.
+    done = subprocess.run(args, cwd=Path.home(), timeout=30 if source == "Antigravity" else 12, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=beside(args[0]))
     if done.returncode:
         # GitHub answers 404 when the permission is missing, and only gh's own words tell that apart.
@@ -267,7 +296,10 @@ def fetch(source):
             raise Scope
         raise subprocess.CalledProcessError(done.returncode, "client")
     raw = done.stdout
-    return json.loads(raw) if len(raw) <= MAX else {}
+    report = json.loads(raw) if len(raw) <= MAX else {}
+    if source == "Copilot" and report.get("usageItems") == []:
+        raise Unlimited
+    return report
 
 
 def main():
@@ -285,8 +317,12 @@ def main():
         return 0 if count else 1
     except FileNotFoundError:
         print("CLI unavailable")
+    except Unlimited:
+        print("Signed in. GitHub reports no Copilot limit or use for this account.")
     except Scope:
         print("Needs permission. Run: gh auth refresh -h github.com -s user")
+    except subprocess.TimeoutExpired:
+        print("Took too long to answer. Any earlier reading is kept.")
     except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("Unavailable. Check sign-in and permissions.")
     return 1

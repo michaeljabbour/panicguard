@@ -9,18 +9,19 @@ fn limit(s: &Signal, k: usize) -> f64 { [s.note, s.less, s.hold][k] }
 fn set_limit(s: &mut Signal, k: usize, v: f64) { *[&mut s.note, &mut s.less, &mut s.hold][k] = v }
 pub fn shown(s: &Signal, x: f64) -> String { let n = |x: f64, d: usize| { let t = format!("{x:.d$}"); if t.contains('.') { t.trim_end_matches('0').trim_end_matches('.').to_string() } else { t } }; if s.measure == "used_over_claimed" { format!("{}\u{d7}", n(x, 2)) } else if s.measure.ends_with("_gb") { format!("{} GB", n(x, 1)) } else if s.measure.ends_with("_secs") { format!("{x:.0} s") } else { format!("{x:.0}") } }
 fn range(s: &Signal) -> (f64, f64, f64) { match s.id.as_str() { "over" => (1.0, 3.0, 0.05), "unclaimed" => (0.0, 16.0, 0.5), "loose" => (0.0, 8.0, 0.1), "late" => (30.0, 120.0, 5.0), "retries" => (1.0, 20.0, 1.0), "pieces" => (2.0, 40.0, 1.0), "undone" => (1.0, 5.0, 1.0), "rules" => (1.0, 2.0, 1.0), _ => (0.0, (s.hold * 3.0).max(1.0), (s.hold / 50.0).max(0.01)) } }
-const STEPS: [&str; 3] = ["write it down", "ask for less", "hold it"];
+const STEPS: [&str; 3] = ["write it down", "ask for less", "start nothing new"];
 
 impl Ui {
     pub fn agents_view(&mut self, ui: &mut Egui, r: Rect) {
-        let p = ui.painter().clone(); let a = self.v.agents.clone(); let subs = ["Sessions", "Workload", "Issues", "Rules"]; let sub = self.agents.sub;
+        let p = ui.painter().clone(); let a = self.v.agents.clone(); let sub = self.agents.sub;
         let (title, note) = match sub {
             Sub::Health => (match crate::insight::needs(&self.feed.live).len() { 0 => "Agent sessions".into(), n => crate::insight::waiting(n) }, "What each session last reported, and what is left of the subscription.".into()),
             Sub::Work => ("What agents are running".into(), "Traced from each session\u{2019}s own program. Nothing here is stopped or deleted for you.".into()),
             Sub::Signals => (if a.signals.is_empty() { "Nothing to look at".into() } else { finish::count(a.signals.len(), "thing to look at", "things to look at") }, "TheGuard measured these itself. What an agent says never changes the result.".into()),
             Sub::Rules => ("What counts as trouble".into(), "Pick a limit and move it. TheGuard tries the change on your last seven days before using it.".to_string()) };
         self.heading(&p, r.min, &title, &note);
-        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &subs.map(|s| (s, None)), Some(sub as usize)) { self.agents.sub = [Sub::Health, Sub::Work, Sub::Signals, Sub::Rules][i] }
+        if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 50.0), "Agents", &[("Sessions", None), ("Workload", None)], match sub { Sub::Work => Some(1), Sub::Rules => None, _ => Some(0) }) { self.agents.sub = [Sub::Health, Sub::Work][i] }
+        if matches!(sub, Sub::Signals | Sub::Rules) { let b = self.sized(ui, pos2(r.right() - 220.0, r.top() + 52.0), true, 30.0, "Back to sessions", Look::Plain); if b.clicked() { self.agents.sub = Sub::Health } }
         let body = Rect::from_min_max(r.min + vec2(0.0, 106.0), r.max); match sub { Sub::Health => self.sessions_view(ui, body, &a), Sub::Work => self.work_view(ui, body, &a), Sub::Signals => self.signals(ui, body, &a), Sub::Rules => self.rules(ui, body, &a) }
     }
     pub(super) fn turns(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
@@ -61,9 +62,9 @@ impl Ui {
     }
 
     fn rules(&mut self, ui: &mut Egui, r: Rect, a: &AgentsState) {
-        let (c, p) = (self.c, ui.painter().clone()); let Some(now) = &a.rubric else { p.text(r.min + vec2(40.0, 40.0), Align2::LEFT_CENTER, "The rubric can\u{2019}t be read, so agents\u{2019} work is on hold.", regular(14.0), c.ink); return };
+        let (c, p) = (self.c, ui.painter().clone()); let Some(now) = &a.rubric else { p.text(r.min + vec2(40.0, 40.0), Align2::LEFT_CENTER, "The rubric can\u{2019}t be read, so agents start nothing new.", regular(14.0), c.ink); return };
         let draft = self.agents.draft.clone().unwrap_or(now.clone()); let (mut si, k) = self.agents.cell; si = si.min(draft.signals.len().saturating_sub(1)); let col = |i: usize| r.right() - 40.0 - 59.0 - 118.0 * (2 - i) as f32; let n = draft.signals.len(); let each = ((r.height() - 120.0) / n.max(1) as f32).min(46.0);
-        for (i, h) in ["Write it down", "Ask for less", "Hold it"].iter().enumerate() { p.text(pos2(col(i), r.top() + 9.0), Align2::CENTER_CENTER, h, regular(13.0), c.quiet); }
+        for (i, h) in ["Write it down", "Ask for less", "Nothing new"].iter().enumerate() { p.text(pos2(col(i), r.top() + 9.0), Align2::CENTER_CENTER, h, regular(13.0), c.quiet); }
         for (i, s) in draft.signals.iter().enumerate() { let y = r.top() + 18.0 + each * (i as f32 + 0.5); fit(&p, r.left() + 40.0, y, &s.asks, regular(15.0), c.ink, col(0) - r.left() - 100.0);
             for j in 0..3 { let on = (i, j) == (si, k); let b = Rect::from_center_size(pos2(col(j), y), vec2(78.0, 32.0)); if on { p.rect_filled(b, 8.0, c.wash); } let v = shown(s, limit(s, j)); if self.hit(ui, b, ("limit", i, j), &format!("{} {} at {v}", s.asks, STEPS[j]), Role::Button, Some(on), !on).clicked() { self.agents.cell = (i, j) } p.text(b.center(), Align2::CENTER_CENTER, v, if on { medium(15.0) } else { regular(15.0) }, c.ink); } }
         let Some(s) = draft.signals.get(si) else { return }; let y = r.top() + 18.0 + each * n as f32 + 20.0; let name = format!("{}: {} at {}", s.asks.trim_end_matches('?'), STEPS[k], shown(s, limit(s, k))); fit(&p, r.left() + 40.0, y + 20.0, &name, regular(14.0), c.ink, 390.0); let (lo, hi, step) = range(s);

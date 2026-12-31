@@ -4,24 +4,24 @@ A Mac can have ample memory while an account is almost out of credits. **Agents 
 
 ## Choose a source
 
-Choose **Agents → Setup → AI sources**. **Connect** shows exactly what a source reads. For Codex, Antigravity or Copilot, choose **Check once** or **Allow automatic**. Both use your existing signed-in command-line client and may contact the provider. Automatic checks start only after a successful reading and repeat every 30 minutes while TheGuard runs. Local models use loopback every 15 seconds. **Manage → Disconnect** stops future checks and preserves earlier readings.
+Choose **Settings → AI tools → AI sources**. **Connect** shows exactly what a source reads. For Codex, Antigravity or Copilot, choose **Check once** or **Allow automatic**. Both use your existing signed-in command-line client and may contact the provider. Automatic checks start only after a successful reading and repeat every 30 minutes while TheGuard runs. Local models use loopback every 15 seconds. **Manage → Disconnect** stops future checks and preserves earlier readings.
 
 On Windows and Linux, open **Settings → Subscriptions**. The same three providers have **Check once** and **Allow automatic**, with the same rules, and **Stop checking** ends it. This needs Python 3.9 or later. Everything else here arrives through [scripts](#use-a-local-report).
 
 ![Example of the Codex usage permission](pictures/agents-source.png)
 
-**Import JSON** reads one local quota report up to 1 MB without enabling automatic checks. Select a supported provider report, never a credential file. Gemini uses imports. Missing clients, expired sign-ins and approvals must be handled in the relevant provider or app. TheGuard does not install clients, grant trust, buy credits or collect passwords.
+**Import a file** is only for providers that can't be asked. It reads one local quota report up to 1 MB without enabling automatic checks. Select a supported provider report, never a credential file. Gemini uses imports. Missing clients, expired sign-ins and approvals must be handled in the relevant provider or app. TheGuard does not install clients, grant trust, buy credits or collect passwords.
 
 | Source | What to expect |
 | --- | --- |
 | Codex | The installed [app server](https://developers.openai.com/codex/app-server/) returns ChatGPT-backed quota windows and resets. One account can report only a weekly window or several groups. This doesn't cover every ChatGPT feature. |
 | Claude Code | The optional [status line](https://code.claude.com/docs/en/statusline) supplies five-hour and seven-day limits or a gateway spend limit when available. If you already have a status line, forward a copy as described in [Agent health](HEALTH.md). Reports can omit limits even when context is available. |
-| Antigravity | Use an existing signed-in [agy CLI](https://antigravity.google/docs/cli/commands/usage/) or forward [status line JSON](https://antigravity.google/docs/cli/statusline/). The desktop MCP connection handles memory requests independently. A Claude model billed by Antigravity belongs under Antigravity. |
-| GitHub Copilot | An authorized GitHub CLI can fetch [monthly AI credit consumption](https://docs.github.com/en/rest/billing/usage). Gross credits used do not reveal a remaining balance. It needs GitHub's `user` permission, which `gh` doesn't ask for by itself: run `gh auth refresh -h github.com -s user`. Every tool that uses your `gh` sign-in can then read and change your GitHub profile. Organization permissions may prevent access. |
+| Antigravity | You don't need a file. TheGuard asks the [agy command-line tool](https://antigravity.google/docs/cli/commands/usage/), which uses its own sign-in, for the five-hour and weekly limits. Forwarding [status line JSON](https://antigravity.google/docs/cli/statusline/) also works. The desktop MCP connection handles memory requests independently. A Claude model billed by Antigravity belongs under Antigravity. |
+| GitHub Copilot | The GitHub CLI asks GitHub for your plan's monthly allowance, what is left and when it resets. This also works when an organization pays for your seat. GitHub doesn't document that address, so it can change. If it does, TheGuard reads the [billing report](https://docs.github.com/en/rest/billing/usage) instead, which shows credits used but not what is left. The billing report needs GitHub's `user` permission, which `gh` doesn't ask for by itself: run `gh auth refresh -h github.com -s user`. Every tool that uses your `gh` sign-in can then read and change your GitHub profile. Organization permissions may prevent access. |
 | Gemini | Import reported quota buckets locally. Token counts alone cannot establish a remaining allowance. |
 | Ollama and llama.cpp | Enable either loopback collector to sample local model activity roughly every 15 seconds. See [local models](HEALTH.md). These rows have no subscription charge estimate. |
 
-A **CLI unavailable** result means the helper couldn't find the executable in the user's local bin, Antigravity bin or standard Homebrew paths. Windows and Linux also search PATH, and Linux the usual Node folders. Check the provider's Usage view before installing anything. If a service returns an unfamiliar format, the app reports missing data. A failed refresh leaves the previous reading and its original timestamp intact.
+A **CLI unavailable** result means the helper couldn't find the executable in the user's local bin, the Antigravity and Gemini folders or standard Homebrew paths. Windows and Linux also search PATH, and Linux the usual Node folders. Check the provider's Usage view before installing anything. If a service returns an unfamiliar format, the app reports missing data. A failed refresh leaves the previous reading and its original timestamp intact.
 
 ## Use a local report
 

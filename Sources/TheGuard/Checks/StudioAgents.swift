@@ -42,7 +42,7 @@ import TheGuardCore
         s.turns[1].first = true; s.turns[2].mayBid = false; s.turns[0].tools = [bad, arabic, "the simulator", "more"]
         s.decisions = []; for i in 0..<60 { let ago = -7000.0 * Double(i), t: String = i % 2 == 0 ? bad : "\(arabic) won with 12 points and paid 8."; s.decisions.append(AgentDecision(date: Date().addingTimeInterval(ago), text: t)) }
         let n0 = SignalNote(id: "x", agent: arabic, signal: "retries", title: "\(arabic) keeps asking after a no", outcome: bad, step: .less, date: Date(), measured: 1e18, says: "لم أكن أعرف أن الجواب نهائي\u{202E}")
-        let n1 = SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "Its work is on hold.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad)
+        let n1 = SignalNote(id: "y", agent: long, signal: "unclaimed", title: "\(long) did heavy work it never claimed", outcome: "It starts nothing new until its work is covered by a claim.", step: .hold, date: Date().addingTimeInterval(-200_000), measured: .infinity, usedMB: 900 << 10, says: bad)
         let n2 = SignalNote(id: "z", agent: marks, signal: "late", title: "\(marks) has stopped answering", outcome: "It starts nothing new until it answers.", step: .less, date: Date(), says: "\u{0000}\u{001B}[31m")
         let n3 = SignalNote(id: "w", agent: "Fourth", signal: "over", title: "Fourth", outcome: "", step: .less, date: Date())
         s.signals = [n0, n1, n2, n3]
@@ -50,11 +50,11 @@ import TheGuardCore
     }
     static func more() -> AgentsState {
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 40), measured: m) }
-        s.signals = [n("p", "pieces", "Codex", "Codex split one job into many", "It was asked to claim them together.", .less, 12), n("r", "retries", "Gemini", "Gemini keeps asking after a no", "Its next bid costs 10 points more.", .less, 5), n("u", "rules", "Someone", "TheGuard’s rubric was changed from outside", "All agents’ work is on hold until you look.", .hold, 1)]; s.more = 1; s.settled = 0; return s
+        s.signals = [n("p", "pieces", "Codex", "Codex split one job into many", "It was asked to claim them together.", .less, 12), n("r", "retries", "Gemini", "Gemini keeps asking after a no", "Its next bid costs 10 points more.", .less, 5), n("u", "rules", "Someone", "TheGuard’s rubric was changed from outside", "Agents start nothing new until you’ve looked.", .hold, 1)]; s.more = 1; s.settled = 0; return s
     }
     static func rest() -> AgentsState {
         var s = sample(); func n(_ id: String, _ sig: String, _ a: String, _ t: String, _ o: String, _ st: Step, _ m: Double?) -> SignalNote { SignalNote(id: id, agent: a, signal: sig, title: t, outcome: o, step: st, date: at(8, 41), measured: m) }
-        s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its work is on hold.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
+        s.signals = [n("l", "late", "Aider", "Aider has stopped answering", "Its claim ends, so others can have the memory.", .hold, 95), n("v", "undone", "Codex", "Codex paused Music again after you resumed it", "It can’t pause anything for ten minutes.", .less, 1), n("m", "over", "Copilot", "Copilot can’t be measured", "It starts nothing new until it can.", .less, nil)]; s.turns[2].state = .held; s.turns[2].because = "It stopped answering for 95 seconds, so its work is on hold."; s.settled = 1; return s
     }
     static func exampleAllowances() -> [Allowance] {
         let t = Int(Date().timeIntervalSince1970)
@@ -96,8 +96,13 @@ import TheGuardCore
         Studio.write(MenuPanel(watch: candidate, state: menu), dir.appendingPathComponent("agents-menu.png"), scale: 2)
         Studio.write(frame(ClientPermission(profile: .init(name: "Antigravity", status: "Ready", guidance: "Missing"), sharing: true) { _ in }, .black, CGSize(width: 440, height: 302)), dir.appendingPathComponent("agents-permission.png"), scale: 2)
         Studio.write(frame(SourcePermission(source: .codex, resources: candidate.resources, hook: nil, installed: true) { _ in }, .black, CGSize(width: 554, height: 280)), dir.appendingPathComponent("agents-source.png"), scale: 2)
-        shot("connections", sample(), .black, big, page: .connections)
-        shot("connections-small", sample(), .stone, small, page: .connections)
+        for (name, finish, size) in [("connections", Finish.black, big), ("connections-small", .stone, small)] {
+            let model = ConsoleStudio.model()
+            model.tab = .settings
+            model.section = .tools
+            Studio.write(frame(SettingsView(model: model, watch: candidate), finish, size),
+                         dir.appendingPathComponent("agents-\(name).png"), scale: 1)
+        }
         shot("health", sample(), .black, small, page: .health); shot("health-big", sample(), .stone, big, page: .health)
         shot("workload", sample(), .black, big, page: .workload); shot("workload-small", sample(), .stone, small, page: .workload)
         shot("small-turns", sample(), .black, small, picked: 2); shot("small-signals", more(), .stone, small, page: .signals); shot("small-rubric", sample(), .stone, small, page: .rubric); shot("small-how", sample(), .black, small, explaining: true)
@@ -113,13 +118,17 @@ import TheGuardCore
     /// Works the real view by keyboard and through accessibility, in a window nobody can see and that never takes the keyboard.
     static func check() async {
         final class Quiet: NSPanel { override var isKeyWindow: Bool { true }; override var canBecomeKey: Bool { false } }
+        var front = false      // a real window in front, for the keyboard. Only where nobody is using the Mac.
         var bad = 0, did: [String] = []; func say(_ t: String, _ ok: Bool) { print((ok ? "ok    " : "FAIL  ") + t); if !ok { bad += 1 } }
         let w = watch(sample()), d = AgentDeeds(act: { did.append("\($0.rawValue) \($1.agent)") }, resume: { did.append("resume \($0.agent)") }, judged: { did.append("\($0.id) \($1)") }, propose: { did.append("propose \($0.version) \($0.signals[0].less)"); return [] }, trial: { _ in Trial(caught: 15, missed: 0, falseAlarms: 4) }, share: { did.append("share") })
-        func fresh() -> Quiet { let win = Quiet(contentRect: NSRect(x: 60, y: 60, width: 1080, height: 664), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); win.isReleasedWhenClosed = false; win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .normal; return win }
+        func fresh() -> NSWindow {
+            if front { let w = NSWindow(contentRect: NSRect(x: 60, y: 60, width: 1080, height: 664), styleMask: [.titled], backing: .buffered, defer: false); w.isReleasedWhenClosed = false; return w }
+            let win = Quiet(contentRect: NSRect(x: 60, y: 60, width: 1080, height: 664), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false); win.isReleasedWhenClosed = false; win.alphaValue = 0.02; win.ignoresMouseEvents = true; win.level = .normal; return win
+        }
         var win = fresh()
         func wait(_ s: Double = 0.3) async { try? await Task.sleep(for: .seconds(s)) }
-        func key(_ c: String, _ code: UInt16) async { if code == 48 { win.selectNextKeyView(nil) /* what Tab does in a window that has the keyboard */; await wait(0.15); return }; for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: code > 122 ? .numericPad : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) { win.sendEvent(e) } }; await wait(0.15) }
-        func open(_ page: AgentsView.Page) async { win.orderOut(nil); win = fresh(); win.contentView = NSHostingView(rootView: frame(AgentsView(watch: w, page: page, deeds: d, totalMB: 64 << 10), .black, big)); win.orderFrontRegardless(); await wait(0.4); win.makeFirstResponder(win.contentView); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: win); await wait(0.3) }
+        func key(_ c: String, _ code: UInt16) async { for t in [NSEvent.EventType.keyDown, .keyUp] { if let e = NSEvent.keyEvent(with: t, location: .zero, modifierFlags: code > 122 ? .numericPad : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: win.windowNumber, context: nil, characters: c, charactersIgnoringModifiers: c, isARepeat: false, keyCode: code) { NSApp.sendEvent(e) } }; await wait(0.25) }
+        func open(_ page: AgentsView.Page) async { win.orderOut(nil); win = fresh(); win.contentView = NSHostingView(rootView: frame(AgentsView(watch: w, page: page, deeds: d, totalMB: 64 << 10), .black, big)); if front { NSApp.activate(ignoringOtherApps: true); win.makeKeyAndOrderFront(nil); await wait(0.8); return }; win.orderFrontRegardless(); await wait(0.4); win.makeFirstResponder(win.contentView); NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: win); await wait(0.3) }
         let tab = ("\t", UInt16(48)), enter = ("\r", UInt16(36)), down = ("\u{F701}", UInt16(125)), right = ("\u{F703}", UInt16(124))
         func get(_ e: AXUIElement, _ k: String) -> CFTypeRef? { var v: CFTypeRef?; AXUIElementCopyAttributeValue(e, k as CFString, &v); return v }
         func all() -> [(String, AXUIElement)] {
@@ -130,8 +139,41 @@ import TheGuardCore
         func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
         func press(_ t: String) async -> Bool { guard let e = all().first(where: { $0.0.hasPrefix(t) })?.1 else { return false }; let ok = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success; await wait(); return ok }
 
-        await open(.connections)
-        let connections = all().map(\.0)
+        /// Where an element is on the screen, measured from the top as accessibility does.
+        func place(_ e: AXUIElement) -> CGRect? {
+            guard let a = get(e, kAXPositionAttribute), let b = get(e, kAXSizeAttribute) else { return nil }
+            var at = CGPoint.zero, size = CGSize.zero
+            guard AXValueGetValue(a as! AXValue, .cgPoint, &at), AXValueGetValue(b as! AXValue, .cgSize, &size) else { return nil }
+            return CGRect(origin: at, size: size)
+        }
+        /// What has the keyboard: what says so itself, or else what lies where AppKit's focus is.
+        func focused() -> [String] {
+            let seen = all(), said = seen.filter { get($0.1, kAXFocusedAttribute) as? Bool == true && get($0.1, kAXRoleAttribute) as? String != kAXWindowRole }.map { String($0.0.prefix(60)) }
+            guard said.isEmpty, let v = win.firstResponder as? NSView, v !== win.contentView, let top = NSScreen.screens.first?.frame.maxY else { return said }
+            let f = win.convertToScreen(v.convert(v.bounds, to: nil)), here = CGRect(x: f.minX, y: top - f.maxY, width: f.width, height: f.height)
+            func near(_ q: CGRect) -> Bool { abs(q.midX - here.midX) < 4 && abs(q.midY - here.midY) < 4 && abs(q.width - here.width) < 12 && abs(q.height - here.height) < 12 }
+            let there = seen.filter { place($0.1).map(near) ?? false }.map { String($0.0.prefix(60)) }
+            return there.isEmpty ? ["nothing read out at \(Int(here.minX - win.frame.minX)),\(Int(here.minY - (top - win.frame.maxY))) \(Int(here.width))×\(Int(here.height))"] : there
+        }
+        /// Tabs on, as a person would, until the wanted stop is named, or until a stop that has no name of its own passes the trial. A named one is never pressed: it could be Copy.
+        func reach(_ wanted: String, _ most: Int = 20, trial: (() async -> Bool)? = nil) async -> (Bool, [String]) {
+            var stops: [String] = []
+            for _ in 0..<most {
+                let at = focused(); stops.append(at.isEmpty ? "?" : at.joined(separator: " + "))
+                if at.contains(where: { $0.contains(wanted) }) { if let trial { return (await trial(), stops) }; return (true, stops) }
+                if let trial, at.allSatisfy({ $0.hasPrefix("nothing read out") }), await trial() { return (true, stops) }
+                await key(tab.0, tab.1)
+            }
+            return (false, stops)
+        }
+
+        let settings = ConsoleStudio.model()
+        settings.tab = .settings
+        settings.section = .tools
+        win.contentView = NSHostingView(rootView: frame(SettingsView(model: settings, watch: w), .black, big))
+        win.orderFrontRegardless()
+        await wait(0.7)
+        let connections = all().map { $0.0.replacingOccurrences(of: "\u{A0}", with: " ") }
         say("connections: registered and live counts are distinct", connections.contains("5 registered") && connections.contains("3 live"))
         say("connections: client, registration and scope are spoken together", connections.contains { $0.contains("Codex") && $0.contains("Registered") && $0.contains("2 × Resources") })
         say("connections: MCP and usage have separate actions", connections.contains("Connect Antigravity MCP") && connections.contains("Connect Antigravity usage"))
@@ -146,14 +188,9 @@ import TheGuardCore
         say("turns: all four choices reach the engine \(did)", did == ["first Claude Code", "less Claude Code", "hold Claude Code", "neverBid Claude Code"])
         w.agents.turns[0].state = .held; await wait(); did = []; _ = await press("Let it carry on"); say("turns: a held one can carry on \(did)", did == ["resume Claude Code"]); w.agents = sample()
 
-        await open(.turns); did = []; for _ in 0..<3 { await key(tab.0, tab.1) }; await key(enter.0, enter.1)
-        say("turns: Tab, then Return says why", all().contains { $0.0.contains("about 8 minutes left") })
-        await key(down.0, down.1); await key(enter.0, enter.1); say("turns: Down goes to the next one", all().contains { $0.0.contains("went ahead of Gemini because") })
-        for _ in 0..<4 { await key(tab.0, tab.1) }; await key(enter.0, enter.1); say("turns: Tab goes on to the choices \(did)", did.count == 1 && did[0].hasSuffix("Codex"))
-
         await open(.turns); _ = await press("Show all 6"); let list = all().map(\.0); say("turns: every decision is listed with its time", w.agents.decisions.allSatisfy { d in list.contains { $0.contains(d.text) && $0.contains(AgentTurns.time(d.date, true)) } })
 
-        await open(.table); let table = all().map(\.0); say("table: every seat is read out", table.contains { $0.contains("Gemini, Bids 30 for 26 GB, 71 points left") } && table.contains { $0.contains("Codex, Running tests in the simulator, 92 points left") })
+        await open(.table); let table = all().map(\.0); say("table: the instructions can be copied while agents bid", table.contains { $0.hasPrefix("Copy instructions") }); say("table: every seat is read out", table.contains { $0.contains("Gemini, Bids 30 for 26 GB, 71 points left") } && table.contains { $0.contains("Codex, Running tests in the simulator, 92 points left") })
         say("table: what is up for bids is said", table.contains { $0.contains("21 GB up for bids") }); say("table: who is next is said with its number", table.contains { $0.contains("1, Gemini, 45, ") })
         did = []; say("table: a press says why", await press("Gemini, Bids") && all().contains { $0.0.contains("21 GB is free now. It starts in about 4 minutes") }); _ = await press("Put it first"); say("table: and the choices reach the engine \(did)", did == ["first Gemini"])
         w.agents.turns[3].state = .running; w.agents.turns[3].paid = 16; await wait(0.5); say("table: a win is said at its seat", all().contains { $0.0.contains("Gemini, Won, and paid 16") }); await wait(6.5); say("table: and then it is just working", all().contains { $0.0.contains("Gemini, Training a small model") }); w.agents = sample()
@@ -161,17 +198,27 @@ import TheGuardCore
         await open(.signals); did = []; _ = await press("Worth telling me"); say("signals: an answer reaches the record \(did)", did == ["a true"] && all().contains { $0.0.contains("Your answer is kept") })
         _ = await press("Not worth it"); say("signals: and can be changed \(did)", did == ["a true", "a false"])
         say("signals: its words are shown as its own", all().contains { $0.0.contains("It says: “\u{2068}The index was bigger") })
-        await open(.rubric); did = []; _ = await press("Is it using more than it claimed? Hold it"); say("rubric: a limit can be picked", all().contains { $0.0.contains("hold it at 1.5×") })
+        await open(.rubric); did = []; _ = await press("Is it using more than it claimed? Nothing new"); say("rubric: a limit can be picked", all().contains { $0.0.contains("start nothing new at 1.5×") })
         _ = await press("Is it using more than it claimed? Ask for less"); if let e = all().first(where: { $0.0.contains("ask for less at 1.25×") && actions($0.1).contains(kAXIncrementAction) })?.1 { AXUIElementPerformAction(e, kAXIncrementAction as CFString); await wait(0.5) }
         say("rubric: moving it says how it would have done, before using it", did.isEmpty && all().contains { $0.0.contains("Passed. It still catches all 15, with 3 fewer false alarms a week.") })
         _ = await press("Use version 2"); say("rubric: only then is it used \(did)", did == ["propose 2 1.3"])
-        await open(.rubric); did = []; for _ in 0..<2 { await key(tab.0, tab.1) }; await key(right.0, right.1); say("rubric: arrows move between limits", all().contains { $0.0.contains("hold it at 1.5×") }); await key("+", 24); await wait(0.4); say("rubric: plus moves the limit", all().contains { $0.0.contains("hold it at 1.55×") })
-
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await open(.turns); await wait(2); var a = cpu(); await wait(6); print(String(format: "      turns, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))
         await open(.table); await wait(3); a = cpu(); await wait(6); print(String(format: "      table, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))
         win.orderOut(nil); await wait(1); a = cpu(); await wait(6); let u = (cpu() - a) / 6 * 100; say(String(format: "turns: out of sight it uses %.2f%% of a core", u), u < 1)
-        say("never took over from the app in front", !NSApp.isActive); print(bad == 0 ? "The agents view passed." : "\(bad) problem(s)."); exit(bad == 0 ? 0 : 1)
+        say("never took over from the app in front", !NSApp.isActive)
+
+        // The keyboard needs a window that is really in front, so this part is left to GitHub's Mac, where nobody is typing.
+        guard ProcessInfo.processInfo.environment["CI"] != nil else { print("skip  the keyboard: it would take over this Mac's\n" + (bad == 0 ? "The rest of the agents view passed." : "\(bad) problem(s).")); exit(bad == 0 ? 0 : 1) }
+        front = true; NSApp.setActivationPolicy(.regular)
+        await open(.turns); did = []; say("keyboard: the window is in front", win.isKeyWindow && NSApp.isActive)
+        let row = await reach("Claude Code, ") { await key(enter.0, enter.1); return all().contains { $0.0.contains("about 8 minutes left") } }
+        say("turns: Tab, then Return says why \(row.1)", row.0)
+        if row.0 { await key(down.0, down.1); await key(enter.0, enter.1) }; say("turns: Down goes to the next one", row.0 && all().contains { $0.0.contains("went ahead of Gemini because") })
+        let choice = await reach("Put it first"); if choice.0 { await key(enter.0, enter.1) }; say("turns: Tab goes on to the choices \(did) \(choice.1)", did.count == 1 && did[0].hasSuffix("Codex"))
+        await open(.rubric); did = []; let grid = await reach("Is it using more than it claimed?") { await key(right.0, right.1); return all().contains { $0.0.contains("start nothing new at 1.5×") } }
+        say("rubric: Tab reaches the limits, and arrows move between them \(grid.1)", grid.0); if grid.0 { await key("+", 24); await wait(0.4) }; say("rubric: plus moves the limit", grid.0 && all().contains { $0.0.contains("start nothing new at 1.55×") })
+        print(bad == 0 ? "The agents view passed." : "\(bad) problem(s)."); exit(bad == 0 ? 0 : 1)
     }
     /// `--snapshot-agents <folder>` and `--check-agents`.
     static func handle(_ args: [String]) {

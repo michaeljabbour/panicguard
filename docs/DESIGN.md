@@ -19,7 +19,7 @@ Every surface keeps one order: **who needs you**, then **how much pressure there
 | Why is the Mac slow? | Memory, CPU, GPU or Heat | Sort by a resource. Open an app for its history. **Agents → Workload** traces programs to the session that started them. |
 | Who can see or hear me right now? | The icon's eye, then the last row of the menu | The count covers distinct apps with detected live access. Permission alone does not establish current use. |
 | Can I start another build? | Bids | The table shows how much memory is up for bids, who is next and what each bid counts for. **Timeline** adds when each turn ends. |
-| Which clients have connected to TheGuard? | Agents → Setup | Compare each profile with the sessions currently reporting that client name. |
+| Which clients have connected to TheGuard? | Settings → AI tools | Compare each profile with the sessions currently reporting that client name. |
 | What happened while I was away? | Console → History | Turns finished, time spent waiting for you, failures, and the session that changed most before a slowdown. |
 
 ### The icon
@@ -62,7 +62,7 @@ Two agents need the same simulator. One has a turn, the other waits. Show who ho
 | Monitor apps | Readings and history stay on the computer. Programs running under the same user account can request readings through the local interface. |
 | Enable session hooks | The adapter extracts counters and state locally. Client approvals still apply. Disconnect in Settings → AI agents. |
 | Choose Ask | The selected agent receives diagnostic context. An online agent may send it to its provider. |
-| Check for updates | TheGuard contacts GitHub at most once a day automatically. Manual checks and requested downloads also use the network. |
+| Check for updates | TheGuard contacts GitHub automatically every few hours and when it is opened, at most once an hour. Manual checks and requested downloads also use the network. |
 | Report a problem | Review the draft locally. Continuing opens a prefilled GitHub page. Posting there makes the issue public. Feedback can also check GitHub for existing issues and replies. |
 
 See [Privacy](PRIVACY.md) for file locations, retention and network controls. A local interface still needs to distinguish reading a measurement from taking an action.

@@ -14,9 +14,11 @@ final class SafetyTests: XCTestCase {
     private func stopped(_ p: Int32) -> Bool { Processes.run("/bin/ps", ["-o", "stat=", "-p", "\(p)"]).hasPrefix("T") }
     /// A stand-in agent with no family but its own. It starts one small helper each time it's asked to.
     private func agent() throws -> Int32 {
-        let code = "$SIG{USR1}=sub{ $g=1 }; $SIG{CHLD}='IGNORE'; $|=1; while(1){ if($g){ $g=0; if(!fork){ exec '/bin/sleep','60' } } select undef,undef,undef,0.02 }"
-        let t = Processes.run("/bin/sh", ["-c", "/usr/bin/perl -e \"$0\" >/dev/null 2>&1 & echo $!", code]), pid = try XCTUnwrap(Int32(t.trimmingCharacters(in: .whitespacesAndNewlines)))
-        started[pid] = Processes.startTime(pid); wait("it became an orphan") { getppid() != 0 && Processes.path(pid)?.contains("perl") == true && Families.number(pid) != nil }; usleep(100_000); return pid
+        let code = "$SIG{USR1}=sub{ $g=1 }; $SIG{CHLD}='IGNORE'; $|=1; open(my $r,'>',$ARGV[0]); close $r; while(1){ if($g){ $g=0; if(!fork){ exec '/bin/sleep','60' } } select undef,undef,undef,0.02 }"
+        // It says when it listens. Asked any earlier, the signal would end it.
+        let ready = dir.appendingPathComponent("ready-\(UUID().uuidString)").path
+        let t = Processes.run("/bin/sh", ["-c", "/usr/bin/perl -e \"$0\" \"$1\" >/dev/null 2>&1 & echo $!", code, ready]), pid = try XCTUnwrap(Int32(t.trimmingCharacters(in: .whitespacesAndNewlines)))
+        started[pid] = Processes.startTime(pid); wait("it became an orphan") { getppid() != 0 && Processes.path(pid)?.contains("perl") == true && Families.number(pid) != nil }; wait("it listens") { FileManager.default.fileExists(atPath: ready) }; return pid
     }
     private func helper(_ f: Families, _ a: AgentID) throws -> Kin {
         let had = Set(f.sample()[a.id]?.work.map(\.pid) ?? []); kill(a.pid, SIGUSR1); var k: Kin?
@@ -56,15 +58,20 @@ final class SafetyTests: XCTestCase {
         d.own(p.paused[0], by: a); XCTAssertFalse(d.mayResume(p.paused[0], a))
         d.personResumed(p.paused[0], now: 110); for x in p.paused { p.resume(x) }; XCTAssertFalse(stopped(k.pid)); XCTAssertNil(d.agents.hold(of: a.id))
     }
-    /// The agent goes while its work is held for a rule. Nobody is left to answer for it, so it carries on, and the claim is given back.
-    func testAnAgentThatClosesLeavesNothingFrozen() throws {
+    /// The agent goes while its work is paused. It stays paused, and the person can still let it go.
+    func testWhatWasPausedWaitsForThePersonEvenIfTheAgentCloses() throws {
         let (d, p) = desk(), pid = try agent(), a = try XCTUnwrap(d.families.agent(of: pid)), f = d.families
         d.agents.look(f.sample(), .init(usedMB: 9_000)); XCTAssertEqual(d.agents.claim(a, ClaimAsk(mb: 900, uses: ["simulator"]), now: 100).answer, "go")
-        let k = try helper(f, a), id = try XCTUnwrap(d.agents.notes(for: a.id).first), turn = try XCTUnwrap(d.agents.parties[a.id]?.turns.first?.c.id); XCTAssertEqual(id.state, "running")
-        d.agents.act(.hold, on: turn, now: 101); d.perform(101); XCTAssertTrue(stopped(k.pid)); d.agents.parties[a.id]!.hold!.by = .signal("over")
+        let k = try helper(f, a), turn = try XCTUnwrap(d.agents.parties[a.id]?.turns.first?.c.id)
+        d.agents.act(.hold, on: turn, now: 101); d.perform(101); XCTAssertTrue(stopped(k.pid))
         kill(pid, SIGKILL); wait("it has gone") { Families.number(pid) != a.id }
-        d.tick(105, f.sample(), usedMB: 9_000, short: false, freeMB: 40_000)
-        XCTAssertTrue(p.paused.isEmpty); XCTAssertFalse(stopped(k.pid)); XCTAssertTrue(d.agents.known.isEmpty); XCTAssertTrue(d.agents.notes(for: nil).isEmpty)
+        d.tick(105, f.sample(), usedMB: 9_000, short: false, freeMB: 40_000); XCTAssertTrue(d.agents.known.isEmpty); XCTAssertTrue(stopped(k.pid))
+        let x = try XCTUnwrap(p.paused.first); d.personResumed(x, now: 110); p.resume(x); XCTAssertTrue(p.paused.isEmpty); XCTAssertFalse(stopped(k.pid))
+    }
+    /// One agent can run several sessions. In an emergency the heaviest job goes first, and the rest only if that wasn't enough.
+    func testAnEmergencyTakesTheHeaviestJobFirst() {
+        let f = Family(agent: AgentID(id: 100, pid: 100, name: "codex"), kin: [kin(100, 50, "/opt/codex", 9, own: true), kin(101, 100, "/opt/node", 200), kin(102, 101, "/opt/rustc", 4_000), kin(103, 100, "/opt/python", 700), kin(104, 100, "/opt/go", 500)])
+        XCTAssertEqual(f.holdable(heaviest: true)?.0.pids.sorted(), [101, 102]); XCTAssertEqual(f.holdable(excluding: [101, 102])?.0.pids.sorted(), [103, 104]); XCTAssertEqual(f.holdable()?.0.pids.count, 4)
     }
     /// What the agent started is spared while it is in front, with everything that belongs to it. The terminal around the agent isn't a hiding place.
     func testTheAppInFrontIsSparedWhole() {

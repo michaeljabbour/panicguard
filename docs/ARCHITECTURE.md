@@ -68,7 +68,7 @@ Change these only with great care. Each has tests that fail without it.
 |---|---|
 | `swift test` | The rules, the menu, notices and feedback |
 | `TheGuard --rehearse <folder>` | Every notice in its real window, then a real rescue of a throwaway program |
-| `TheGuard --check-menu`, `--check-console`, `--check-agents` | The real windows, pressed as VoiceOver would. The screen has to be unlocked |
+| `TheGuard --check-menu`, `--check-console`, `--check-agents` | The real windows, pressed as VoiceOver would. The screen has to be unlocked. With `CI` set, the agents check also brings a window to the front and uses the keyboard |
 | `TheGuard --check-memory` | What TheGuard itself takes at rest, with its windows open, and after they close |
 | `TheGuard --drill` | Every known way round the agents' rules, with real programs |
 | `TheGuard --snapshot <folder>` | A picture of every screen in every finish |

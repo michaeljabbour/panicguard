@@ -113,7 +113,7 @@ struct Subscription: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let l = feed.limits, spent = feed.budgets.filter { $0.remaining == nil && ($0.spent ?? $0.amount) != nil && $0.current(feed.now) }
-            if l.isEmpty && spent.isEmpty { Text("No limit reported. Connect a source in Agents, under Setup.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+            if l.isEmpty && spent.isEmpty { Text("No limit reported. Connect a source in Settings under AI tools.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
             ForEach(l) { LimitMeter(limit: $0, now: feed.now) }
             ForEach(spent) { a in
                 HStack { Text(a.owner).lineLimit(1); Spacer(minLength: 4); Text(a.spent.map { String(format: "%.1f credits used", $0) } ?? String(format: "%.1f left", a.amount ?? 0)).foregroundStyle(p.quiet).monospacedDigit() }

@@ -43,14 +43,20 @@ public struct Family: Equatable, Sendable {
     }
     /// What can be frozen: work the agent started. Never the agent, its line to TheGuard, a shell, or anything protected, because then it couldn't answer or you couldn't get in.
     /// Pieces under 100 MB are left alone unless `all` is set: they are usually an agent's own small tools, and freezing them frees nothing.
-    public func holdable(protected extra: Set<String> = [], excluding: Set<Int32> = [], all: Bool = false, me: UInt32 = getuid()) -> (Candidate, only: [Int32: UInt64])? {
+    /// `heaviest` takes only the largest jobs, up to half of what could be held, because an agent can run several sessions and most of them did nothing wrong.
+    public func holdable(protected extra: Set<String> = [], excluding: Set<Int32> = [], all: Bool = false, heaviest: Bool = false, me: UInt32 = getuid()) -> (Candidate, only: [Int32: UInt64])? {
         let extra = Set(extra.map { $0.lowercased() }), by = Dictionary(kin.map { ($0.pid, $0) }, uniquingKeysWith: { a, _ in a })
         func top(_ k: Kin) -> Int32 { var c = k, n = 0; while let up = by[c.ppid], !up.own, n < 40 { c = up; n += 1 }; return c.pid }
         var size: [Int32: UInt64] = [:]; for k in work { size[top(k), default: 0] += k.bytes }
-        let list = work.filter { k in
+        var list = work.filter { k in
             let n = k.name.lowercased()
             if Processes.shells.contains(n), k.bytes < 512 << 20 { return false }           // something that big is only called a shell
             return k.uid == me && k.pid > 1 && k.pid != getpid() && !excluding.contains(k.pid) && (Processes.shells.contains(n) || n == "theguard" && k.path != Self.us || !Processes.alwaysProtected.contains(n)) && !extra.contains(n) && (all || size[top(k), default: 0] >= 100 << 20)
+        }
+        if heaviest {
+            var jobs: [Int32: UInt64] = [:], keep: Set<Int32> = [], sum: UInt64 = 0; for k in list { jobs[top(k), default: 0] += k.bytes }
+            let half = jobs.values.reduce(0, +) / 2; for (t, n) in jobs.sorted(by: { ($0.value, $1.key) > ($1.value, $0.key) }) where keep.isEmpty || sum < half { keep.insert(t); sum += n }
+            list = list.filter { keep.contains(top($0)) }
         }
         guard let big = list.max(by: { ($0.bytes, $1.pid) < ($1.bytes, $0.pid) }) else { return nil }
         return (Candidate(name: big.name, bundlePath: nil, pids: list.map(\.pid), mainPid: big.pid, memory: list.reduce(0) { $0 + $1.bytes }, startedBy: agent.name),

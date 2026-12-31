@@ -7,10 +7,12 @@ The keys below are optional. Without the Mac's, make that download on your own M
 ```sh
 # Set the same number in portable/Cargo.toml, portable/Cargo.lock and scripts/build-app.sh.
 # Date it in CHANGELOG.md, commit, then:
-git tag v0.6.3 && git push origin v0.6.3
+git tag v0.6.4 && git push origin v0.6.4
 ```
 
 People hear about it when you press Publish, not before: the app only sees published releases.
+
+Every line of the release notes names its tests in `scripts/promises.json`, or CI fails. `python3 scripts/check-content.py` prints what no test can show. Try each of those in the finished app before you press Publish, and take out or reword what doesn't work.
 
 Before publishing, move completed preview items into the shipped section in [the roadmap](ROADMAP.md), update the README release status, date the changelog and check the [homepage](../site/README.md) against the release assets. Keep local preview packages and unsigned Windows files out of the public release.
 
@@ -46,7 +48,7 @@ The Mac side needs an Apple Developer Program membership. The Windows side needs
 `scripts/release-mac.sh` makes the same Mac download without GitHub. It says what it needs. Add it to the draft before you publish:
 
 ```sh
-gh release upload v0.6.3 dist/TheGuard-0.6.3.dmg
+gh release upload v0.6.4 dist/TheGuard-0.6.4.dmg
 ```
 
 Without a certificate, `scripts/install.sh` still builds TheGuard for your own Mac.
@@ -63,7 +65,7 @@ It needs the published Mac download under its usual name. Homebrew's main collec
 
 ## In-app updates
 
-Only publishing a stable release tagged `vX.Y.Z` makes it eligible. A push to main, a draft or a prerelease will not trigger an install. A running app checks at most once every 24 hours. Allow for operating system scheduling and offline time. No update replaces the running version until the person clicks.
+Only publishing a stable release tagged `vX.Y.Z` makes it eligible. A push to main, a draft or a prerelease will not trigger an install. A running app checks about every four hours and when someone opens the menu or the console, at most once an hour. Versions up to 0.6.3 check at most once every 24 hours. Allow for operating system scheduling and offline time. No update replaces the running version until the person clicks.
 
 Keep the exact filenames from release.yml and check GitHub supplies a SHA-256 digest for each. Mac requires the same signing team (the project's Team ID for an ad-hoc install), a valid app signature, the expected bundle identifier and version, and Gatekeeper acceptance. Windows requires the signed x64 filename and valid Authenticode signature. Linux takes only the program from the verified x64 tarball, so the agent scripts beside it stay as they were until the person unpacks a new download. All require a writable installation directory. A missing or unsigned asset requires a manual installation. Users of 0.5.0 need one manual upgrade to receive the installer.
 

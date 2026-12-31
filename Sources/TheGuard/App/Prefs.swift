@@ -18,7 +18,7 @@ enum Prefs {
     static var agentsAct: Bool { agentsPause == "tell" }
     /// "never", "ask" or "tell". Someone who chose before keeps their choice. Everyone else is asked first until they have seen the first-run page, which says what agents may do.
     static var agentsPause: String {
-        get { d.string(forKey: "agentsPause") ?? ((d.object(forKey: "agentsAct") as? Bool).map { $0 ? "tell" : "ask" } ?? (welcomed ? "tell" : "ask")) }
+        get { d.string(forKey: "agentsPause") ?? ((d.object(forKey: "agentsAct") as? Bool).map { $0 ? "tell" : "ask" } ?? "ask") }
         set { d.set(newValue, forKey: "agentsPause") }
     }
     static var welcomed: Bool { get { d.bool(forKey: "welcomed") } set { d.set(newValue, forKey: "welcomed") } }

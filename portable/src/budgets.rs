@@ -144,8 +144,8 @@ fn words(out: &str, cli: &str) -> (bool, String) {
     match out.trim() {
         "Updated" => (true, "Reading received.".into()),
         "No supported quota reported" => (false, "It reported no limit.".into()),
-        "CLI unavailable" => (false, format!("The {cli} command wasn\u{2019}t found.")),
-        s if s.starts_with("Needs permission. ") => (false, s.into()),
+        "CLI unavailable" => (false, match cli { "agy" => "Install Antigravity\u{2019}s command, agy. It uses the app\u{2019}s sign-in.".into(), "gh" => "Install GitHub\u{2019}s command, gh, and sign in.".into(), _ => format!("The {cli} command wasn\u{2019}t found.") }),
+        s if s.starts_with("Needs permission. ") || s.starts_with("Signed in. ") || s.starts_with("Took too long") => (false, s.into()),
         _ => (false, format!("No reading. Check that {cli} is signed in.")),
     }
 }
@@ -245,7 +245,7 @@ fn half_an_hour_between_checks() {
     assert!(due(None, 5000) && due(Some(3200), 5000) && due(Some(9000), 5000), "never, long ago, or a clock that was set back");
     assert!(!due(Some(3201), 5000));
     assert!(Settings::default().refresh.is_empty(), "no provider is asked until the person allows it");
-    assert!(words("Updated\n", "gh").0 && !words("", "gh").0 && words("CLI unavailable", "agy").1.contains("agy"));
+    assert!(words("Updated\n", "gh").0 && !words("", "gh").0 && words("CLI unavailable", "agy").1.contains("agy")); assert!(words("Took too long to answer. Any earlier reading is kept.", "agy").1.starts_with("Took too long"));
     assert!(COLLECTOR.is_ascii(), "it is read from a pipe, whatever the system's own encoding");
 }
 

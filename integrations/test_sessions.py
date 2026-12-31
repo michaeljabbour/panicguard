@@ -41,6 +41,69 @@ class SessionSetupTests(unittest.TestCase):
                 self.assertEqual(subprocess.check_output(run, env=env, text=True), "Claude\n")
                 self.assertIn("SessionStart", json.loads((folder / "settings.json").read_text())["hooks"])
 
+    def test_repair_replaces_only_our_own_handlers_that_lead_nowhere(self):
+        script = Path(__file__).with_name("setup_sessions.py")
+        with tempfile.TemporaryDirectory() as d:
+            home, env = Path(d), {"HOME": d, "PATH": os.defpath}
+            run = [sys.executable, "-I", "-B", str(script)]
+            def check(command):
+                r = subprocess.run(command + ["--repair"], env=env, stdout=subprocess.PIPE, text=True)
+                return r.returncode, r.stdout
+            for name in (".claude", ".codex"):
+                (home / name).mkdir()
+            (home / ".codex/config.toml").write_text("")
+            mine = {"hooks": [{"type": "command", "command": "mine"}]}
+            claude, codex = home / ".claude/settings.json", home / ".codex/hooks.json"
+            claude.write_text(json.dumps({"theme": "dark", "hooks": {"Stop": [mine]}}))
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "", "nobody gets hooks they left out")
+            self.assertFalse(codex.exists())
+            subprocess.check_output(run + ["--client", "Claude"], env=env)
+            good = claude.read_text()
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude tested\n")
+            self.assertEqual(claude.read_text(), good)
+            here = str(script.resolve().with_name("health.py"))
+            self.assertIn(here, good)
+            claude.write_text(good.replace(here, "/gone/TheGuard.app/health.py"))
+            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude repaired\n")
+            self.assertEqual(json.loads(claude.read_text()), json.loads(good))
+            self.assertIn(mine, json.loads(claude.read_text())["hooks"]["Stop"])
+            self.assertFalse((home / ".theguard-health").exists(), "the test event stays out of the person's records")
+            # Another copy that is there but does nothing, and a handler of our own that does nothing.
+            other = home / "Other/health.py"
+            other.parent.mkdir()
+            other.write_text("raise SystemExit(1)")
+            claude.write_text(good.replace(here, str(other)))
+            self.assertEqual(check(run), (1, "Claude elsewhere\n"))
+            # Our own file, started with a Python that fails, is not what was tried out.
+            bad = home / "python"
+            bad.write_text("#!/bin/sh\nexit 1\n")
+            bad.chmod(0o700)
+            claude.write_text(good.replace(sys.executable, str(bad)))
+            self.assertEqual(check(run), (0, "Claude repaired\n"))
+            self.assertEqual(json.loads(claude.read_text())["hooks"]["SessionStart"], json.loads(good)["hooks"]["SessionStart"])
+            claude.write_text(json.dumps({**json.loads(good), "disableAllHooks": True}))
+            self.assertEqual(check(run), (0, "Claude off\n"))
+            claude.write_text("{")
+            self.assertEqual(check(run), (1, "Claude skipped\n"))
+            # Codex has a switch of its own for every hook.
+            switch, by = home / ".codex/config.toml", run + ["--client", "Codex"]
+            subprocess.check_output(by, env=env)
+            self.assertEqual(check(by), (0, "Codex tested\n"))
+            for text, word in (("[features]\nhooks = false\n", "off"), ("features.hooks=false\n", "off"), ("[features]\nhooks = true\n", "tested"), ("[other]\nhooks = false\n", "tested")):
+                switch.write_text(text)
+                self.assertEqual(check(by), (0, f"Codex {word}\n"))
+            codex.unlink()
+            copy = home / "Copy"
+            copy.mkdir()
+            (copy / script.name).write_bytes(script.read_bytes())
+            whole = Path(here).read_text()
+            (copy / "health.py").write_text(whole)
+            broken = [sys.executable, "-I", "-B", str(copy / script.name)]
+            claude.write_text("{}")
+            subprocess.check_output(broken + ["--client", "Claude"], env=env)
+            (copy / "health.py").write_text(whole.replace("def decode(", "def decode(*a): raise SystemExit(1)\ndef unused("))
+            self.assertEqual(check(broken), (1, "Claude broken\n"))
+
     def test_isolated_install_and_events(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)

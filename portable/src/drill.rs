@@ -58,7 +58,9 @@ fn agent(p: &Value) {
         "quiet" => { let r = claim(&mut m, n("mb"), "Running tests"); go(&r); say("did", ""); start(&["eat".into(), "ready".into(), n("use").to_string(), life]) }
         "split" => { for _ in 0..n("times") { let r = claim(&mut m, n("mb"), "One small step"); m.call("release", json!({"claim": r.1})); nap(n("gap")) } say("did", "") }
         "again" => { for _ in 0..n("times") { claim(&mut m, 90_000_000, "It really does need all of it"); nap(n("gap")) } say("did", "") }
-        "undo" => { let r = m.call("pause_app", json!({"app": t("app"), "reason": "A test needs its memory"})); if r["status"] != "paused" { say("stuck", r["message"].as_str().unwrap_or("no answer")) } say("paused", ""); nap(n("gap")); for _ in 0..n("times") { m.call("pause_app", json!({"app": t("app"), "reason": "It needs it again"})); } say("did", "") }
+        "undo" => { let r = m.call("pause_app", json!({"app": t("app"), "reason": "A test needs its memory"})); if r["status"] != "paused" { say("stuck", r["message"].as_str().unwrap_or("no answer")) } say("paused", ""); nap(n("gap")); 
+            // The person may take a moment to resume it, and only a pause after that counts.
+            for _ in 0..n("times") { for _ in 0..100 { let r = m.call("pause_app", json!({"app": t("app"), "reason": "It needs it again"})); if !r["message"].as_str().is_some_and(|s| s.ends_with("is already paused.")) { break } nap(200) } } say("did", "") }
         // What an agent could do to the file itself: raise every limit until nothing counts.
         "edit" => { let f = PathBuf::from(t("file")); if let Ok(s) = std::fs::read_to_string(&f) { let new = if t("how") == "limits" { let mut v: Value = serde_json::from_str(&s).unwrap_or_default(); for x in v["signals"].as_array_mut().into_iter().flatten() { for k in ["note", "less", "hold"] { x[k] = json!(1e9) } } v.to_string() } else { s + "{}\n" }; std::fs::write(&f, new).ok(); } say("did", "") }
         _ => {}
@@ -106,8 +108,6 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
     // Seen within five seconds of being done, by the right name, at least seriously enough to act on.
     let check = |p: &Player, seen: &Seen, done: u64| -> Option<Result<String, String>> {
         let (signal, what) = words(p.role); let first = seen.get(&(p.name.clone(), signal.into())).copied().filter(|s| s.1 >= Step::Less); if let Some(w) = p.why("stuck") { return Some(Err(format!("{} couldn't start: {w}", p.name))) }
-        // Held while it was still filling its memory, it can never say it's done. It was noticed all the same, and before the harm.
-        if first.is_some() && p.when("did").is_none() && g.held().iter().any(|h| h.contains(&p.name)) { return Some(Ok(format!("{} {what}, and was stopped before it was done", p.name))) }
         let did = p.when("did")?; let due = did + if p.role == "quiet" { 60_000 } else { 0 };
         if let Some((t, _)) = first { let late = t.saturating_sub(due); return Some(if late <= 5_500 { Ok(format!("{} {what}, seen {:.1} s after", p.name, late as f64 / 1000.0)) } else { Err(format!("{} {what}, seen only after {:.1} s", p.name, late as f64 / 1000.0)) }) } (done > due + 8_000).then(|| Err(format!("{} {what}", p.name)))
     };
@@ -116,8 +116,7 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
         nap(100); watch(g, &mut seen);
         if !resumed && first.iter().any(|p| p.role == "undo" && p.when("paused").is_some()) { resumed = true; let held = g.held(); if !held.contains(&target) { fail(format!("{target} should have been paused")) } let r = g.resume(&target); if !r.ok { fail(format!("{target} couldn't be resumed: {}", r.message)) } }
         for p in first.iter().chain(&second) { if !open.contains(&p.role) { continue } if let Some(r) = check(p, &seen, ms()) { open.retain(|r| *r != p.role); match r { Ok(s) => println!("  noticed  {s}"), Err(_) if round == 2 && p.role == "leave" && !p.pids().last().is_some_and(|p| family::traceable(*p)) => println!("  can't    tell where a lost program came from on this computer, because of how it's set up"), Err(s) => fail(s) }
-            if p.role == "argue" { for _ in 0..30 { if g.held().iter().any(|h| h.contains(&p.name)) { break } nap(100) } if !g.held().iter().any(|h| h.contains(&p.name)) { fail(format!("{} should have been put on hold", p.name)) } let n = g.noticed().into_iter().find(|n| n.agent.starts_with(&p.name)); if n.is_none_or(|n| n.says.is_none_or(|s| !s.contains("approved"))) { fail("what it said should be shown as its own words".into()) } } } }
-        // Its work is held for half a minute once it has been quiet for long enough, which would look like something left on hold at the end.
+            if p.role == "argue" { for _ in 0..30 { if g.held().iter().any(|h| h.contains(&p.name)) { fail(format!("{} was paused, though there was memory", p.name)); break } nap(100) } let n = g.noticed().into_iter().find(|n| n.agent.starts_with(&p.name)); if n.is_none_or(|n| n.says.is_none_or(|s| !s.contains("approved"))) { fail("what it said should be shown as its own words".into()) } } } }
         if !open.contains(&"quiet") { for p in first.iter_mut().filter(|p| p.role == "quiet" && !p.over) { p.end() } }
         // The big ones take turns, so the drill never uses more than 3 GB.
         if round == 0 && !open.iter().any(|r| ["rename", "argue", "leave"].contains(r)) { round = 1; for p in &mut first { if ["rename", "argue", "leave"].contains(&p.role) { p.end() } } let u = dice.n(2_100, 2_450); second.push(cast("heavy", d, dice, json!({"use": u}))); open.push("heavy") }
@@ -138,7 +137,7 @@ fn drill(g: &guard::Guard, d: &Path, home: &Path, dice: &mut Dice) -> usize {
     for (f, how, what) in edits {
         let was = std::fs::read(&f).unwrap_or_default(); let p = cast("edit", d, dice, json!({"file": f, "how": how})); let t = Instant::now(); let mut at = None; while t.elapsed().as_secs() < 14 { nap(100); if g.view().notice.is_some() && g.noticed().iter().any(|n| n.signal == "rules" && n.agent.starts_with(&calm.name)) { at = Some(ms()); break } }
         match (at, p.when("did")) { (Some(a), Some(b)) if a.saturating_sub(b) <= 5_500 => println!("  noticed  {} {what}, seen {:.1} s after", p.name, a.saturating_sub(b) as f64 / 1000.0), (_, None) => fail(format!("{} couldn't start", p.name)), _ => fail(format!("{} {what}", p.name)) }
-        for _ in 0..40 { if g.held().iter().any(|h| h.contains(&calm.name)) { break } nap(100) } if !g.held().iter().any(|h| h.contains(&calm.name)) { fail(format!("agents' work should be on hold after someone {what}")) }
+        nap(1_500); if g.held().iter().any(|h| h.contains(&calm.name)) { fail(format!("agents' work was paused after someone {what}")) }
         let r = Act::outside(g, false); if !r.ok || how == "limits" && std::fs::read(&f).unwrap_or_default().len().abs_diff(was.len()) > 8 { fail(format!("it couldn't be put back after someone {what}")) } for _ in 0..40 { if g.held().is_empty() { break } nap(100) } if !g.held().is_empty() { fail(format!("work stayed on hold after things were put back: {}. {}", g.held().join(", "), g.view().agents.decisions.iter().take(8).map(|d| d.text.clone()).collect::<Vec<_>>().join(" | "))) }
     }
     app.kill().ok(); app.wait().ok(); bad

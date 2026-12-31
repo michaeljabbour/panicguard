@@ -51,7 +51,7 @@ public struct FirstRun: Equatable, Sendable {
     public init(saved: [String: Any], upgrading: Bool, login now: Bool) {
         login = now || !upgrading; autoPause = saved["autoPause"] as? Bool ?? true; share = saved["agentsShare"] as? Bool ?? true
         matches = (saved["finish"] as? String ?? "system") == "system"
-        pausing = saved["agentsPause"] as? String ?? (saved["agentsAct"] as? Bool).map { $0 ? "tell" : "ask" } ?? "tell"
+        pausing = saved["agentsPause"] as? String ?? (saved["agentsAct"] as? Bool).map { $0 ? "tell" : "ask" } ?? "ask"
         had = [autoPause, share, matches]
     }
     public static let keys = ["autoPause", "agentsShare", "finish", "agentsPause", "agentsAct"]

@@ -167,7 +167,7 @@ struct SessionList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Agent sessions, \(Moment.clock(at))").font(.system(size: 14, weight: .medium)).accessibilityAddTraits(.isHeader)
-            if notes.isEmpty { Text("No session was reporting then. Agents → Setup says how to connect one.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+            if notes.isEmpty { Text("No session was reporting then. Open Settings → AI tools to connect one.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             else if notes.count > Self.shown { ScrollView { rows }.frame(height: 330) } else { rows }
             Text("Memory is the agent’s program and everything it started.").font(.system(size: 12)).foregroundStyle(.secondary)
         }.font(.system(size: 13)).padding(16).frame(width: 440, alignment: .leading)

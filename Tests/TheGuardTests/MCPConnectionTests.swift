@@ -17,6 +17,47 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: stale.path))
     }
 
+    /// As the real clients name themselves in the handshake, read on December 31, 2026.
+    func testRealClientsAreKnownByTheirOwnNames() {
+        for (raw, name) in [("claude-code", "Claude Code"), ("codex-mcp-client", "Codex"), ("gemini-cli-mcp-client", "Gemini CLI"), ("qwen-cli-mcp-client-theguard", "Qwen Code"),
+                            ("opencode", "OpenCode")] { XCTAssertEqual(MCPConnection.client(raw), name) }
+    }
+
+    func testOnlyAKnownClientLeavesProofThatItConnected() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        MCPConnection.saw("Unknown client", program: "/a/TheGuard", in: folder)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
+        MCPConnection.saw("Codex", program: "/a/TheGuard", in: folder)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), ["Codex.json"])
+        let note = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("Codex.json"))) as? [String: Any])
+        XCTAssertEqual(note["program"] as? String, "/a/TheGuard")
+        XCTAssertLessThan(abs(try XCTUnwrap(note["at"] as? Double) - Date().timeIntervalSince1970), 60)
+    }
+
+    func testARowSaysConnectedOnlyWithProof() {
+        XCTAssertEqual(MCPProfile(name: "Codex", status: "Registered", scope: "Resources", skill: "Installed").next, "Registered · Resources · Not seen connecting yet")
+        XCTAssertEqual(MCPProfile(name: "Codex", status: "Registered", scope: "Resources", skill: "Installed", proof: "Last connected today at 10:12").next, "Registered · Resources · Last connected today at 10:12")
+    }
+
+    func testACheckOfTheHooksNeverTurnsAFailureIntoGoodNews() {
+        XCTAssertEqual(SessionSetup.repairs(""), "")
+        XCTAssertEqual(SessionSetup.repairs("Claude tested\nCodex broken"), "Session activity hooks tested: Claude Code.\nSession activity can\u{2019}t be recorded: Codex. Install TheGuard again, then check again.")
+        XCTAssertEqual(SessionSetup.repairs("Claude off"), "Session activity hooks are turned off in: Claude Code.")
+        for failed in ["Setup failed", "Setup could not start", "Setup busy", "Python 3.9 or later needed", "Claude working"] { XCTAssertTrue(SessionSetup.repairs(failed).contains("wasn\u{2019}t checked"), failed) }
+    }
+
+    /// The script says what is wrong and ends with 1. That must reach the person, not "Setup failed".
+    func testACheckThatFoundTroubleIsShownWhole() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: folder) }
+        let script = folder.appendingPathComponent("s.py")
+        func say(_ s: String, _ action: MCPSetup.Action) throws -> String { try Data(s.utf8).write(to: script); return MCPSetup.execute(action, script: script, binary: script) }
+        XCTAssertEqual(try say("print('It is off.')\nraise SystemExit(1)", .repair), "It is off.")
+        XCTAssertTrue(try say("raise SystemExit(1)", .repair).hasPrefix("Setup failed"))
+        XCTAssertTrue(try say("print('It is off.')\nraise SystemExit(1)", .register).hasPrefix("Setup failed"))
+    }
+
     func testSymlinkDoesNotRedirectSessionMarkers() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -40,6 +81,8 @@ final class MCPConnectionTests: XCTestCase {
         menu.grouped = false
         menu.canExpand = true
         var destination: AgentsView.Page?
+        var tools = false
+        watch.openTools = { tools = true }
         watch.openAgents = { destination = $0 }
         XCTAssertTrue(menu.spots().contains(.connections), "nothing reports yet, so the small menu says how to connect")
         watch.feed.pretend(HealthRow.sample())
@@ -51,14 +94,15 @@ final class MCPConnectionTests: XCTestCase {
         XCTAssertEqual(menu.rows().count, 10)
         XCTAssertTrue(menu.spots().contains(.connections))
         menu.click(.connections)
-        XCTAssertEqual(destination, .connections)
+        XCTAssertTrue(tools)
+        XCTAssertNil(destination)
         menu.click(.agents)
         XCTAssertEqual(destination, .health)
         watch.open = "Mail"
         _ = menu.press(.escape)
         XCTAssertFalse(menu.wide)
         XCTAssertTrue(menu.rows().contains { $0.id == "Mail" })
-        XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3 × Resources")
+        XCTAssertEqual(ConnectionsView.description(MCPConnection.sample), "3\u{A0}×\u{A0}Resources")
     }
 
     func testAgentsThatWaitComeFirstAndAreCounted() throws {
@@ -99,12 +143,13 @@ final class ParticipationTests: XCTestCase {
         let (w, state) = menu(.calm)
         let model = ConsoleModel(folder: nil)
         w.openAgents = { model.showAgents($0) }
+        w.openTools = { model.showTools() }
         XCTAssertFalse(state.spots().contains(.update)); state.extra = true
         XCTAssertTrue(state.spots().contains(.update))
         XCTAssertEqual(state.says(.update), "Check for updates")
         state.click(.connections)
-        XCTAssertEqual(model.tab, .agents)
-        XCTAssertEqual(model.agentPage, .connections)
+        XCTAssertEqual(model.tab, .settings)
+        XCTAssertEqual(model.section, .tools)
         model.showAgents(.health)
         XCTAssertEqual(model.agentPage, .health)
         w.newer = "0.6.0"

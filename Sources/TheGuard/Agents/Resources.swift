@@ -4,6 +4,7 @@ import TheGuardCore
 struct LaunchIssue: Identifiable, Equatable {
     let app, detail: String
     let repeated: Bool
+    var file: String?          // the report macOS wrote, handed over only when the person asks an agent
     var id: String { app }
 }
 
@@ -51,7 +52,7 @@ struct LaunchIssue: Identifiable, Equatable {
         let samples = recorder?.samples(since: reports.map { $0.startup!.captured }.min()!.addingTimeInterval(-10)) ?? []
         return DiagnosticGroup.from(reports).prefix(10).compactMap { group in
             guard let detail = group.startupSummary(samples: samples) else { return nil }
-            return LaunchIssue(app: group.latest.name, detail: detail, repeated: group.similar > 1)
+            return LaunchIssue(app: group.latest.name, detail: detail, repeated: group.similar > 1, file: group.latest.file)
         }
     }
 

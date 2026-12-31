@@ -66,15 +66,18 @@ private struct Alternative: View {
 }
 
 struct LaunchWarnings: View {
+    let watch: Watch
     @ObservedObject var resources: Resources
     var compact = false
     @Environment(\.palette) private var p
+    init(watch: Watch, compact: Bool = false) { self.watch = watch; self.compact = compact; resources = watch.resources }
     var body: some View {
         ForEach(resources.failures.prefix(compact ? 1 : 10)) { issue in
             VStack(alignment: .leading, spacing: 5) {
                 Label(issue.app + (issue.repeated ? " · Repeated startup failures" : " · Startup failure"),
                       systemImage: "exclamationmark.triangle").foregroundStyle(p.heavy)
                 Text(issue.detail).font(.callout).foregroundStyle(p.quiet).lineLimit(compact ? 3 : nil)
+                Investigate(watch: watch, topic: Investigate.start(issue), about: issue.app, report: issue.file, short: compact).padding(.top, 3)
             }.fixedSize(horizontal: false, vertical: true)
         }
     }

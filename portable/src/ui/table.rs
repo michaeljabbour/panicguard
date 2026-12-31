@@ -43,6 +43,8 @@ impl Ui {
         let a = self.v.agents.clone(); let p = ui.painter().clone(); let time = if self.table.time && a.sharing { format!("{} is free for agents now. {} is always kept free, and no bid can touch it.", size(a.room_mb), size(a.kept_free_mb)) } else { note(&a) };
         self.heading(&p, r.min, &title(&a), &time);
         if let Some(i) = self.pick(ui, pos2(r.right() - 40.0, r.top() + 24.0), "Bids", &[("Table", None), ("Timeline", None)], Some(self.table.time as usize)) { self.table.time = i == 1 }
+        // always in the same place, whoever is bidding
+        if a.sharing { let ctx = ui.ctx().clone(); if self.sized(ui, pos2(r.right() - 192.0, r.top() + 25.0), true, 30.0, if self.settings.copied.is_some_and(|t| self.now - t < 3.0) { "Copied" } else { "Copy instructions" }, Look::Edge).on_hover_text("What agents are told, to paste into one that isn\u{2019}t connected").clicked() { ctx.copy_text(self.act.prompt().into()); self.settings.copied = Some(self.now); ctx.request_repaint_after_secs(3.1) } }
         let body = Rect::from_min_max(r.min + vec2(0.0, 100.0), r.max); if self.table.time { return self.turns(ui, body, &a) }
         let side = (r.width() * 0.25).clamp(236.0, 320.0); let board = Rect::from_min_max(pos2(body.right() - side - 28.0, body.top()), pos2(body.right() - 28.0, body.bottom() - 20.0));
         self.table(ui, Rect::from_min_max(body.min + vec2(28.0, 0.0), pos2(board.left() - 28.0, body.bottom() - 20.0)), &a); self.board(ui, board, &a);

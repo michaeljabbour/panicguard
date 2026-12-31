@@ -3,11 +3,11 @@ import TheGuardCore
 
 /// Everything the Workload page looks at in one go. It is read while the page is open, and forgotten when it closes.
 struct Workload: Equatable {
-    var trees: [WorkerTree] = [], tools: [ToolServer] = [], shared: [SharedTool] = [], ports: [OpenPort] = []
+    var trees: [WorkerTree] = [], tools: [ToolServer] = [], shared: [SharedTool] = []
 
     static func read(roots: [(pid: Int32, name: String, by: Int)], gpu: [Int32: Double], turns: [AgentTurn], before: [Int32: Int]) -> Workload {
         let table = Processes.snapshot(cpu: false), all = Machine.running(table), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map { (pid: $0.pid, name: $0.name) }
-        return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns), ports: Machine.ports())
+        return Workload(trees: WorkerTree.of(live, all, before: before), tools: ToolServer.find(all, sessions: live), shared: SharedTool.find(all, gpu: gpu, sessions: live, turns: turns))
     }
     /// What runs in containers, for the Computer page.
     static func engines(roots: [(pid: Int32, name: String, by: Int)]) -> [ContainerEngine] {
@@ -17,8 +17,7 @@ struct Workload: Equatable {
     static let sample = Workload(
         trees: [WorkerTree(pid: 812, name: "theguard · Claude", ownMB: 640, kinds: [.init(name: "swift-frontend", count: 8, mb: 3900), .init(name: "node", count: 3, mb: 420)], grewMB: 1800), WorkerTree(pid: 990, name: "site · Codex", ownMB: 380, kinds: [.init(name: "node", count: 5, mb: 1200)], grewMB: 40)],
         tools: [ToolServer(name: "@playwright/mcp", copies: 3, mb: 720, spareMB: 480, users: ["notes · Amplifier", "site · Codex", "theguard · Claude"]), ToolServer(name: "github-mcp-server", copies: 1, mb: 60, spareMB: 0, users: ["theguard · Claude"])],
-        shared: [SharedTool(name: "Simulator", users: [.init(name: "Simulator", session: "theguard · Claude")], holders: ["Codex"], waiting: ["Copilot"]), SharedTool(name: "Graphics processor", users: [.init(name: "Ollama", share: 62)])],
-        ports: [OpenPort(port: 3000, owners: [.init(pid: 991, name: "node", address: "127.0.0.1"), .init(pid: 1204, name: "node", address: "*")]), OpenPort(port: 5432, owners: [.init(pid: 640, name: "postgres", address: "127.0.0.1")]), OpenPort(port: 11434, owners: [.init(pid: 402, name: "ollama", address: "127.0.0.1")])])
+        shared: [SharedTool(name: "Simulator", users: [.init(name: "Simulator", session: "theguard · Claude")], holders: ["Codex"], waiting: ["Copilot"]), SharedTool(name: "Graphics processor", users: [.init(name: "Ollama", share: 62)])])
 }
 
 struct WorkloadView: View {
@@ -27,7 +26,6 @@ struct WorkloadView: View {
     @State private var began: (at: Date, mb: [Int32: Int])?
     @State private var looked = false
     @State private var seen = false
-    @StateObject private var disk = DiskUse()
     @Environment(\.palette) private var p
 
     init(watch: Watch) { self.watch = watch; if watch.demo { _now = State(initialValue: .sample); _looked = State(initialValue: true) } }
@@ -35,12 +33,11 @@ struct WorkloadView: View {
     var body: some View {
         ScrollView {
             HStack(alignment: .top, spacing: 32) {
-                VStack(alignment: .leading, spacing: 18) { workers; Divider(); shared; Divider(); servers }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading, spacing: 18) { ports; Divider(); space }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { workers }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) { shared; Divider(); servers }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, 40).padding(.vertical, 20)
         }.background(Seen { seen = $0; watch.liveOpen = $0 }).task {
             guard !watch.demo else { return }
-            disk.recall(watch.folder)
             while !Task.isCancelled {
                 if seen {
                     let roots = watch.feed.roots, gpu = watch.gpuShare, turns = watch.agents.turns, before = began?.mb ?? [:]
@@ -58,7 +55,7 @@ struct WorkloadView: View {
 
     @ViewBuilder private var workers: some View {
         title("Workers by session")
-        if now.trees.isEmpty { quiet(!looked ? "Looking…" : "No session has said which program it runs in. Connect session reports in Setup.") }
+        if now.trees.isEmpty { quiet(!looked ? "Looking…" : "No session has said which program it runs in. Connect session reports in Settings under AI tools.") }
         ForEach(now.trees) { t in
             VStack(alignment: .leading, spacing: 3) {
                 HStack { Text(t.name).fontWeight(.medium).lineLimit(1); Spacer(minLength: 8); Text(size(t.totalMB)).monospacedDigit() }
@@ -87,51 +84,5 @@ struct WorkloadView: View {
             }.accessibilityElement(children: .combine)
         }
         if spare > 0 { quiet("Each session starts its own copy. Closing sessions you have finished with gives the memory back. A server that can run once for all of them saves the rest.") }
-    }
-    @ViewBuilder private var ports: some View {
-        let clashes = now.ports.filter(\.clash).count
-        title("Open ports", clashes == 0 ? "" : clashes == 1 ? "1 held twice" : "\(clashes) held twice")
-        if now.ports.isEmpty, looked { quiet("Nothing of yours is listening.") }
-        ForEach(now.ports.prefix(12)) { o in
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(String(o.port)).fontWeight(.medium).monospacedDigit().frame(width: 48, alignment: .leading)
-                Text(o.words + (o.clash ? ". Which one answers depends on the address." : "")).foregroundStyle(o.clash ? p.heavy : p.quiet).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
-            }.accessibilityElement(children: .combine)
-        }
-        if now.ports.count > 12 { quiet("and \(now.ports.count - 12) more") }
-    }
-    @ViewBuilder private var space: some View {
-        let places = watch.demo ? DiskUse.sample : disk.places
-        HStack { Text("Disk use").partHeading(); Spacer(); Button(disk.busy ? "Measuring…" : places.isEmpty ? "Measure" : "Measure again") { disk.measure(watch) }.buttonStyle(PillButton()).disabled(disk.busy || watch.demo) }
-        if places.isEmpty { quiet("Measures build output, caches, logs, containers, local models, agent records, and the worktrees of your open sessions. It can take a minute, so it only runs when you press the button.") }
-        ForEach(places.prefix(12)) { d in
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 1) { Text(d.name).lineLimit(1).truncationMode(.middle); quiet("\(d.kind.rawValue). \(d.words(Int((disk.at ?? Date()).timeIntervalSince1970)))") }
-                Spacer(minLength: 8); Text(size(d.mb)).monospacedDigit()
-            }.accessibilityElement(children: .combine)
-        }
-        if let at = disk.at { quiet("Measured \(when(at)). TheGuard never deletes any of it.") }
-    }
-}
-
-/// The sizes of a few folders, measured when someone asks. Names and sizes are kept, so the next time can say what grew.
-@MainActor final class DiskUse: ObservableObject {
-    @Published private(set) var places: [DiskPlace] = []
-    @Published private(set) var busy = false
-    @Published private(set) var at: Date?
-    private struct Saved: Codable { var at: Int, places: [DiskPlace] }
-    static let sample = [DiskPlace(name: "Docker images", kind: .container, mb: 145_000, was: 131_000, since: Int(Date().timeIntervalSince1970) - 90_000, note: "112 GB in images no container uses"), DiskPlace(name: "Xcode build output", kind: .build, mb: 38_400, was: 31_200, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "theguard · target", kind: .build, mb: 6100, was: 5900, since: Int(Date().timeIntervalSince1970) - 90_000), DiskPlace(name: "fix-menu · worktree of theguard", kind: .tree, mb: 2300), DiskPlace(name: "npm cache", kind: .cache, mb: 1900)]
-    private func file(_ f: URL) -> URL { f.appendingPathComponent("disk.json") }
-    func recall(_ f: URL) { if places.isEmpty, let d = try? Data(contentsOf: file(f)), let s = try? JSONDecoder().decode(Saved.self, from: d) { places = s.places; at = Date(timeIntervalSince1970: Double(s.at)) } }
-    func measure(_ w: Watch) {
-        guard !busy else { return }; busy = true; let roots = w.feed.roots, old = places, was = at.map { Int($0.timeIntervalSince1970) } ?? 0, to = file(w.folder)
-        Task {
-            let new = await Task.detached(priority: .utility) {
-                let table = Processes.snapshot(cpu: false), live = roots.filter { table[$0.pid]?.began(by: $0.by) == true }.map(\.pid)
-                return DiskPlace.compare(Machine.measure(DiskPlaces.list(home: NSHomeDirectory(), folders: live.compactMap(Machine.folder))) + ContainerEngine.space(), old, at: was)
-            }.value
-            places = new; at = Date(); busy = false
-            if let d = try? JSONEncoder().encode(Saved(at: Int(Date().timeIntervalSince1970), places: new)) { try? d.write(to: to, options: .atomic); chmod(to.path, 0o600) }
-        }
     }
 }

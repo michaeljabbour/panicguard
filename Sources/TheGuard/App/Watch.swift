@@ -15,7 +15,7 @@ import TheGuardCore
     private(set) var using: [Access] = []
     private var fading: [String: (Access, Date)] = [:], visits = Visits()
     private var met: Set<String> = [], told: [String: Date] = [:]
-    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
+    var liveOpen = false { didSet { if !demo, liveOpen != oldValue { if liveOpen { reading = latest; look(); refreshUsage(); feed.read(); lookForVersion() }; pace() } } }
     @Published var today = DayLog()
     @Published var remaining: [Families.Survivor] = []
     @Published var families: [Family] = []
@@ -95,10 +95,11 @@ import TheGuardCore
     @Published var snoozedUntil: Date?
     @Published var stubborn: Set<UUID> = []        // asked to quit, still here
     @Published var quitting: Set<UUID> = []
-    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read() }; pace() } } }
+    @Published var popoverOpen = false { didSet { if !demo, popoverOpen != oldValue { if popoverOpen { reading = latest; look(); refreshUsage(); feed.read(); lookForVersion() }; pace() } } }
 
     let demo: Bool
     let folder: URL
+    var openTools: () -> Void = {}
     var openAgentSettings: () -> Void = {}
     var openAgents: (AgentsView.Page) -> Void = { _ in }
     var openComputer: () -> Void = {}, openConsole: () -> Void = {}, openReports: () -> Void = {}, openFeedback: () -> Void = {}
@@ -199,9 +200,11 @@ import TheGuardCore
             Task { await self.checkIfDue() }
         }
         var nextFeedback = Date().addingTimeInterval(86400)
-        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 12 * 3600; u.tolerance = 300; u.qualityOfService = .background
+        let u = NSBackgroundActivityScheduler(identifier: "io.github.michaeljabbour.theguard.updates"); u.repeats = true; u.interval = 4 * 3600; u.tolerance = 300; u.qualityOfService = .background
         u.schedule { done in Task { @MainActor in await self.checkIfDue(); if Date() >= nextFeedback { nextFeedback = Date().addingTimeInterval(86400); await self.feedback.daily() }; done(.finished) } }; updates = u
     }
+    /// Someone opened the menu or the console, so a new version should be there to see.
+    private func lookForVersion() { Task { await checkIfDue() } }
     private func checkIfDue() async {
         guard Prefs.updates, Updates.due(last: Prefs.d.double(forKey: "lastVersionCheck"), now: Date().timeIntervalSince1970) else { return }
         _ = await checkForUpdates(showResult: false)
@@ -430,15 +433,16 @@ import TheGuardCore
         Prefs.d.set(agent.name, forKey: "agent")
         let r = latest, l = level, seen = access, where_ = folder, h = recorder
         Task.detached(priority: .userInitiated) {
+            let written = report.flatMap { FileHandle(forReadingAtPath: $0) }.flatMap { try? $0.read(upToCount: 4 << 20) }.map { Processes.home(String(decoding: $0, as: UTF8.self)) }
             struct Facts: Encodable { var question: String, about: String?, snapshot: Snapshot, reports: [ReportNote], lastHour: [Sample], reportFile: String? }
             let s = Sensors(); _ = s.read(); try? await Task.sleep(for: .milliseconds(600)); _ = s.read()
             let all = Loads.list(Processes.snapshot(cpu: true), gpu: s.gpuShare, protected: Set(Prefs.protected))
             var snap = Snapshot(r, level: l, apps: Array(all.prefix(15)) + all.dropFirst(15).filter { $0.name == about }); snap.privacy = seen
             let past = h?.samples(since: Date().addingTimeInterval(-3600)) ?? [], n = max(1, past.count / 120)
-            let f = Facts(question: topic, about: about, snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }.filter { $0.e == nil }, reportFile: report)
+            let f = Facts(question: topic, about: about, snapshot: snap, reports: ReportNote.week(7), lastHour: stride(from: 0, to: past.count, by: n).map { past[$0] }.filter { $0.e == nil }, reportFile: written == nil ? report : Agent.reportName + ", in this folder")
             let text = Processes.home(AgentServer.json(f, pretty: true))
             await MainActor.run { do {
-                try agent.open(facts: text, in: where_)
+                try agent.open(facts: text, report: written, in: where_)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1800) { try? FileManager.default.removeItem(at: where_.appendingPathComponent("ask")) }     // long enough to be read
             } catch { self.note("Couldn't open \(agent.name)") } }
         }

@@ -15,11 +15,12 @@ struct MCPConnection: Equatable {
         case "claude-desktop", "claude desktop": return "Claude Desktop"
         case "amplifier": return "Amplifier"
         case "antigravity", "antigravity ide", "antigravity-ide", "antigravity-cli", "google antigravity", "agy": return "Antigravity"
-        case "gemini-cli", "gemini cli": return "Gemini CLI"
+        case "gemini-cli", "gemini cli", "gemini-cli-mcp-client": return "Gemini CLI"
         case "qwen-code", "qwen code": return "Qwen Code"
         case "cursor", "cursor-vscode": return "Cursor"
         case "copilot-cli", "copilot cli": return "Copilot CLI"
         case "opencode": return "OpenCode"
+        case let s where s.hasPrefix("qwen-cli-mcp-client"): return "Qwen Code"      // it adds the name it gave the server
         default: return "Unknown client"
         }
     }
@@ -38,6 +39,14 @@ struct MCPConnection: Equatable {
         guard fd >= 0 else { return nil }
         close(fd)
         return url
+    }
+
+    /// Writes down that a client has loaded TheGuard's tools: when, and which copy it reached. Only this makes "connected" true; an entry in a settings file doesn't.
+    static func saw(_ client: String, program: String? = Bundle.main.executablePath, in folder: URL = Place.folder.appendingPathComponent("seen", isDirectory: true)) {
+        guard client != "Unknown client", Self.client(client) == client, let program,
+              let note = try? JSONSerialization.data(withJSONObject: ["at": Int(Date().timeIntervalSince1970), "program": program] as [String: Any]) else { return }
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? note.write(to: folder.appendingPathComponent(client + ".json"), options: .atomic)
     }
 
     private static func privateFolder(_ folder: URL) -> Bool {

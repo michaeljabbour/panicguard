@@ -6,8 +6,9 @@ final class ComingTests: XCTestCase {
     // MARK: first run
     func testANewPersonSeesEverythingOn() {
         let f = FirstRun(saved: [:], upgrading: false, login: false)
-        XCTAssertTrue(f.login && f.autoPause && f.matches && f.share); XCTAssertEqual(f.pausing, "tell")
-        XCTAssertTrue(f.agents.contains("pause apps") && f.agents.contains("Tell me each time"))
+        XCTAssertTrue(f.login && f.autoPause && f.matches && f.share); XCTAssertEqual(f.pausing, "ask", "an agent asks before it pauses an app")
+        XCTAssertTrue(f.agents.contains("Ask me before they pause"))
+        XCTAssertEqual(FirstRun(saved: ["agentsPause": "tell"], upgrading: true, login: true).pausing, "tell", "what was chosen stays")
         XCTAssertEqual(f.writes(dark: true).keys.sorted(), ["welcomed"])
     }
     func testSomeoneUpgradingSeesAndKeepsTheirChoices() {
@@ -18,7 +19,7 @@ final class ComingTests: XCTestCase {
         XCTAssertTrue(FirstRun(saved: [:], upgrading: true, login: true).login)
     }
     func testStartWritesOnlyWhatWasChanged() {
-        var f = FirstRun(saved: [:], upgrading: false, login: false); f.autoPause = false; f.share = false; f.matches = false
+        var f = FirstRun(saved: ["agentsPause": "tell"], upgrading: false, login: false); f.autoPause = false; f.share = false; f.matches = false
         let w = f.writes(dark: false); XCTAssertEqual(w["autoPause"] as? Bool, false); XCTAssertEqual(w["agentsShare"] as? Bool, false); XCTAssertEqual(w["finish"] as? String, "stone")
         XCTAssertEqual(w["agentsPause"] as? String, "ask", "saying no to that line is saying no to pausing unasked")
         f = FirstRun(saved: ["agentsPause": "never"], upgrading: true, login: false); f.share = false; XCTAssertNil(f.writes(dark: true)["agentsPause"])

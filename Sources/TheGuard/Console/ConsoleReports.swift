@@ -91,7 +91,7 @@ struct ReportStory: View {
     @State var raw = false
     @State private var text = ""
     @Environment(\.palette) private var p
-    static let question = "Look into the report at 'reportFile'. What happened, and should I do anything?"
+    static let question = Investigate.steps("Look into the crash report in 'reportFile'. What happened, and should I do anything?")
     nonisolated static func read(_ f: String, most: Int) async -> String {
         if f.hasPrefix("/example/") { return "{\"app_name\":\"\((f as NSString).lastPathComponent.prefix { $0 != "-" })\",\"bug_type\":\"309\"}\n[The rest of the report macOS wrote]" }
         guard let h = FileHandle(forReadingAtPath: f), let b = try? h.read(upToCount: most) else { return "This report can't be opened. macOS may have removed it." }
@@ -109,7 +109,7 @@ struct ReportStory: View {
             Text(m.body).font(.system(size: 14.5)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560, alignment: .leading).padding(.top, 8).textSelection(.enabled)
             if group.all.count > 1 { Text("Each time: " + group.all.prefix(6).map { Moment.clock(ConsoleModel.time($0)) }.joined(separator: ", ") + (group.all.count > 6 ? ", and earlier" : "")).foregroundStyle(p.quiet).lineLimit(2).padding(.top, 6) }
             HStack(spacing: 8) {
-                ConsoleAsk(watch: watch, topic: Self.question, report: f, prominent: true)
+                Investigate(watch: watch, topic: Self.question, about: group.latest.name, report: f, prominent: true)
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: f)]) }.buttonStyle(PillButton())
                 Button(raw ? "Hide technical details" : "Technical details") { raw.toggle() }.buttonStyle(QuietButton(height: 30, side: 12)).accessibilityIdentifier("console.raw")
             }.padding(.top, 18)

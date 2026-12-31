@@ -473,8 +473,10 @@ fn main() {
     else if a.iter().any(|x| x == "--drill") { std::process::exit(drill::run()) }
     else if a.iter().any(|x| x == "--forget") { guard::forget() }
     else if a.iter().any(|x| x == "--mcp" || x == "--mcp-resources") {
+        let mut client = None;
         for l in std::io::stdin().lock().lines().map_while(Result::ok).filter(|l| !l.trim().is_empty()) {
             if let Some(v) = answer(&l, a.iter().any(|x| x == "--mcp-resources")) { let mut o = std::io::stdout(); if writeln!(o, "{v}").and_then(|_| o.flush()).is_err() { return } }
+            let m: Value = serde_json::from_str(&l).unwrap_or_default(); match m["method"].as_str() { Some("initialize") => client = tools::client(m["params"]["clientInfo"]["name"].as_str().unwrap_or("")), Some("tools/list") if keep::settings().agents_share => if let Some(c) = client { tools::saw(c) }, _ => {} }
         }
     } else if let Some((on, app)) = after("--pause").map(|x| (true, x)).or(after("--resume").map(|x| (false, x))) {
         // A person typing it has decided. Anything else has to ask, the same as over MCP.

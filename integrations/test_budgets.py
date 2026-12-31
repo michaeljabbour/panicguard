@@ -117,6 +117,61 @@ class BudgetTests(unittest.TestCase):
                 self.assertEqual(b.main(), 1)
             self.assertEqual(out.getvalue().strip(), shown)
 
+    def test_a_plan_paid_by_an_organization(self):
+        plan = {"quota_reset_date": "2027-01-01", "quota_reset_date_utc": "2027-01-01T00:00:00.000Z", "quota_snapshots": {
+            "chat": {"unlimited": True, "entitlement": 0, "remaining": 0, "percent_remaining": 100, "quota_reset_at": 0},
+            "premium_interactions": {"unlimited": False, "entitlement": 1000, "remaining": 640, "percent_remaining": 64.0, "quota_reset_at": 0}}}
+        rows = b.normalize("Copilot", plan, 1798675200)
+        self.assertEqual([(r["bucket"], r["remaining"], r["amount"], r["reset"]) for r in rows], [("copilot", 64.0, 640, 1798761600)])
+        plan["quota_snapshots"]["premium_interactions"]["percent_remaining"] = -3
+        self.assertEqual(b.normalize("Copilot", plan, 1798675200)[0]["remaining"], 0)
+        for broken in (None, [], {"premium_interactions": None}, {"premium_interactions": {"entitlement": 0}}):
+            self.assertEqual(b.normalize("Copilot", {"quota_snapshots": broken or {}}, 1), [])
+
+    def test_copilot_falls_back_to_billing_and_says_when_it_is_empty(self):
+        plan = {"quota_reset_date_utc": "2099-01-01T00:00:00.000Z", "quota_snapshots": {"premium_interactions": {"entitlement": 10, "remaining": 5, "percent_remaining": 50}}}
+        bill = {"usageItems": [{"product": "Copilot AI Credits", "unitType": "ai-credits", "grossQuantity": 7}]}
+        empty = "Signed in. GitHub reports no Copilot limit or use for this account."
+        for inner, billing, shown in ((json.dumps(plan), "never asked", "Updated"), ("", json.dumps(bill), "Updated"),
+                                      ("[]", json.dumps(bill), "Updated"), ('{"quota_snapshots":{}}', '{"usageItems":[]}', empty)):
+            def run(args, **_):
+                return subprocess.CompletedProcess(args, 0, (inner if args[-1] == "/copilot_internal/user" else billing).encode(), b"")
+            with patch.object(b, "executable", return_value="gh"), patch.object(b, "beside", return_value={}), \
+                    patch.object(subprocess, "check_output", return_value=b"someone\n"), \
+                    patch.object(subprocess, "run", side_effect=run), patch.object(b, "save"), \
+                    patch.object(b.sys, "argv", ["budgets.py", "Copilot", "--refresh"]), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                b.main()
+            self.assertEqual(out.getvalue().strip(), shown)
+
+    def test_what_agy_prints(self):
+        def w(i, left, reset):
+            return {"id": i, "name": "Limit Remaining", "window": i.split("-")[1], "remaining_fraction": left, "reset_time": reset}
+        said = {"status": "SUCCESS", "response": "text", "command": {"data": {"groups": [
+            {"name": "Gemini Models", "buckets": [w("gemini-weekly", 0.5, "2027-01-03T15:18:51Z"), w("gemini-5h", 1, "2026-12-31T04:50:43Z")]},
+            {"name": "Claude and GPT models", "buckets": [w("3p-weekly", 1, "1970-01-01T00:00:00Z"), w("3p-5h", 0, "1970-01-01T00:00:00Z")]}]}}}
+        rows = b.normalize("Antigravity", said, 1798675200)
+        self.assertEqual([(r["bucket"], r["minutes"], r["remaining"], "reset" in r) for r in rows],
+                         [("gemini", 10080, 50, True), ("gemini", 300, 100, True), ("partner", 10080, 100, False), ("partner", 300, 0, False)])
+        for bucket in said["command"]["data"]["groups"][1]["buckets"]:
+            del bucket["reset_time"]
+        self.assertEqual(b.normalize("Antigravity", said, 1798675200), rows)
+        for broken in ({"command": None}, {"command": {"data": None}}, {"command": {"data": {"groups": [None, {}]}}}):
+            self.assertEqual(b.normalize("Antigravity", broken, 1), [])
+
+    def test_a_slow_answer_is_not_a_sign_in_problem(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(b, "ROOT", Path(folder)), \
+                patch.object(b, "executable", return_value="agy"), patch.object(b, "beside", return_value={}), \
+                patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("agy", 30)), \
+                patch.object(b.sys, "argv", ["budgets.py", "Antigravity", "--refresh"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            b.ingest("Copilot", {"usageItems": [{"product": "Copilot AI Credits", "unitType": "ai-credits", "grossQuantity": 1}]})
+            kept = {f.name: f.read_bytes() for f in Path(folder).iterdir()}
+            self.assertIn("budgets.json", kept)
+            self.assertEqual(b.main(), 1)
+            self.assertEqual(kept, {f.name: f.read_bytes() for f in Path(folder).iterdir()})
+        self.assertTrue(out.getvalue().startswith("Took too long"))
+
     def test_github_consumption_is_not_a_balance(self):
         v = {"usageItems":[{"product":"Copilot AI Credits","unitType":"ai-credits","grossQuantity":125}]}
         row = b.normalize("Copilot", v, 12)[0]

@@ -23,7 +23,7 @@ struct PressureMenu: View {
         let all = feed.active, shown = all.prefix(Self.most)
         return VStack(alignment: .leading, spacing: 12) {
             heading("Sessions", all.isEmpty ? "" : String(all.count))
-            if all.isEmpty { Text("No session is reporting. Setup says how to connect one.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
+            if all.isEmpty { Text("No session is reporting. Open AI tools in Settings to connect one.").font(.system(size: 12)).foregroundStyle(p.quiet).fixedSize(horizontal: false, vertical: true) }
             ForEach(shown) { SessionLine(row: $0, now: feed.now) }
             if all.count > shown.count { Text("\(all.count - shown.count) more in Agents").font(.system(size: 12)).foregroundStyle(p.quiet) }
         }
@@ -63,7 +63,7 @@ struct PressureMenu: View {
         return VStack(alignment: .leading, spacing: 9) {
             heading("MCP connections", bridges.isEmpty ? "None observed" : "\(bridges.count) live")
             if !watch.demo, groups["Antigravity"] == nil, let profile = setup.profiles.first(where: { $0.name == "Antigravity" && $0.status != "Registered" }) {
-                Button("Antigravity · " + (profile.status == "Ready" ? "Review registration" : profile.status)) { watch.openAgents(.connections) }
+                Button("Antigravity · " + (profile.status == "Ready" ? "Review registration" : profile.status)) { watch.openTools() }
                     .buttonStyle(PlainWords())
             }
             ForEach(groups.keys.sorted(), id: \.self) { name in
@@ -94,7 +94,7 @@ struct PressureMenu: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
-                LaunchWarnings(resources: watch.resources, compact: true)
+                LaunchWarnings(watch: watch, compact: true)
                 VStack(alignment: .leading, spacing: 10) { heading("Subscription"); Subscription(feed: feed) }
                 Divider()
                 sessions

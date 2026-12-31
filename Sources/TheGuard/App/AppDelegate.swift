@@ -42,7 +42,10 @@ import SwiftUI
         b.highlight(true); markMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: b.bounds.maxY + 6), in: b); b.highlight(false)
     }
     func markOffers() -> [PartAction] { Offers.mark(Self.watch, open: { [weak self] in self?.toggleMenu() }, settings: { [weak self] in self?.openSettings() }) }
-    func markMenu() -> NSMenu { ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) }
+    func markMenu() -> NSMenu {
+        let m = ActionMenu.make(markOffers(), dark: NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
+        let v = NSMenuItem(title: "TheGuard \(Watch.version)", action: nil, keyEquivalent: ""); v.isEnabled = false; m.addItem(.separator()); m.addItem(v); return m
+    }
     /// Control-Option-Command-G. An alert comes first, because it is waiting. Otherwise it opens the menu.
     func hotKeyed() { if panel?.showing == true { panel?.focus() } else { toggleMenu() } }
     @objc func toggleMenu() {
@@ -129,6 +132,12 @@ import SwiftUI
             InstallEventHandler(GetApplicationEventTarget(), { _, _, me in MainActor.assumeIsolated { Unmanaged<AppDelegate>.fromOpaque(me!).takeUnretainedValue().hotKeyed() }; return noErr }, 1, &t, Unmanaged.passUnretained(self).toOpaque(), nil)
             RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(controlKey | optionKey | cmdKey), EventHotKeyID(signature: 0x54475244, id: 1), GetApplicationEventTarget(), 0, &hotKey)
         }
+        Self.watch.openTools = { [weak self] in
+            self?.menu.performClose(nil)
+            self?.makeConsole()
+            self?.model?.showTools()
+            self?.openConsole()
+        }
         Self.watch.openAgentSettings = { [weak self] in
             self?.openConsole(.settings)
             self?.model?.section = .agents
@@ -159,6 +168,8 @@ import SwiftUI
         let known = ((try? FileManager.default.contentsOfDirectory(atPath: Self.watch.folder.path)) ?? []).contains { $0 != "guard.lock" }      // before start, which makes the files
         Self.watch.start()
         if !Self.watch.demo { arrive(upgrading: known) }
+        // After an update the skills in the tools' folders are brought up to date without anyone opening a window. Looking changes nothing else.
+        if !Self.watch.demo, Self.rehearse == nil, known, MCPSetup.available { DispatchQueue.main.asyncAfter(deadline: .now() + 10) { MCPSetup.shared.run(.inventory) } }
         if CommandLine.arguments.contains("--check-memory") { Task { await MemoryCheck.run(self) } }
         if CommandLine.arguments.contains("--check-menu") { Task { await MenuCheck.run(self) } }
         if let i = CommandLine.arguments.firstIndex(of: "--check-coming") { let how = CommandLine.arguments.dropFirst(i + 1).first ?? "welcome"; Task { await ComingCheck.run(self, how) } }
@@ -228,7 +239,10 @@ import SwiftUI
     }
     func openConsole(_ tab: ConsoleModel.Tab? = nil) {
         makeConsole(); LineSound.prepare(); if let tab { model?.tab = tab }
-        model?.load(); NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
+        model?.load()
+        // Exercising deep links in the console check must leave the user's keyboard alone.
+        if Self.watch.demo && CommandLine.arguments.contains("--check-console") { return }
+        NSApp.activate(ignoringOtherApps: true); console?.makeKeyAndOrderFront(nil)
     }
     func openSettings() { openConsole(.settings) }
 }

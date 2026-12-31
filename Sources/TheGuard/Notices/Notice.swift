@@ -30,7 +30,7 @@ struct AlertItem: Identifiable {
     var rank: Rank {
         switch kind {
         case .critical, .paused: return .emergency
-        case .filling, .safe, .ask, .report, .capture, .quit: return .question
+        case .filling, .safe, .ask, .report, .capture, .quit, .agentPaused: return .question        // whatever is paused waits for an answer
         default: return .news
         }
     }
