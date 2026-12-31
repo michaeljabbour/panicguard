@@ -31,7 +31,7 @@ import TheGuardCore
         // What VoiceOver is told, asked the way VoiceOver asks.
         _ = actions(win); await rest(); let heard = actions(win)
         for (n, l) in [("Music, ", m.offer(.app("Music"))), ("CPU", m.offer(.reading(.cpu))), ("Camera", m.offer(.sense(.camera)))] { let want = l.filter(\.on).map(\.title), got = heard.first { $0.0.hasPrefix(n) }?.1 ?? []; say("VoiceOver: \(n.prefix { $0 != "," }) has everything on right-click, in order", got.filter(want.contains) == want) }
-        let read = labels(win); say("The menu shows which version this is", read.contains("TheGuard version " + Watch.version)); if bad > 0 { print("      read out: \(read)") }
+        let read = labels(win), told = read.contains("TheGuard version " + Watch.version); say("The menu shows which version this is", told); if !told { print("      read out: \(read)") }
         m.click(.feedback)
         await soon("Report sits beside the open menu") { app.menuIsOpen && app.reportFrame.map { !$0.intersects(win.frame) } == true }
         w.feedback.close()
