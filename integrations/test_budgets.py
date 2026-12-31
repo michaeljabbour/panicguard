@@ -153,8 +153,24 @@ class BudgetTests(unittest.TestCase):
         rows = b.normalize("Antigravity", said, 1798675200)
         self.assertEqual([(r["bucket"], r["minutes"], r["remaining"], "reset" in r) for r in rows],
                          [("gemini", 10080, 50, True), ("gemini", 300, 100, True), ("partner", 10080, 100, False), ("partner", 300, 0, False)])
+        for bucket in said["command"]["data"]["groups"][1]["buckets"]:
+            del bucket["reset_time"]
+        self.assertEqual(b.normalize("Antigravity", said, 1798675200), rows)
         for broken in ({"command": None}, {"command": {"data": None}}, {"command": {"data": {"groups": [None, {}]}}}):
             self.assertEqual(b.normalize("Antigravity", broken, 1), [])
+
+    def test_a_slow_answer_is_not_a_sign_in_problem(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(b, "ROOT", Path(folder)), \
+                patch.object(b, "executable", return_value="agy"), patch.object(b, "beside", return_value={}), \
+                patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("agy", 30)), \
+                patch.object(b.sys, "argv", ["budgets.py", "Antigravity", "--refresh"]), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            b.ingest("Copilot", {"usageItems": [{"product": "Copilot AI Credits", "unitType": "ai-credits", "grossQuantity": 1}]})
+            kept = {f.name: f.read_bytes() for f in Path(folder).iterdir()}
+            self.assertIn("budgets.json", kept)
+            self.assertEqual(b.main(), 1)
+            self.assertEqual(kept, {f.name: f.read_bytes() for f in Path(folder).iterdir()})
+        self.assertTrue(out.getvalue().startswith("Took too long"))
 
     def test_github_consumption_is_not_a_balance(self):
         v = {"usageItems":[{"product":"Copilot AI Credits","unitType":"ai-credits","grossQuantity":125}]}

@@ -176,10 +176,10 @@ def save(root, rows, now):
             Path(f.name).unlink(missing_ok=True)
 
 
-def ingest(source, payload, root=ROOT, slot="default"):
+def ingest(source, payload, root=None, slot="default"):
     now = int(time.time())
     rows = normalize(source, payload, now, slot)
-    save(root, rows, now)
+    save(root or ROOT, rows, now)
     return len(rows)
 
 
@@ -287,7 +287,8 @@ def fetch(source):
         if not re.fullmatch("[a-zA-Z0-9_-]{1,100}", login):
             raise ValueError("account")
         args[-1] = args[-1].replace("{owner}", login) + datetime.now(timezone.utc).strftime("?year=%Y&month=%m")
-    done = subprocess.run(args, cwd=Path.home(), timeout=12, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+    # agy usually takes 3 to 7 seconds, and sometimes over 12.
+    done = subprocess.run(args, cwd=Path.home(), timeout=30 if source == "Antigravity" else 12, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, env=beside(args[0]))
     if done.returncode:
         # GitHub answers 404 when the permission is missing, and only gh's own words tell that apart.
@@ -320,6 +321,8 @@ def main():
         print("Signed in. GitHub reports no Copilot limit or use for this account.")
     except Scope:
         print("Needs permission. Run: gh auth refresh -h github.com -s user")
+    except subprocess.TimeoutExpired:
+        print("Took too long to answer. Any earlier reading is kept.")
     except (OSError, ValueError, TypeError, AttributeError, RecursionError, sqlite3.Error, subprocess.SubprocessError):
         print("Unavailable. Check sign-in and permissions.")
     return 1
