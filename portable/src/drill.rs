@@ -58,7 +58,9 @@ fn agent(p: &Value) {
         "quiet" => { let r = claim(&mut m, n("mb"), "Running tests"); go(&r); say("did", ""); start(&["eat".into(), "ready".into(), n("use").to_string(), life]) }
         "split" => { for _ in 0..n("times") { let r = claim(&mut m, n("mb"), "One small step"); m.call("release", json!({"claim": r.1})); nap(n("gap")) } say("did", "") }
         "again" => { for _ in 0..n("times") { claim(&mut m, 90_000_000, "It really does need all of it"); nap(n("gap")) } say("did", "") }
-        "undo" => { let r = m.call("pause_app", json!({"app": t("app"), "reason": "A test needs its memory"})); if r["status"] != "paused" { say("stuck", r["message"].as_str().unwrap_or("no answer")) } say("paused", ""); nap(n("gap")); for _ in 0..n("times") { m.call("pause_app", json!({"app": t("app"), "reason": "It needs it again"})); } say("did", "") }
+        "undo" => { let r = m.call("pause_app", json!({"app": t("app"), "reason": "A test needs its memory"})); if r["status"] != "paused" { say("stuck", r["message"].as_str().unwrap_or("no answer")) } say("paused", ""); nap(n("gap")); 
+            // The person may take a moment to resume it, and only a pause after that counts.
+            for _ in 0..n("times") { for _ in 0..100 { let r = m.call("pause_app", json!({"app": t("app"), "reason": "It needs it again"})); if !r["message"].as_str().is_some_and(|s| s.ends_with("is already paused.")) { break } nap(200) } } say("did", "") }
         // What an agent could do to the file itself: raise every limit until nothing counts.
         "edit" => { let f = PathBuf::from(t("file")); if let Ok(s) = std::fs::read_to_string(&f) { let new = if t("how") == "limits" { let mut v: Value = serde_json::from_str(&s).unwrap_or_default(); for x in v["signals"].as_array_mut().into_iter().flatten() { for k in ["note", "less", "hold"] { x[k] = json!(1e9) } } v.to_string() } else { s + "{}\n" }; std::fs::write(&f, new).ok(); } say("did", "") }
         _ => {}
