@@ -7,6 +7,8 @@ cd "$(dirname "$0")/.."
 T="$(mktemp -d)"; export RUNNER_TEMP="$T" GITHUB_ENV="$T/env"; DMG=dist/TheGuard-0.0.0.dmg
 trap './scripts/signing-keys.sh remove; security list-keychains -d user -s login.keychain-db; rm -rf "$T" "$DMG"' EXIT
 fail() { echo "::error::$*"; exit 1; }
+# It has to stop, and for the reason given first.
+refuses() { local why=$1 said; shift; if said="$("$@" 2>&1)"; then fail "went on, and should have said: $why"; fi; grep -qF "$why" <<< "$said" || fail "stopped, but not because \"$why\": $said"; }
 
 cat > "$T/ca.cnf" <<'C'
 [req]
@@ -38,19 +40,24 @@ printf '#!/bin/bash\n' > "$T/bin/spctl"; chmod +x "$T/bin/"*
 MAC_CERTIFICATE_P12="$(base64 -i "$T/made.p12")"
 export MAC_CERTIFICATE_P12 MAC_CERTIFICATE_PASSWORD=stand-in NOTARY_KEY_P8=stand-in NOTARY_KEY_ID=stand-in NOTARY_ISSUER_ID=stand-in
 
-if NOTARY_KEY_ID="" ./scripts/signing-keys.sh add; then fail "went on without a key"; fi
-if MAC_CERTIFICATE_PASSWORD=wrong ./scripts/signing-keys.sh add; then fail "went on with the wrong password"; fi
+refuses "has no NOTARY_KEY_ID" env NOTARY_KEY_ID= ./scripts/signing-keys.sh add
+refuses "MAC_CERTIFICATE_PASSWORD doesn't open" env MAC_CERTIFICATE_PASSWORD=wrong ./scripts/signing-keys.sh add
 ./scripts/signing-keys.sh remove
 ./scripts/signing-keys.sh add
 SIGN_IDENTITY="$(sed -n 's/^SIGN_IDENTITY=//p' "$GITHUB_ENV")"; NOTARY_KEY_PATH="$(sed -n 's/^NOTARY_KEY_PATH=//p' "$GITHUB_ENV")"
 export SIGN_IDENTITY NOTARY_KEY_PATH BUILT=yes
 [ ! -e "$T/cert.p12" ] || fail "the certificate's file was left behind"
 
-if VERSION=9.9.9 PATH="$T/bin:$PATH" ./scripts/release-mac.sh; then fail "signed an app that says another version"; fi
+refuses "not 9.9.9" env VERSION=9.9.9 PATH="$T/bin:$PATH" ./scripts/release-mac.sh
 /usr/bin/plutil -replace CFBundleShortVersionString -string 0.0.0 dist/TheGuard.app/Contents/Info.plist
 export VERSION=0.0.0
+refuses "the x86_64 half is missing" env PATH="$T/bin:$PATH" ./scripts/release-mac.sh
+# The tests build for one kind of Mac. This copy is never opened, so an empty program does for the other half.
+B=dist/TheGuard.app/Contents/MacOS/TheGuard
+clang -arch x86_64 -mmacosx-version-min=14.0 -x c -o "$T/other" - <<< 'int main(void) { return 0; }'
+lipo -create "$B" "$T/other" -output "$T/both"; mv "$T/both" "$B"
 echo Invalid > "$T/answer"
-if PATH="$T/bin:$PATH" ./scripts/release-mac.sh; then fail "went on after Apple refused"; fi
+refuses 'Apple answered "Invalid"' env PATH="$T/bin:$PATH" ./scripts/release-mac.sh
 [ ! -e "$DMG" ] || fail "kept a download that Apple refused"
 echo Accepted > "$T/answer"
 PATH="$T/bin:$PATH" ./scripts/release-mac.sh

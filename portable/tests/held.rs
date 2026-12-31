@@ -82,8 +82,9 @@ impl Drop for App { fn drop(&mut self) { if self.k.is_none() && self.pid > 1 { #
 }
 /// What an emergency froze waits for the person: not for sharing to stop, and not for room.
 #[test] fn an_emergency_waits_for_the_person() {
-    let _one = alone(); let d = folder("both"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody"), ("TG_NOTICES", "1")]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1500); put(&d, "free", "300"); assert!(within(30, || work.still()));
-    assert!(within(5, || !notice(&d, "gave").is_null())); let n = notice(&d, "gave"); assert_eq!(n["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]]), "{n}"); ms(16_000); assert!(!notice(&d, "gave").is_null(), "it stays on screen");
+    let _one = alone(); let d = folder("both"); let _g = guard(&d, json!({"autoPause": true}), &[("TG_ONLY", "nobody"), ("TG_NOTICES", "1")]); let mut a = Agent::new(&d); a.claim(400); let work = App::new(&d, "work", 0); ms(1500); put(&d, "free", "300");
+    // A busy machine can keep any program quiet for a moment, so being still counts only once the person is told.
+    assert!(within(30, || !notice(&d, "gave").is_null() && work.still()), "it's held, and the person is told"); let n = notice(&d, "gave"); assert_eq!(n["buttons"], json!([["quit", "Quit it\u{2026}"], ["resume", "Resume"], ["keep", "Keep paused"]]), "{n}"); ms(16_000); assert!(!notice(&d, "gave").is_null(), "it stays on screen");
     put(&d, "free", "9000"); assert!(within(40, || !notice(&d, "safe").is_null()), "there's room again, and the person hears so"); assert!(work.still(), "only the person resumes it"); press(&d, "safe", "resume"); assert!(work.moves()); assert!(within(5, || notice(&d, "").is_null()), "{}", notice(&d, ""));
 }
 /// The largest may be one the person protects. The others give way all the same.
