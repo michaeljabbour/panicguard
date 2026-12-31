@@ -252,7 +252,8 @@ def seen(name, binary):
         at = datetime.fromtimestamp(note["at"])
         if os.path.realpath(note["program"]) != os.path.realpath(binary) or at > datetime.now() + timedelta(minutes=5):
             return None
-        return ("today" if at.date() == datetime.now().date() else f"{at.day} {at:%b}") + f" at {at:%H:%M}"
+        now = datetime.now()
+        return ("today" if at.date() == now.date() else f"{at.day} {at:%b}" + ("" if at.year == now.year else f" {at.year}")) + f" at {at:%H:%M}"
     except (OSError, ValueError, LookupError, TypeError, OverflowError):
         return None
 
@@ -263,6 +264,46 @@ def forget(name):
         (records() / "seen" / (name + ".json")).unlink()
     except OSError:
         pass
+
+
+def lists(value):
+    return value if isinstance(value, list) else []
+
+
+def blocked(name, text):
+    """Whether the tool's own settings keep TheGuard's tools from its agents although the entry is right. The ways that are known, in the person's own settings."""
+    if name == "Codex":
+        if tomllib is None:
+            table = codex_table(text)
+            return bool(table and re.search(r"(?m)^(?:enabled|disabled)_tools[ \t]*=", table[0]))
+        doc = tomllib.loads(text)
+        entry = doc["mcp_servers"]["theguard"]
+    else:
+        doc = json.loads(text)
+        servers = doc.get("mcp", {}).get("servers", doc.get("mcp", {})) if name == "OpenCode" else doc["mcpServers"]
+        entry = servers["theguard"]
+    for key in ("tools", "includeTools", "enabled_tools"):
+        if isinstance(entry.get(key), list) and not {"claim", "*"} & set(map(str, entry[key])):
+            return True
+    if "claim" in lists(entry.get("excludeTools")) + lists(entry.get("disabled_tools")):
+        return True
+    if name in ("Gemini CLI", "Qwen Code"):
+        mcp = doc.get("mcp") if isinstance(doc.get("mcp"), dict) else {}
+        return "theguard" in lists(mcp.get("excluded")) or isinstance(mcp.get("allowed"), list) and "theguard" not in mcp["allowed"]
+    if name == "OpenCode":
+        rules = {**{k: v for k, v in (doc.get("tools") or {}).items()}, **(doc["permission"] if isinstance(doc.get("permission"), dict) else {})}
+        return any(k.startswith("theguard") and v in (False, "deny") for k, v in rules.items())
+    if name == "Claude Code":
+        path = HOME / ".claude/settings.json"
+        more = json.loads(path.read_text("utf-8")) if path.is_file() else {}
+        deny = lists((more.get("permissions") or {}).get("deny"))
+        return any(r in ("mcp__*", "mcp__theguard", "mcp__theguard__*", "mcp__theguard__claim") for r in deny) or any(isinstance(s, dict) and s.get("serverName") == "theguard" for s in lists(more.get("deniedMcpServers")))
+    return False
+
+
+def state(name, text, binary):
+    row = inventory(name, text, binary)
+    return {"status": "Disabled"} if row["status"] == "Registered" and blocked(name, text) else row
 
 
 def turned_off_somewhere(name, text):
@@ -302,13 +343,13 @@ def answers(binary):
 
 
 WAITS = "Set up, but can\u2019t take turns until that is put right"
-ORDER = (WAITS, "Repaired", "Connected", "Set up, but not seen connecting yet", "Set up, but the app wasn\u2019t found", "Not connected", "Turned off in the app", "Turned off for some projects",
+ORDER = (WAITS, "Repaired", "Last connected", "Set up, but not seen connecting yet", "Set up, but the app wasn\u2019t found", "Not connected", "Turned off in the app",
          "Set up by hand, so left alone", "Your own skill was kept", "The skill can\u2019t be written", "Settings can\u2019t be read or changed")
 
 
 def repair(binary):
     """(whether all is well, and what was found). Looks at every tool, and puts right what TheGuard wrote. A tool that isn't connected, was turned off or was set up by hand stays so.
-    Says "Connected" only of a tool that TheGuard's server has seen, with the time."""
+    Says when a tool last connected only if TheGuard's server saw it."""
     well, server = answers(binary)
     result, folders = {}, []
 
@@ -327,18 +368,17 @@ def repair(binary):
                 raise ValueError("profile too large")
             old = path.read_bytes()
             text, fixed = old.decode(), False
-            status = inventory(name, text, binary)["status"]
+            status = state(name, text, binary)["status"]
             if status == "Other command":
                 new = moved(name, text, binary)
                 if new is not None and new != text:
                     replace(path, old, new)
                     forget(name)
-                    fixed, status = True, "Registered"
+                    fixed, status = True, state(name, new, binary)["status"]
             if status != "Registered":
                 say({"Ready": "Not connected", "Disabled": "Turned off in the app"}.get(status, "Set up by hand, so left alone"), name)
                 continue
-            if turned_off_somewhere(name, text):
-                say("Turned off for some projects", name)
+            partly = "off in some projects" if turned_off_somewhere(name, text) else ""
         except (ValueError, LookupError, AttributeError, TypeError, OSError, RecursionError):
             say("Settings can\u2019t be read or changed", name)
             continue
@@ -354,18 +394,14 @@ def repair(binary):
             folders.append(SKILLS[name])
         if after == "Custom":
             say("Your own skill was kept", name)
-        at = seen(name, binary)
-        if not well:
-            say(WAITS, name)
-        elif fixed:
-            say("Repaired", name)
-        elif at:
-            say("Connected", f"{name} (last {at})")
-        else:
-            say("Set up, but not seen connecting yet" if found(name) else "Set up, but the app wasn\u2019t found", name)
+        at, here = seen(name, binary), found(name)
+        verdict = WAITS if not well else "Repaired" if fixed else "Set up, but the app wasn\u2019t found" if not here else "Last connected" if at else "Set up, but not seen connecting yet"
+        when = "" if not at or not well or fixed else at if here else "last connected " + at
+        notes = "; ".join(x for x in (when, partly) if x)
+        say(verdict, name + (f" ({notes})" if notes else ""))
     lines = [server] + ([k + ": " + ", ".join(result[k]) + "." for k in ORDER if k in result] or ["No supported tool was found. Open one once, then check again."])
     if "Repaired" in result or "Set up, but not seen connecting yet" in result:
-        lines.append("Reopen those tools, allow TheGuard if they ask, and check again: a tool counts as connected once it has loaded TheGuard\u2019s tools.")
+        lines.append("Reopen those tools, allow TheGuard if they ask, and check again: a tool has connected once it has asked TheGuard for its tools.")
     return well and not any("can\u2019t" in k for k in result), "\n".join(lines)
 
 
@@ -564,11 +600,12 @@ if __name__ == "__main__":
                 if len(data) > 8 * 1024 * 1024:
                     raise ValueError("profile too large")
                 text = data.decode()
-                row = {"name": name, **inventory(name, text, binary)}
-                if row["status"] == "Registered":
+                row = {"name": name, **state(name, text, binary)}
+                if row["status"] in ("Registered", "Disabled"):
                     row["managed"] = modify(name, text, binary, True)[0] != text
+                if row["status"] == "Registered":
                     at = seen(name, binary)
-                    row["proof"] = "Last connected " + at if at else "Not seen connecting yet" if found(name) else "App not found"
+                    row["proof"] = "App not found" if not found(name) else "Last connected " + at if at else "Not seen connecting yet"
                 try:
                     known = skill(name, binary)
                 except (ValueError, OSError):

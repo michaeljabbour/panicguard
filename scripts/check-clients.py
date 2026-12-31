@@ -173,7 +173,7 @@ with tempfile.TemporaryDirectory(prefix="tg-clients-", ignore_cleanup_errors=Tru
         for f in files: f.write_text(f.read_text().replace(program, '"/gone/theguard"'))
         for d in (".claude/skills/theguard", ".agents/skills/theguard"): shutil.rmtree(home / d, ignore_errors=True)
         code, said = repaired(); check(code == 0 and names(said, "Repaired") == list(found), "entries that lead nowhere and missing skills are repaired" + ("" if code == 0 else f": {said}"))
-        code, said = repaired(); check(names(said, "Set up, but not seen connecting yet") == list(found) and "Connected" not in said, "nobody is called connected before it was" + f": {said}" * ("Connected" in said))
+        code, said = repaired(); check(names(said, "Set up, but not seen connecting yet") == list(found) and "Last connected" not in said, "nobody is called connected before it was" + f": {said}" * ("Last connected" in said))
         if c: time.sleep(5); check(not before and say("Hello again"), "a Claude Code session that was already open learns of the skill"); c.stdin.close(); c.wait(timeout=30)
         log.clear(); skilled.clear()
         each(False); free = {x[1] for x in log}; log.clear()
@@ -181,7 +181,7 @@ with tempfile.TemporaryDirectory(prefix="tg-clients-", ignore_cleanup_errors=Tru
         check(not free - {"Codex", "OpenCode"}, "a client that asks first still decides")
         for n, s in each().items(): check("Finished with released." in s, f"{n} claims, waits its turn and releases, after a reload" + ("" if "released" in s else ": " + s))
         for n in found: check(n in skilled, f"{n} lists the skill")
-        code, said = repaired(); check(code == 0 and names(said, "Connected") == list(found), "each is called connected after it was, with the time: " + (said.get("Connected") or str(said)))
+        code, said = repaired(); check(code == 0 and names(said, "Last connected") == list(found), "each is called connected after it was, with the time: " + (said.get("Last connected") or str(said)))
         held = {}
         for at, who, a, r in log:
             if a == "go": held.setdefault(who, [at, None])
@@ -191,6 +191,6 @@ with tempfile.TemporaryDirectory(prefix="tg-clients-", ignore_cleanup_errors=Tru
         register("--remove"); skilled.clear(); last = each()
         check(not skilled, "the skill goes with the connection" + ("" if not skilled else ": " + ", ".join(sorted(skilled))))
         for n, s in last.items(): check("No tool called claim." in s, f"{n} lets go of TheGuard when it is removed" + ("" if "No tool" in s else ": " + s))
-        register(); guard.terminate(); guard.wait(timeout=20); code, said = repaired(); check(code == 1 and "isn\u2019t running" in next(iter(said)) and "Connected" not in said, "with TheGuard closed, nothing is called connected")
+        register(); guard.terminate(); guard.wait(timeout=20); code, said = repaired(); check(code == 1 and "isn\u2019t running" in next(iter(said)) and "Last connected" not in said, "with TheGuard closed, nothing is called connected")
     finally: guard.terminate(); guard.wait(timeout=20); server.shutdown()
 sys.exit(1 if bad else 0)

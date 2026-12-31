@@ -27,7 +27,9 @@
     "scripts/check-clients.py: nobody is called connected before it was",
     "scripts/check-clients.py: with TheGuard closed, nothing is called connected",
     "portable/src/ui/tests.rs: this_computer_is_one_click_from_now",
-    "Sources/TheGuard/Checks/ConsoleCheck.swift: settings: one button checks every connection"
+    "Sources/TheGuard/Checks/ConsoleCheck.swift: settings: one button checks every connection",
+    "integrations/test_registration.py: test_blocked_by_the_tools_own_settings",
+    "integrations/test_registration.py: test_an_app_that_was_removed_since"
    ],
    "by_hand": "Press it in the signed app, then make a claim from a new Claude Code and a new Codex session. Cursor, Antigravity and Amplifier were not run."
   },
@@ -79,7 +81,9 @@
    "note": "Bidding never pauses",
    "tests": [
     "Tests/TheGuardCoreTests/ClaimTests.swift: testNothingIsPausedWhileThereIsMemory",
-    "portable/tests/held.rs: work_past_its_claim_is_never_paused"
+    "portable/tests/held.rs: work_past_its_claim_is_never_paused",
+    "Tests/TheGuardCoreTests/ClaimTests.swift: testGoingQuietEndsTheClaimAndPausesNothing",
+    "portable/src/claims.rs: a_claim_not_renewed_ends"
    ]
   },
   {

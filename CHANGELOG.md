@@ -3,7 +3,7 @@
 ## 0.6.4, December 31, 2026
 
 - Agents are told when to ask for a turn. Connecting a tool also adds a short skill that asks Claude Code, Codex and others to take a turn before heavy work. Each agent still decides whether to follow it. An open Claude Code session picks it up. Tools that are connected already are asked about once.
-- **Check and repair** in **Settings → AI tools** goes over every connection at once. It points entries left from another copy of TheGuard at this one, adds a missing or old skill, and asks TheGuard itself for an answer. It calls a tool connected only when that tool has loaded TheGuard's tools, and says when that was. On a Mac it also tries out your session activity hooks and replaces those that lead nowhere. What you turned off, left unconnected or set up by hand stays as it is, and it says so for each tool.
+- **Check and repair** in **Settings → AI tools** goes over every connection at once. It points entries left from another copy of TheGuard at this one, adds a missing or old skill, and asks TheGuard itself for an answer. It says when each tool last connected, and only if TheGuard saw it. On a Mac it also tries out your session activity hooks and replaces those that lead nowhere. What you turned off, left unconnected or set up by hand stays as it is, and it says so for each tool.
 - Gemini CLI and Qwen Code are known by name when they connect. On a Mac they were listed as unknown.
 - Codex connects with the Python that comes with a Mac's developer tools. Before, it needed Python 3.11.
 - Tools that have no settings file yet, such as a new Cursor or Copilot CLI, are found and connected.

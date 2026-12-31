@@ -43,6 +43,7 @@ final class MCPConnectionTests: XCTestCase {
     func testACheckOfTheHooksNeverTurnsAFailureIntoGoodNews() {
         XCTAssertEqual(SessionSetup.repairs(""), "")
         XCTAssertEqual(SessionSetup.repairs("Claude tested\nCodex broken"), "Session activity hooks tested: Claude Code.\nSession activity can\u{2019}t be recorded: Codex. Install TheGuard again, then check again.")
+        XCTAssertEqual(SessionSetup.repairs("Claude off"), "Session activity hooks are turned off in: Claude Code.")
         for failed in ["Setup failed", "Setup could not start", "Setup busy", "Python 3.9 or later needed", "Claude working"] { XCTAssertTrue(SessionSetup.repairs(failed).contains("wasn\u{2019}t checked"), failed) }
     }
 

@@ -31,7 +31,7 @@ import SwiftUI
     /// What the check printed, in the person's words. Nothing printed means that nobody uses the hooks; a line it doesn't know is never taken for good news.
     nonisolated static func repairs(_ out: String) -> String {
         let says = [(" repaired", "Session activity repaired: %@. Reload it and review the hooks if asked."), (" tested", "Session activity hooks tested: %@."),
-                    (" elsewhere", "Session activity goes to another copy of TheGuard: %@."), (" broken", "Session activity can\u{2019}t be recorded: %@. Install TheGuard again, then check again."),
+                    (" off", "Session activity hooks are turned off in: %@."), (" elsewhere", "Session activity goes to another copy of TheGuard: %@."), (" broken", "Session activity can\u{2019}t be recorded: %@. Install TheGuard again, then check again."),
                     (" skipped", "Session activity couldn\u{2019}t be checked: %@.")]
         let lines = out.split(separator: "\n").map(String.init)
         guard lines.allSatisfy({ l in says.contains { l.hasSuffix($0.0) } }) else { return "Session activity wasn\u{2019}t checked. It needs Python 3.9 or later. Try again in a moment." }
@@ -76,6 +76,7 @@ import SwiftUI
         do { try task.run() } catch { return "Setup could not start" }
         let data = output.fileHandleForReading.readDataToEndOfFile()
         task.waitUntilExit()
-        return task.terminationStatus == 0 ? String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : "Setup failed"
+        // A check ends with 1 when something needs the person, and says what.
+        return task.terminationStatus == 0 || arguments.contains("--repair") && task.terminationStatus == 1 && !data.isEmpty ? String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : "Setup failed"
     }
 }

@@ -65,7 +65,8 @@ def repaired(text, source, collector):
             words.pop()
         if len(words) != 5 or words[1:3] != ["-I", "-B"] or Path(words[3]).name != "health.py" or words[4] != source:
             return None
-        return "ours" if shlex.join(words) == present or Path(words[0]).is_file() and Path(words[3]).is_file() else "gone"
+        # Our own file with another Python can't be vouched for, so it gets the one that runs this.
+        return "ours" if shlex.join(words) == present or words[3] != str(collector) and Path(words[0]).is_file() and Path(words[3]).is_file() else "gone"
     hooks = doc.get("hooks", {})
     for event, groups in list(hooks.items()):
         kinds = [kind(g["hooks"][0].get("command")) if len(g.get("hooks", [])) == 1 else None for g in groups]
@@ -148,7 +149,7 @@ if __name__ == "__main__":
     parser.add_argument("--remove", action="store_true")
     parser.add_argument("--repair", action="store_true")
     opts = parser.parse_args()
-    rows = []
+    rows, trouble = [], False
     home = Path.home()
     claude = Path(os.getenv("CLAUDE_CONFIG_DIR", home / ".claude"))
     # A new Claude Code profile has no settings.json until a setting changes. Its state file shows that it's in use.
@@ -168,7 +169,10 @@ if __name__ == "__main__":
                 before, collector = profile(folder / target), Path(__file__).resolve().with_name("health.py")
                 if configure(folder / target, name, repair=True) is not False:
                     after = profile(folder / target)
-                    print(name + (" elsewhere" if elsewhere(after.decode(), name, collector) else " broken" if not records(name, collector) else " tested" if after == before else " repaired"))
+                    off = json.loads(after).get("disableAllHooks") is True
+                    word = (" off" if off else " elsewhere" if elsewhere(after.decode(), name, collector) else " broken" if not records(name, collector) else " tested" if after == before else " repaired")
+                    print(name + word)
+                    trouble = trouble or word in (" elsewhere", " broken")
                 continue
             configure(folder / target, name, opts.remove)
             print(name)
@@ -177,5 +181,7 @@ if __name__ == "__main__":
                 rows.append({"name":name, "status":"Check profile"})
             else:
                 print(name + " skipped")
+                trouble = trouble or opts.repair
     if opts.inventory:
         print(json.dumps(rows))
+    sys.exit(trouble)

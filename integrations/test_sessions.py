@@ -46,6 +46,9 @@ class SessionSetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             home, env = Path(d), {"HOME": d, "PATH": os.defpath}
             run = [sys.executable, "-I", "-B", str(script)]
+            def check(command):
+                r = subprocess.run(command + ["--repair"], env=env, stdout=subprocess.PIPE, text=True)
+                return r.returncode, r.stdout
             for name in (".claude", ".codex"):
                 (home / name).mkdir()
             (home / ".codex/config.toml").write_text("")
@@ -70,7 +73,18 @@ class SessionSetupTests(unittest.TestCase):
             other.parent.mkdir()
             other.write_text("raise SystemExit(1)")
             claude.write_text(good.replace(here, str(other)))
-            self.assertEqual(subprocess.check_output(run + ["--repair"], env=env, text=True), "Claude elsewhere\n")
+            self.assertEqual(check(run), (1, "Claude elsewhere\n"))
+            # Our own file, started with a Python that fails, is not what was tried out.
+            bad = home / "python"
+            bad.write_text("#!/bin/sh\nexit 1\n")
+            bad.chmod(0o700)
+            claude.write_text(good.replace(sys.executable, str(bad)))
+            self.assertEqual(check(run), (0, "Claude repaired\n"))
+            self.assertEqual(json.loads(claude.read_text())["hooks"]["SessionStart"], json.loads(good)["hooks"]["SessionStart"])
+            claude.write_text(json.dumps({**json.loads(good), "disableAllHooks": True}))
+            self.assertEqual(check(run), (0, "Claude off\n"))
+            claude.write_text("{")
+            self.assertEqual(check(run), (1, "Claude skipped\n"))
             copy = home / "Copy"
             copy.mkdir()
             (copy / script.name).write_bytes(script.read_bytes())
@@ -80,7 +94,7 @@ class SessionSetupTests(unittest.TestCase):
             claude.write_text("{}")
             subprocess.check_output(broken + ["--client", "Claude"], env=env)
             (copy / "health.py").write_text(whole.replace("def decode(", "def decode(*a): raise SystemExit(1)\ndef unused("))
-            self.assertEqual(subprocess.check_output(broken + ["--repair"], env=env, text=True), "Claude broken\n")
+            self.assertEqual(check(broken), (1, "Claude broken\n"))
 
     def test_isolated_install_and_events(self):
         with tempfile.TemporaryDirectory() as d:

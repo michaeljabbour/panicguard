@@ -316,12 +316,12 @@ for line in sys.stdin:
         self.connects("Claude Code")
         well, said = self.check()
         self.assertTrue(well)
-        self.assertRegex(said[1], r"^Connected: Claude Code \(last today at \d\d:\d\d\)\.$")
+        self.assertRegex(said[1], r"^Last connected: Claude Code \(today at \d\d:\d\d\)\.$")
         self.assertEqual([said[0], len(said)], [self.WELL, 2])
 
     def nothing_good(self, said):
         """No line may sound as if all were well."""
-        for word in ("Connected", "Working", self.WELL, "Repaired"):
+        for word in ("Connected", "Last connected", "Working", self.WELL, "Repaired"):
             self.assertFalse([x for x in said if x.startswith(word)], said)
 
     def test_every_state_at_once(self):
@@ -393,7 +393,7 @@ for line in sys.stdin:
         self.profile(".amplifier/mcp.json", "{}")
         self.invoke("--apply")
         said = self.check()[1]
-        self.assertFalse([x for x in said if x.startswith("Connected")])
+        self.assertFalse([x for x in said if "onnected: " in x and not x.startswith("Not")])
         self.assertIn("Set up, but the app wasn\u2019t found: Amplifier.", said)
         self.install("amplifier")
         self.assertIn("Set up, but not seen connecting yet: Amplifier.", self.check()[1])
@@ -405,7 +405,7 @@ for line in sys.stdin:
             proof.write_text(note)
             self.assertIn("Set up, but not seen connecting yet: Claude Code.", self.check()[1], note)
         self.connects("Claude Code", at=86400 * 365)
-        self.assertRegex(self.check()[1][1], r"^Connected: Claude Code \(last (31 Dec|1 Jan) at ")
+        self.assertRegex(self.check()[1][1], r"^Last connected: Claude Code \((31 Dec 1970|1 Jan 1971) at ")
 
     @unittest.skipIf(os.name == "nt" or hasattr(os, "geteuid") and os.geteuid() == 0, "Root can write anywhere")
     def test_a_skills_folder_that_is_locked(self):
@@ -433,8 +433,42 @@ for line in sys.stdin:
         f = self.home / ".claude.json"
         f.write_text(json.dumps({**json.loads(f.read_text()), "projects": {"/secret/place": {"disabledMcpServers": ["theguard"]}, "/b": {}, "/c": 1}}))
         said = self.check()[1]
-        self.assertIn("Turned off for some projects: Claude Code.", said)
+        self.assertRegex(said[1], r"^Last connected: Claude Code \(today at \d\d:\d\d; off in some projects\)\.$")
+        self.assertEqual(len(said), 2)
         self.assertNotIn("secret", "".join(said))
+
+    def test_an_app_that_was_removed_since(self):
+        self.connected()
+        (self.home / "tools/claude").unlink()
+        self.assertRegex(self.check()[1][1], r"^Set up, but the app wasn\u2019t found: Claude Code \(last connected today at \d\d:\d\d\)\.$")
+
+    def test_blocked_by_the_tools_own_settings(self):
+        """The entry is right and the tool was seen, but it no longer hands the tools to its agents."""
+        def json_edit(rel, change):
+            f = self.home / rel
+            doc = json.loads(f.read_text()) if f.exists() else {}
+            change(doc)
+            self.profile(rel, json.dumps(doc))
+        cases = [("Claude Code", ".claude.json", "claude", ".claude/settings.json", lambda d: d.update(permissions={"deny": ["Bash", "mcp__theguard"]})),
+                 ("Claude Code", ".claude.json", "claude", ".claude/settings.json", lambda d: d.update(deniedMcpServers=[{"serverName": "theguard"}])),
+                 ("Gemini CLI", ".gemini/settings.json", "gemini", None, lambda d: d.update(mcp={"excluded": ["theguard"]})),
+                 ("Gemini CLI", ".gemini/settings.json", "gemini", None, lambda d: d.update(mcp={"allowed": ["other"]})),
+                 ("Qwen Code", ".qwen/settings.json", "qwen", None, lambda d: d["mcpServers"]["theguard"].update(excludeTools=["claim"])),
+                 ("OpenCode", ".config/opencode/opencode.json", "opencode", None, lambda d: d.update(tools={"theguard*": False})),
+                 ("Copilot CLI", ".copilot/mcp-config.json", "copilot", None, lambda d: d["mcpServers"]["theguard"].update(tools=[]))]
+        for name, profile, command, edited, change in cases:
+            with self.subTest(name=name):
+                self.profile(profile, "{}")
+                self.invoke("--apply", "--client", name)
+                self.install(command)
+                self.connects(name)
+                self.assertTrue([x for x in self.check()[1] if x.startswith("Last connected: ") and name in x])
+                json_edit(edited or profile, change)
+                self.assertIn(f"Turned off in the app: {name}.", self.check()[1])
+                row, = json.loads(self.invoke("--inventory", "--client", name))
+                self.assertEqual(row["status"], "Disabled")
+                json_edit(edited or profile, lambda d: d.clear())
+                (self.home / profile).unlink()
 
     def test_removing_forgets_what_was_seen(self):
         self.connected()
