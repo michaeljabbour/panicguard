@@ -245,7 +245,7 @@ def codex():
 
         try:
             threading.Thread(target=read, daemon=True).start()
-            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.3"), capabilities={})))
+            send(dict(id=1, method="initialize", params=dict(clientInfo=dict(name="theguard", version="0.6.4"), capabilities={})))
             send(dict(method="initialized"))
             return send(dict(id=2, method="account/rateLimits/read"))
         finally:

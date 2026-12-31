@@ -95,7 +95,7 @@ public struct AgentServer {
         case "initialize":
             onInitialize((p["clientInfo"] as? [String: Any])?["name"] as? String ?? "")
             let v = p["protocolVersion"] as? String ?? "2025-06-18"
-            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.6.3"]]
+            var hello: [String: Any] = ["protocolVersion": v, "capabilities": ["tools": [String: Any]()], "serverInfo": ["name": "theguard", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.6.4"]]
             if sharing() {
                 hello["instructions"] = resourcesOnly ? AgentPrompt.resources : AgentPrompt.text
                 if !resourcesOnly { _ = b.turn(.init(verb: "hello")) }

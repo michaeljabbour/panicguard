@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.6.4, December 31, 2026
 
 - Agents now know when to ask for a turn. Connecting a tool also adds a short skill, so Claude Code, Codex and others ask before heavy work without being told. An open Claude Code session picks it up. Tools that are connected already are asked about once.
 - Codex connects with the Python that comes with a Mac's developer tools. Before, it needed Python 3.11.
