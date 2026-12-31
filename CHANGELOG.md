@@ -3,6 +3,7 @@
 ## 0.6.4, December 31, 2026
 
 - Agents now know when to ask for a turn. Connecting a tool also adds a short skill, so Claude Code, Codex and others ask before heavy work without being told. An open Claude Code session picks it up. Tools that are connected already are asked about once.
+- **Check and repair** in **Settings → AI tools** goes over every connection at once. It points entries left from another copy of TheGuard at this one, adds a missing or old skill, and asks TheGuard itself whether it answers. On a Mac it also replaces session activity hooks that lead nowhere. What you turned off, left unconnected or set up by hand stays as it is, and it says so for each tool.
 - Codex connects with the Python that comes with a Mac's developer tools. Before, it needed Python 3.11.
 - Tools that have no settings file yet, such as a new Cursor or Copilot CLI, are found and connected.
 - **Copy instructions** stays on the Bids page while agents bid. On a Mac it is also in **Settings → AI tools**.

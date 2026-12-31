@@ -143,6 +143,7 @@ Mac, Windows and Linux have all of these unless noted. Windows builds from sourc
 
 - [x] Never pause an agent's work for its bid or its claim. Only nearly running out of memory does, and the notice stays until you choose.
 - [x] Teach connected agents when to ask for a turn, with a skill beside the connection.
+- [x] Check and repair every agent connection with one button.
 - [x] Read Copilot's plan limits for seats an organization pays for, and find Antigravity's own command.
 - [x] Put connections, permissions and usage sources in one place in Settings on a Mac, and show the computer as gauges.
 - [x] Hand a crash to an agent to investigate, with the report and what the computer was doing.

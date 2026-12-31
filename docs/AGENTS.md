@@ -21,7 +21,7 @@ Connecting does two things. An entry in the tool's settings gives its agents `cl
 
 1. Move TheGuard into Applications before opening it. Registration needs Python 3.9 or later. Up to 0.6.3, Codex needed 3.11.
 2. Keep **Connect my AI tools, so they can ask for a turn** selected (**Register MCP and add an Antigravity rule if present** up to 0.6.2) and choose **Start**. It registers TheGuard's MCP command with the clients it finds, and adds a rule to Antigravity if you have it. Uncheck it to leave client configuration alone. Turning off sharing also prevents first-run registration.
-3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Refresh** checks existing profiles without editing them.
+3. To connect one app later, choose **Connect** under **Agent apps**. Review the permission and choose **Allow access**. **Manage all** offers bulk registration. **Check and repair** goes over all of them, see below.
 4. Reload the client, enable MCP if necessary and review any approval prompts. Look for `theguard` and its three resource tools. TheGuard gives the agent instructions when it connects. Each client decides whether to use them.
 
 **Registered** means the matching configuration is present. **Ready to register** means a supported profile exists without the entry. **Existing entry kept** means you already have a different configuration. **Skipped** means the helper could not safely edit the file. A registered client may still be offline or awaiting approval.
@@ -43,6 +43,24 @@ Open **Console → Settings → AI tools**. Agent apps can request resources. [A
 Only TheGuard connections are listed. Client names come from the handshake and can be missing or self-reported. Unknown names stay anonymous. A connection does not establish tool approval, activity or a memory claim. Check **Bids** for claims and **Sessions** for context reports.
 
 If a profile is registered but quiet, reload the client so it starts the updated server. Some clients connect on demand. Check the client's MCP approval prompt and open its TheGuard tool list. If sharing is off, the resource-only server offers no tools. A missing Python installation prevents profile inspection but live session detection still works.
+
+### Check and repair
+
+If agents don't ask for turns, or you moved or reinstalled TheGuard, choose **Check and repair** in **Settings → AI tools**. It works on every system. From a terminal: `python3 scripts/connect-agents.py --repair`, with `--binary` if TheGuard isn't where the script looks.
+
+| It says | Meaning |
+| --- | --- |
+| Repaired | The entry named another copy of TheGuard, or the skill was missing or old. Both are right now. Reopen that tool's sessions. |
+| Working | The entry and the skill were right already. |
+| Not connected | No entry. Choose **Connect** if you want one. |
+| Turned off in the app | The entry is disabled in that tool, and stays so. |
+| Set up by hand, so left alone | The entry isn't one that TheGuard writes. |
+| Your own skill was kept | You changed the skill or put your own there. |
+| The skill can't be written | Check the permissions of the tool's skills folder. |
+| Settings can't be read or changed | The file is damaged, linked from elsewhere or protected. Nothing in it was changed. |
+| TheGuard answers, with all its tools | TheGuard's own server was started and offered `claim`, `renew` and `release`. |
+
+It changes only TheGuard's entry and skill, and keeps what you approved in the tool. On a Mac it also replaces [session activity](HEALTH.md) hooks that lead to a copy that is gone, if you use them. It can't open the other apps or approve tools in them, so a tool that says **Working** may still ask for your approval.
 
 ### What was checked with real clients
 

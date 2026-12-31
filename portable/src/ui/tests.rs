@@ -247,7 +247,7 @@ fn words(w: &mut W, s: &str) { w.h.event(Event::Text(s.into())); w.go(3) }
     let mut w = W::new(Which::Console(Tab::Now), Scene::Calm, N); assert!(!w.names().iter().any(|n| n == "No thanks"), "answered already"); w.click("This computer. 4 to look at"); let all = w.names().join("\n"); for n in ["Four things can slow your agents", "Last restart, 17 days ago", "Clock, Right", "Own memory, 8 GB"] { assert!(all.contains(n) || n.starts_with("Four"), "{n} is missing from {all}") }
     w.h.set_size(vec2(1080.0, 1400.0)); w.go(4); w.click("Look again"); w.click("Look by itself"); assert_eq!(w.did()[0], "look at computer"); assert!(!w.d.settings().check_computer);
     assert!(!w.names().iter().any(|s| s == "Disconnect Codex" || s == "Connect Gemini CLI"));
-    w.click("Settings"); w.click("AI tools"); w.click("Disconnect Codex"); w.click("Connect Gemini CLI"); let did = w.did(); assert!(did.contains(&"tools Remove(\"Codex\")".into()) && did.contains(&"tools Connect(Some(\"Gemini CLI\"))".into()), "{did:?}");
+    w.click("Settings"); w.click("AI tools"); w.click("Disconnect Codex"); w.click("Connect Gemini CLI"); w.click("Check and repair"); let did = w.did(); assert!(did.contains(&"tools Repair".into()) && did.contains(&"tools Remove(\"Codex\")".into()) && did.contains(&"tools Connect(Some(\"Gemini CLI\"))".into()), "{did:?}");
 }
 #[test] fn the_instructions_can_be_copied_whoever_is_bidding() {
     for scene in [Scene::Calm, Scene::Strain] { let mut w = W::new(Which::Console(Tab::Bids), scene, |_, _| {}); for page in ["Bids: Table", "Bids: Timeline"] { w.click(page); w.go(3); assert!(w.names().iter().any(|n| n == "Copy instructions"), "{page}") } }
