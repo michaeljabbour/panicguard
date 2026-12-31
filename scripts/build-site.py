@@ -51,7 +51,7 @@ if __name__ == "__main__":
     text = sys.stdin.read().strip()
     page, given = fill((SITE / "index.html").read_text("utf-8"), json.loads(text) if text else {})
     out.mkdir(parents=True, exist_ok=True)
-    for f in ("app.js", "style.css", "favicon.svg", "social.png", "agents.png", "workload.png", "computer.png"):
+    for f in ("app.js", "style.css", "favicon.svg", "social.png", "agents.png", "workload.png", "computer.png", "bids.png"):
         shutil.copy(SITE / f, out / f)
     (out / "index.html").write_text(page, "utf-8")
     print("Downloads for " + ", ".join(given) if given else "No downloads yet, so every system shows its commands")
