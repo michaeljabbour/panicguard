@@ -203,7 +203,7 @@ TheGuard measures each agent and everything it started, whatever those programs 
 
 **When memory runs short,** nothing new starts, and the lowest bidder is asked for less, then the next. What is running carries on. Only when memory is nearly gone, for 8 seconds, are agents' largest jobs paused, and only then the biggest app. That path doesn't wait for an answer. Turn it off with Settings, Emergencies, Pause the biggest app.
 
-**The rules** are in `rubric.json` in TheGuard's folder. Change them in the console. If the settings, rubric or record change some other way, the rubric and record are put back, agents' work is held, and the person is told. `TheGuard --drill` plays every known trick with real programs and fails if one goes unnoticed. It takes about 15 seconds and up to 2.5 GB of memory for a moment.
+**The rules** are in `rubric.json` in TheGuard's folder. Change them in the console. If the settings, rubric or record change some other way, the rubric and record are put back, agents start nothing new until the person chooses, and the person is told. `TheGuard --drill` plays every known trick with real programs and fails if one goes unnoticed. It takes about 15 seconds and up to 2.5 GB of memory for a moment.
 
 ## Reporting a problem
 

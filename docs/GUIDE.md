@@ -2,7 +2,7 @@
 
 This describes the Mac. Windows and Linux have the same parts, and [their page](../portable/README.md) says what differs.
 
-This guide includes the upcoming console changes. In 0.6.3, connections are in Agents → Setup or Computer → AI tools. [Check the roadmap](ROADMAP.md) to see what is included.
+This guide covers version 0.6.4. In 0.6.3, connections are in Agents → Setup or Computer → AI tools. [Check the roadmap](ROADMAP.md) to see what is included.
 
 ## Connecting agents
 
