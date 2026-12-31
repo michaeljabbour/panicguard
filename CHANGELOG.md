@@ -2,7 +2,7 @@
 
 ## 0.6.4, December 31, 2026
 
-- Agents now know when to ask for a turn. Connecting a tool also adds a short skill, so Claude Code, Codex and others ask before heavy work without being told. An open Claude Code session picks it up. Tools that are connected already are asked about once.
+- Agents are told when to ask for a turn. Connecting a tool also adds a short skill that asks Claude Code, Codex and others to take a turn before heavy work. Each agent still decides whether to follow it. An open Claude Code session picks it up. Tools that are connected already are asked about once.
 - **Check and repair** in **Settings → AI tools** goes over every connection at once. It points entries left from another copy of TheGuard at this one, adds a missing or old skill, and asks TheGuard itself whether it answers. On a Mac it also replaces session activity hooks that lead nowhere. What you turned off, left unconnected or set up by hand stays as it is, and it says so for each tool.
 - Codex connects with the Python that comes with a Mac's developer tools. Before, it needed Python 3.11.
 - Tools that have no settings file yet, such as a new Cursor or Copilot CLI, are found and connected.
@@ -10,13 +10,13 @@
 - The Computer page on a Mac shows memory, disk, processor load and battery as gauges, puts what matters most first, and has separate Hardware and Containers views.
 - On a Mac, connections, permissions, usage sources and quota advice are together in **Settings → AI tools**. Agent rules are in **Settings → AI agents**.
 - Bidding never pauses work. Before, an agent that used more than it claimed, broke a limit or ran while memory was short could be frozen, with plenty of memory left. Now it is asked to use less, and at most starts nothing new.
-- Agents' work is paused only when memory is nearly gone, the largest job first. The notice stays on screen until you choose **Quit it**, **Resume** or **Keep paused**. When memory has recovered it says so, and nothing resumes by itself. If you turned off pausing in an emergency, agents' work isn't paused either.
+- Agents' work is paused only when memory is nearly gone, the largest job first. The notice stays on screen until you choose **Quit it**, **Resume** or **Keep paused**. When memory has recovered it says so, and nothing resumes by itself. If you turned off pausing in an emergency, agents' work isn't paused either. This was tested by pretending that memory ran out, not on a computer that really did.
 - Agents now ask you before they pause one of your apps. Before, the default was to pause it and tell you. If you chose an answer in **Settings → AI agents**, it stays.
 - **Investigate** opens your agent from a crash, with the question, the crash report and what this computer was doing. On a Mac it is beside each startup failure and in **History → Crash reports**. On Windows and Linux it is in **Crash reports**, and now says which crash you mean.
 - **Disk use** and **Ports** moved from Agents → Workload to the Computer page. On a Mac, apps that failed to start are there too, instead of among your agent sessions. On Windows and Linux, Issues open from Sessions and Rules from **Settings → AI agents**, as on a Mac.
 - The menu shows which version you have.
 - Copilot shows your plan's monthly allowance and what is left, also when an organization pays for your seat.
-- Antigravity's own command-line tool is found where Antigravity installs it, and its five-hour and weekly limits are read. You don't need a file.
+- Antigravity's own command-line tool is found where Antigravity installs it, and its five-hour and weekly limits are read once you allow it. You don't need a file.
 - What is missing for a provider is said in plain words, with a link to install it.
 - A new version shows up in the menu sooner. TheGuard looks for one when you open the menu or the console, and every few hours in between, at most once an hour. Before, it could take more than a day. Turning off **Look for new versions** still stops all of it.
 
