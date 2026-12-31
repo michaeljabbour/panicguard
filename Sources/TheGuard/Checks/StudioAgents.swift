@@ -135,13 +135,21 @@ import TheGuardCore
         func actions(_ e: AXUIElement) -> [String] { var n: CFArray?; AXUIElementCopyActionNames(e, &n); return n as? [String] ?? [] }
         func press(_ t: String) async -> Bool { guard let e = all().first(where: { $0.0.hasPrefix(t) })?.1 else { return false }; let ok = AXUIElementPerformAction(e, kAXPressAction as CFString) == .success; await wait(); return ok }
 
+        func focused() -> [String] { all().filter { get($0.1, kAXFocusedAttribute) as? Bool == true }.map { String($0.0.prefix(60)) } }
+        /// Tabs until the keyboard is where it should be, as a person would, and says every stop on the way.
+        func reach(_ wanted: String, _ most: Int = 12) async -> (Bool, [String]) {
+            var stops: [String] = []
+            for _ in 0..<most { let at = focused(); stops.append(at.joined(separator: " + ")); if at.contains(where: { $0.contains(wanted) }) { return (true, stops) }; await key(tab.0, tab.1) }
+            return (false, stops)
+        }
+
         let settings = ConsoleStudio.model()
         settings.tab = .settings
         settings.section = .tools
         win.contentView = NSHostingView(rootView: frame(SettingsView(model: settings, watch: w), .black, big))
         win.orderFrontRegardless()
         await wait(0.7)
-        let connections = all().map(\.0)
+        let connections = all().map { $0.0.replacingOccurrences(of: "\u{A0}", with: " ") }
         say("connections: registered and live counts are distinct", connections.contains("5 registered") && connections.contains("3 live"))
         say("connections: client, registration and scope are spoken together", connections.contains { $0.contains("Codex") && $0.contains("Registered") && $0.contains("2 × Resources") })
         say("connections: MCP and usage have separate actions", connections.contains("Connect Antigravity MCP") && connections.contains("Connect Antigravity usage"))
@@ -156,10 +164,10 @@ import TheGuardCore
         say("turns: all four choices reach the engine \(did)", did == ["first Claude Code", "less Claude Code", "hold Claude Code", "neverBid Claude Code"])
         w.agents.turns[0].state = .held; await wait(); did = []; _ = await press("Let it carry on"); say("turns: a held one can carry on \(did)", did == ["resume Claude Code"]); w.agents = sample()
 
-        await open(.turns); did = []; for _ in 0..<3 { await key(tab.0, tab.1) }; await key(enter.0, enter.1)
-        say("turns: Tab, then Return says why", all().contains { $0.0.contains("about 8 minutes left") })
+        await open(.turns); did = []; let row = await reach("Claude Code, "); say("turns: Tab reaches the first agent \(row.1)", row.0); if row.0 { await key(enter.0, enter.1) }
+        say("turns: Tab, then Return says why", row.0 && all().contains { $0.0.contains("about 8 minutes left") })
         await key(down.0, down.1); await key(enter.0, enter.1); say("turns: Down goes to the next one", all().contains { $0.0.contains("went ahead of Gemini because") })
-        for _ in 0..<4 { await key(tab.0, tab.1) }; await key(enter.0, enter.1); say("turns: Tab goes on to the choices \(did)", did.count == 1 && did[0].hasSuffix("Codex"))
+        let choice = await reach("Put it first"); if choice.0 { await key(enter.0, enter.1) }; say("turns: Tab goes on to the choices \(did) \(choice.1)", did.count == 1 && did[0].hasSuffix("Codex"))
 
         await open(.turns); _ = await press("Show all 6"); let list = all().map(\.0); say("turns: every decision is listed with its time", w.agents.decisions.allSatisfy { d in list.contains { $0.contains(d.text) && $0.contains(AgentTurns.time(d.date, true)) } })
 
@@ -175,7 +183,7 @@ import TheGuardCore
         _ = await press("Is it using more than it claimed? Ask for less"); if let e = all().first(where: { $0.0.contains("ask for less at 1.25×") && actions($0.1).contains(kAXIncrementAction) })?.1 { AXUIElementPerformAction(e, kAXIncrementAction as CFString); await wait(0.5) }
         say("rubric: moving it says how it would have done, before using it", did.isEmpty && all().contains { $0.0.contains("Passed. It still catches all 15, with 3 fewer false alarms a week.") })
         _ = await press("Use version 2"); say("rubric: only then is it used \(did)", did == ["propose 2 1.3"])
-        await open(.rubric); did = []; for _ in 0..<2 { await key(tab.0, tab.1) }; await key(right.0, right.1); say("rubric: arrows move between limits", all().contains { $0.0.contains("start nothing new at 1.5×") }); await key("+", 24); await wait(0.4); say("rubric: plus moves the limit", all().contains { $0.0.contains("start nothing new at 1.55×") })
+        await open(.rubric); did = []; let grid = await reach("Is it using more than it claimed?"); say("rubric: Tab reaches the limits \(grid.1)", grid.0); await key(right.0, right.1); say("rubric: arrows move between limits", all().contains { $0.0.contains("start nothing new at 1.5×") }); await key("+", 24); await wait(0.4); say("rubric: plus moves the limit", all().contains { $0.0.contains("start nothing new at 1.55×") })
 
         func cpu() -> Double { var r = rusage(); getrusage(RUSAGE_SELF, &r); return Double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + Double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6 }
         await open(.turns); await wait(2); var a = cpu(); await wait(6); print(String(format: "      turns, moving: %.1f%% of a core", (cpu() - a) / 6 * 100))
