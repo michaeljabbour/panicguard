@@ -10,7 +10,7 @@ python3 -m http.server 8000 --directory site
 
 Then open <http://localhost:8000>. Opening `index.html` straight from the folder works too.
 
-`agents.png`, `workload.png` and `computer.png` are pictures of the app with sample data, from its snapshot tool. `access.png` is used by `docs/DESIGN.md`. Run `gh api repos/michaeljabbour/theguard/releases/latest | python3 scripts/build-site.py dist/site` to preview the page with public download buttons. What is new in 0.6.3 is labelled a preview until a stable release reaches that version, then “New in 0.6.3”. Unsigned Windows artifacts stay off the homepage.
+`agents.png`, `workload.png`, `computer.png` and `bids.png` are pictures of the Mac app with sample data, from its snapshot tool. `bids.png` stands in for the live table when JavaScript is off. `access.png` is used by `docs/DESIGN.md`. Run `gh api repos/michaeljabbour/theguard/releases/latest | python3 scripts/build-site.py dist/site` to preview the page with public download buttons. What is new in 0.6.3 is labelled a preview until a stable release reaches that version, then “New in 0.6.3”. Unsigned Windows artifacts stay off the homepage.
 
 ## Check the demos
 
